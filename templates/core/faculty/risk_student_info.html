@@ -288,7 +288,7 @@
         {% if mode == 'attendance' %}
         <span class="pct-badge">{{ row.pct|floatformat:2 }}% · {{ row.attended }}/{{ row.held }}</span>
         {% else %}
-        <span class="mark-badge">{{ row.subject }} · mark {{ row.mark|floatformat:0 }}</span>
+        <span class="mark-badge">{{ row.subject }} · mark {{ row.mark }}</span>
         {% endif %}
     </div>
     <div class="card-body py-3">

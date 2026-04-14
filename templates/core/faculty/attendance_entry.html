@@ -12,6 +12,12 @@
 .faculty-att-filters { background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%); border: 1px solid #e2e8f0; border-radius: 14px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; }
 .faculty-att-filters .form-label { font-weight: 600; color: #475569; font-size: 0.85rem; }
 .faculty-att-filters .form-select { min-width: 200px; }
+.attendance-summary-wrap { min-width: 340px; flex: 1; max-width: 560px; }
+.attendance-summary-card { border: 1px solid #dbeafe; border-radius: 12px; background: #f8fbff; padding: 0.75rem 0.9rem; }
+.attendance-summary-title { font-size: 0.82rem; font-weight: 700; color: #1e40af; text-transform: uppercase; letter-spacing: 0.3px; }
+.attendance-summary-card .table { margin-bottom: 0; font-size: 0.82rem; }
+.attendance-summary-card .table th { white-space: nowrap; color: #334155; font-weight: 700; }
+.attendance-summary-card .table td { white-space: nowrap; color: #1e293b; }
 
 .faculty-batch-card { border: none; border-radius: 16px; box-shadow: 0 4px 24px rgba(0,0,0,0.06), 0 1px 3px rgba(0,0,0,0.04); overflow: hidden; margin-bottom: 1.75rem; transition: box-shadow 0.3s ease; }
 .faculty-batch-card:hover { box-shadow: 0 8px 32px rgba(0,0,0,0.1), 0 2px 8px rgba(0,0,0,0.06); }
@@ -77,6 +83,9 @@
     .faculty-roll-item .absent-reason-select { min-width: 0; font-size: 0.7rem; padding: 0.25rem 0.35rem; flex: 1; max-width: 85px; }
     .faculty-roll-item { padding: 0.6rem 0.7rem; gap: 0.5rem; }
     .attendance-grid-mobile { row-gap: 0.5rem !important; }
+    .attendance-summary-wrap { min-width: 100%; max-width: 100%; }
+    .attendance-summary-card .table { font-size: 0.75rem; }
+    .attendance-summary-title { font-size: 0.76rem; }
 }
 </style>
 
@@ -105,6 +114,25 @@
         <div id="attendance-meta" data-date-dmy="{{ selected_date|date:'d/m/Y' }}" data-fac-initials="{{ faculty.short_name|default:'' }}" style="display:none" aria-hidden="true"></div>
         <div>
             <button type="button" id="copy-attendance-text-btn" class="btn btn-outline-primary btn-sm" style="border-radius:10px;font-weight:600;"><i class="fas fa-copy me-1"></i> Copy attendance text</button>
+        </div>
+        <div class="attendance-summary-wrap ms-lg-auto">
+            <div class="attendance-summary-card">
+                <div class="attendance-summary-title mb-2">Present count by lecture timing</div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped align-middle">
+                        <thead>
+                            <tr>
+                                <th>Batch</th>
+                                <th>Timing</th>
+                                <th>Present</th>
+                            </tr>
+                        </thead>
+                        <tbody id="present-summary-body">
+                            <tr><td colspan="3" class="text-muted small">Loading...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
         {% endif %}
     </div>
@@ -245,6 +273,7 @@
                 item.classList.toggle('checked', cb.checked);
                 item.classList.toggle('checked-blue', cb.checked && sel && sel.value !== 'general');
             });
+            renderPresentSummaryTable();
         });
     });
     document.querySelectorAll('.all-present-btn').forEach(function(btn) {
@@ -256,6 +285,7 @@
             form.closest('.slot-attendance-form').querySelectorAll('.faculty-roll-item').forEach(function(item) {
                 item.classList.remove('checked', 'checked-blue');
             });
+            renderPresentSummaryTable();
             form.submit();
         });
     });
@@ -272,7 +302,11 @@
                 item.classList.add('checked');
                 item.classList.remove('checked-blue');
             });
+            renderPresentSummaryTable();
         });
+    });
+    document.querySelectorAll('.roll-cb, .absent-reason-select').forEach(function(el) {
+        el.addEventListener('change', renderPresentSummaryTable);
     });
 
     // Show attendance text in modal first, then copy on button click
@@ -334,6 +368,27 @@
         div.textContent = s;
         return div.innerHTML;
     }
+    function renderPresentSummaryTable() {
+        var body = document.getElementById('present-summary-body');
+        if (!body) return;
+        var rows = [];
+        document.querySelectorAll('.batch-slots').forEach(function(card) {
+            var batchSpan = card.querySelector('.card-header span');
+            var batchName = batchSpan ? batchSpan.textContent.replace(/^Batch:\s*/i, '').trim() : '—';
+            card.querySelectorAll('.slot-attendance-form').forEach(function(slotDiv) {
+                var form = slotDiv.querySelector('form');
+                if (!form) return;
+                var timeInput = form.querySelector('input[name="lecture_slot"]');
+                var timing = timeInput ? (timeInput.value || '—') : '—';
+                var total = form.querySelectorAll('input[name="absent_roll_numbers"]').length;
+                var absent = form.querySelectorAll('input[name="absent_roll_numbers"]:checked').length;
+                var present = Math.max(total - absent, 0);
+                rows.push('<tr><td>' + escapeHtml(batchName) + '</td><td>' + escapeHtml(timing) + '</td><td><strong>' + present + '</strong> / ' + total + '</td></tr>');
+            });
+        });
+        if (!rows.length) rows.push('<tr><td colspan="3" class="text-muted small">No lectures for selected date.</td></tr>');
+        body.innerHTML = rows.join('');
+    }
 
     if (copyBtn && meta && modalEl && previewEl) {
         copyBtn.addEventListener('click', function() {
@@ -387,6 +442,7 @@
             }
         });
     }
+    renderPresentSummaryTable();
 })();
 </script>
 {% else %}
