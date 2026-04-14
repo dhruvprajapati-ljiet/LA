@@ -1,4 +1,4 @@
-db.sqlite3# Deploy LJIET Attendance Portal to PythonAnywhere
+# Deploy LJIET Attendance Portal to PythonAnywhere
 
 This guide walks you through deploying the attendance portal on [PythonAnywhere](https://www.pythonanywhere.com).
 
