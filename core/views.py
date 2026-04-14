@@ -3283,6 +3283,46 @@ def _lecture_label_for_slot(dept, batch, d, time_slot_str, fallback_index=1):
     return f'Lec {fallback_index}'
 
 
+def _lecture_display_number(dept, batch, d, time_slot_str, fallback_index=1):
+    """Integer for batchwise Excel headers: 'Lec 3' -> 3; otherwise first digits in label or fallback_index."""
+    label = _lecture_label_for_slot(dept, batch, d, time_slot_str, fallback_index)
+    m = re.match(r'^\s*Lec\s*(\d+)\s*$', str(label), re.IGNORECASE)
+    if m:
+        return int(m.group(1))
+    m2 = re.search(r'(\d+)', str(label))
+    if m2:
+        return int(m2.group(1))
+    return int(fallback_index)
+
+
+# (week banner, sq row, date row, lecture number row) — distinct hue per week, cycles if many weeks
+_BATCHWISE_WEEK_COLUMN_STYLES = (
+    ('2E7D32', 'E8F5E9', 'C8E6C9', '388E3C'),
+    ('1565C0', 'E3F2FD', 'BBDEFB', '1976D2'),
+    ('6A1B9A', 'F3E5F5', 'E1BEE7', '8E24AA'),
+    ('E65100', 'FFF3E0', 'FFE0B2', 'F57C00'),
+    ('00695C', 'E0F2F1', 'B2DFDB', '00796B'),
+    ('5D4037', 'EFEBE9', 'D7CCC8', '6D4C41'),
+    ('C62828', 'FFEBEE', 'FFCDD2', 'E53935'),
+    ('4527A0', 'EDE7F6', 'D1C4E9', '512DA8'),
+)
+
+
+def _batchwise_week_style(palette_index):
+    """PatternFill + Font for batchwise Excel rows 1–4 for one week stripe."""
+    h, sq, da, lc = _BATCHWISE_WEEK_COLUMN_STYLES[palette_index % len(_BATCHWISE_WEEK_COLUMN_STYLES)]
+    return {
+        'head_fill': PatternFill(start_color=h, end_color=h, fill_type='solid'),
+        'head_font': Font(bold=True, color='FFFFFF'),
+        'sq_fill': PatternFill(start_color=sq, end_color=sq, fill_type='solid'),
+        'sq_font': Font(bold=True, color='37474F'),
+        'date_fill': PatternFill(start_color=da, end_color=da, fill_type='solid'),
+        'date_font': Font(bold=True, color='263238'),
+        'lec_fill': PatternFill(start_color=lc, end_color=lc, fill_type='solid'),
+        'lec_font': Font(bold=True, color='FFFFFF'),
+    }
+
+
 def _user_can_daily_report(request):
     """HOD or Super Admin only (not departmental admin)."""
     if not request.user.is_authenticated:
@@ -9661,25 +9701,14 @@ def faculty_batchwise_attendance_excel(request):
     )
     red_font = Font(color='FF0000', bold=True)
     absent_fill = PatternFill(start_color='FFCCCB', end_color='FFCCCB', fill_type='solid')  # light red
-    date_fill = PatternFill(start_color='4F81BD', end_color='4F81BD', fill_type='solid')
-    date_font = Font(bold=True, color='FFFFFF')
     date_align = Alignment(horizontal='center', vertical='center')
     header_font = Font(bold=True)
-    lect_fill = PatternFill(start_color='4F81BD', end_color='4F81BD', fill_type='solid')
-    lect_font = Font(bold=True, color='FFFFFF')
-    lect_align = Alignment(horizontal='center', vertical='center', wrap_text=True)
-    week_fill = PatternFill(start_color='27AE60', end_color='27AE60', fill_type='solid')  # green for week row
+    corner_label_fill = PatternFill(start_color='F2F2F2', end_color='F2F2F2', fill_type='solid')
+    corner_label_font = Font(bold=True, color='404040')
     date_to_week = _build_date_to_week_map(dept)
     wb = Workbook()
     ws = wb.active
     ws.title = (f'{batch.name} Attendance')[:31]
-    base_row = 2
-    ws.cell(row=base_row, column=1, value='Roll No').font = header_font
-    ws.cell(row=base_row, column=2, value='Student Name').font = header_font
-    ws.cell(row=base_row, column=3, value='Enrollment').font = header_font
-    ws.cell(row=base_row, column=4, value='Mentor Name').font = header_font
-    for c in range(1, 5):
-        ws.cell(base_row, c).border = thin_border
     col = 5
     col_ranges = []
     for d in dates_sorted:
@@ -9690,18 +9719,16 @@ def faculty_batchwise_attendance_excel(request):
         start_col = col
         end_col = col + n - 1
         col_ranges.append((d, slots, start_col, end_col))
-        if n > 1:
-            ws.merge_cells(start_row=base_row, start_column=start_col, end_row=base_row, end_column=end_col)
-        cell = ws.cell(row=base_row, column=start_col, value=d.strftime('%d-%b'))
-        cell.border = thin_border
-        cell.fill = date_fill
-        cell.font = date_font
-        cell.alignment = date_align
-        for i in range(1, n):
-            ws.cell(base_row, start_col + i).border = thin_border
         col = end_col + 1
-    for c in range(1, 5):
-        ws.cell(1, c, value='').border = thin_border
+    for r, label in ((1, 'Week No.'), (2, 'Sq.No.'), (3, 'Date'), (4, 'Lec.')):
+        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=4)
+        cell = ws.cell(row=r, column=1, value=label)
+        cell.font = corner_label_font
+        cell.fill = corner_label_fill
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+        cell.border = thin_border
+        for c in range(2, 5):
+            ws.cell(row=r, column=c).border = thin_border
     week_spans = []
     curr_week, curr_start, curr_end = None, None, None
     for d, slots, start_col, end_col in col_ranges:
@@ -9714,25 +9741,62 @@ def faculty_batchwise_attendance_excel(request):
             curr_week, curr_start, curr_end = w, start_col, end_col
     if curr_week is not None:
         week_spans.append((curr_week, curr_start, curr_end))
+    week_to_palette_idx = {}
     for w, sc, ec in week_spans:
+        if w not in week_to_palette_idx:
+            week_to_palette_idx[w] = len(week_to_palette_idx)
+    for w, sc, ec in week_spans:
+        st = _batchwise_week_style(week_to_palette_idx[w])
         if sc < ec:
             ws.merge_cells(start_row=1, start_column=sc, end_row=1, end_column=ec)
         cell = ws.cell(row=1, column=sc, value=f'Week {w}' if w else '')
-        cell.border, cell.fill, cell.font, cell.alignment = thin_border, week_fill, date_font, date_align
+        cell.border = thin_border
+        cell.fill = st['head_fill']
+        cell.font = st['head_font']
+        cell.alignment = date_align
         for c in range(sc, ec + 1):
             ws.cell(1, c).border = thin_border
-    for c in range(1, 5):
-        ws.cell(row=3, column=c, value='').border = thin_border
+    g = 0
     for d, slots, start_col, end_col in col_ranges:
-        for i, (slot, subj_name) in enumerate(slots):
+        wk = date_to_week.get(d) or 0
+        st = _batchwise_week_style(week_to_palette_idx.get(wk, 0))
+        for i, (slot, _subj_name) in enumerate(slots):
+            g += 1
             c = start_col + i
-            lect_label = _lecture_label_for_slot(dept, batch, d, slot, i + 1)
-            cell = ws.cell(row=3, column=c, value=f'{lect_label}\n{subj_name}')
-            cell.alignment = lect_align
-            cell.fill = lect_fill
-            cell.font = lect_font
+            cell = ws.cell(row=2, column=c, value=g)
             cell.border = thin_border
-    data_start = 4
+            cell.fill = st['sq_fill']
+            cell.font = st['sq_font']
+            cell.alignment = date_align
+    for d, slots, start_col, end_col in col_ranges:
+        wk = date_to_week.get(d) or 0
+        st = _batchwise_week_style(week_to_palette_idx.get(wk, 0))
+        for i, (slot, _subj_name) in enumerate(slots):
+            c = start_col + i
+            cell = ws.cell(row=3, column=c, value=d.strftime('%d-%b'))
+            cell.border = thin_border
+            cell.fill = st['date_fill']
+            cell.font = st['date_font']
+            cell.alignment = date_align
+    for d, slots, start_col, end_col in col_ranges:
+        wk = date_to_week.get(d) or 0
+        st = _batchwise_week_style(week_to_palette_idx.get(wk, 0))
+        for i, (slot, _subj_name) in enumerate(slots):
+            c = start_col + i
+            lect_num = _lecture_display_number(dept, batch, d, slot, i + 1)
+            cell = ws.cell(row=4, column=c, value=lect_num)
+            cell.border = thin_border
+            cell.fill = st['lec_fill']
+            cell.font = st['lec_font']
+            cell.alignment = date_align
+    header_row = 5
+    ws.cell(row=header_row, column=1, value='Roll No').font = header_font
+    ws.cell(row=header_row, column=2, value='Student Name').font = header_font
+    ws.cell(row=header_row, column=3, value='Enrollment').font = header_font
+    ws.cell(row=header_row, column=4, value='Mentor Name').font = header_font
+    for c in range(1, 5):
+        ws.cell(header_row, c).border = thin_border
+    data_start = 6
     for idx, s in enumerate(students, start=data_start):
         ws.cell(row=idx, column=1, value=s.roll_no).border = thin_border
         ws.cell(row=idx, column=2, value=s.name).border = thin_border
@@ -9775,7 +9839,7 @@ def faculty_batchwise_attendance_excel(request):
     for d, slots, start_col, end_col in col_ranges:
         for c in range(start_col, end_col + 1):
             ws.column_dimensions[get_column_letter(c)].width = 10
-    ws.freeze_panes = 'E4'
+    ws.freeze_panes = 'E6'
     bio = BytesIO()
     wb.save(bio)
     bio.seek(0)
@@ -9786,20 +9850,22 @@ def faculty_batchwise_attendance_excel(request):
 
 
 def _write_batchwise_subject_sheet(ws, batch, subject_name, date_slots_list, students, att_map, styles, date_to_week=None):
-    """Write one subject sheet: Roll No, Student Name, Enrollment, Mentor Name, date columns with Lect 1/2..., P/A, Total Present.
-    If date_to_week: {date: global_week_num}, adds a Week header row above dates (Week 1, Week 2, ... merged across that week's columns)."""
-    thin_border, red_font, absent_fill, date_fill, date_font, date_align = styles['thin_border'], styles['red_font'], styles['absent_fill'], styles['date_fill'], styles['date_font'], styles['date_align']
-    header_font, lect_fill, lect_font, lect_align = styles['header_font'], styles['lect_fill'], styles['lect_font'], styles['lect_align']
-    total_font, total_fill = styles['total_font'], styles['total_fill']
-    week_fill = PatternFill(start_color='27AE60', end_color='27AE60', fill_type='solid')  # green for week row
-    row_offset = 1 if date_to_week else 0
-    base_row = 1 + row_offset
-    ws.cell(row=base_row, column=1, value='Roll No').font = header_font
-    ws.cell(row=base_row, column=2, value='Student Name').font = header_font
-    ws.cell(row=base_row, column=3, value='Enrollment').font = header_font
-    ws.cell(row=base_row, column=4, value='Mentor Name').font = header_font
-    for c in range(1, 5):
-        ws.cell(base_row, c).border = thin_border
+    """One sheet per subject: layered headers (Week no., Sq.No. 1..N, dates per column, lecture numbers), then Roll No row — same as faculty batchwise."""
+    thin_border = styles['thin_border']
+    red_font = styles['red_font']
+    absent_fill = styles['absent_fill']
+    date_fill = styles['date_fill']
+    date_font = styles['date_font']
+    date_align = styles['date_align']
+    header_font = styles['header_font']
+    total_font = styles['total_font']
+    total_fill = styles['total_fill']
+    lect_align = styles['lect_align']
+    lect_fill = styles['lect_fill']
+    lect_font = styles['lect_font']
+    dept_for_batch = batch.department
+    corner_label_fill = PatternFill(start_color='F2F2F2', end_color='F2F2F2', fill_type='solid')
+    corner_label_font = Font(bold=True, color='404040')
     col = 5
     col_ranges = []
     for d, slots in date_slots_list:
@@ -9808,16 +9874,49 @@ def _write_batchwise_subject_sheet(ws, batch, subject_name, date_slots_list, stu
             continue
         start_col, end_col = col, col + n - 1
         col_ranges.append((d, slots, start_col, end_col))
-        if n > 1:
-            ws.merge_cells(start_row=base_row, start_column=start_col, end_row=base_row, end_column=end_col)
-        cell = ws.cell(row=base_row, column=start_col, value=d.strftime('%d-%b'))
-        cell.border, cell.fill, cell.font, cell.alignment = thin_border, date_fill, date_font, date_align
-        for i in range(1, n):
-            ws.cell(base_row, start_col + i).border = thin_border
         col = end_col + 1
-    if date_to_week:
+    if not date_to_week:
+        base_row = 1
+        ws.cell(row=base_row, column=1, value='Roll No').font = header_font
+        ws.cell(row=base_row, column=2, value='Student Name').font = header_font
+        ws.cell(row=base_row, column=3, value='Enrollment').font = header_font
+        ws.cell(row=base_row, column=4, value='Mentor Name').font = header_font
         for c in range(1, 5):
-            ws.cell(1, c, value='').border = thin_border
+            ws.cell(base_row, c).border = thin_border
+        col = 5
+        col_ranges.clear()
+        for d, slots in date_slots_list:
+            n = len(slots)
+            if n == 0:
+                continue
+            start_col, end_col = col, col + n - 1
+            col_ranges.append((d, slots, start_col, end_col))
+            if n > 1:
+                ws.merge_cells(start_row=base_row, start_column=start_col, end_row=base_row, end_column=end_col)
+            cell = ws.cell(row=base_row, column=start_col, value=d.strftime('%d-%b'))
+            cell.border, cell.fill, cell.font, cell.alignment = thin_border, date_fill, date_font, date_align
+            for i in range(1, n):
+                ws.cell(base_row, start_col + i).border = thin_border
+            col = end_col + 1
+        for c in range(1, 5):
+            ws.cell(row=base_row + 1, column=c, value='').border = thin_border
+        for d, slots, start_col, end_col in col_ranges:
+            for i, (slot, _) in enumerate(slots):
+                c = start_col + i
+                lect_label = _lecture_label_for_slot(dept_for_batch, batch, d, slot, i + 1)
+                cell = ws.cell(row=base_row + 1, column=c, value=f'{lect_label}\n{subject_name}')
+                cell.alignment, cell.fill, cell.font, cell.border = lect_align, lect_fill, lect_font, thin_border
+        data_start = base_row + 2
+    else:
+        for r, label in ((1, 'Week No.'), (2, 'Sq.No.'), (3, 'Date'), (4, 'Lec.')):
+            ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=4)
+            cell = ws.cell(row=r, column=1, value=label)
+            cell.font = corner_label_font
+            cell.fill = corner_label_fill
+            cell.alignment = Alignment(horizontal='center', vertical='center')
+            cell.border = thin_border
+            for c in range(2, 5):
+                ws.cell(row=r, column=c).border = thin_border
         week_spans = []
         curr_week, curr_start, curr_end = None, None, None
         for d, slots, start_col, end_col in col_ranges:
@@ -9832,23 +9931,68 @@ def _write_batchwise_subject_sheet(ws, batch, subject_name, date_slots_list, stu
                 curr_week, curr_start, curr_end = w, start_col, end_col
         if curr_week is not None:
             week_spans.append((curr_week, curr_start, curr_end))
+        week_to_palette_idx = {}
         for w, sc, ec in week_spans:
+            if w not in week_to_palette_idx:
+                week_to_palette_idx[w] = len(week_to_palette_idx)
+        for w, sc, ec in week_spans:
+            st = _batchwise_week_style(week_to_palette_idx[w])
             if sc < ec:
                 ws.merge_cells(start_row=1, start_column=sc, end_row=1, end_column=ec)
             cell = ws.cell(row=1, column=sc, value=f'Week {w}' if w else '')
-            cell.border, cell.fill, cell.font, cell.alignment = thin_border, week_fill, date_font, date_align
+            cell.border = thin_border
+            cell.fill = st['head_fill']
+            cell.font = st['head_font']
+            cell.alignment = date_align
             for c in range(sc, ec + 1):
                 ws.cell(1, c).border = thin_border
-    for c in range(1, 5):
-        ws.cell(row=base_row + 1, column=c, value='').border = thin_border
-    dept_for_batch = batch.department
-    for d, slots, start_col, end_col in col_ranges:
-        for i, (slot, _) in enumerate(slots):
-            c = start_col + i
-            lect_label = _lecture_label_for_slot(dept_for_batch, batch, d, slot, i + 1)
-            cell = ws.cell(row=base_row + 1, column=c, value=f'{lect_label}\n{subject_name}')
-            cell.alignment, cell.fill, cell.font, cell.border = lect_align, lect_fill, lect_font, thin_border
-    data_start = base_row + 2
+        g = 0
+        for d, slots, start_col, end_col in col_ranges:
+            wk = date_to_week.get(d)
+            if wk is None:
+                wk = 0
+            st = _batchwise_week_style(week_to_palette_idx.get(wk, 0))
+            for i, (slot, _sn) in enumerate(slots):
+                g += 1
+                c = start_col + i
+                cell = ws.cell(row=2, column=c, value=g)
+                cell.border = thin_border
+                cell.fill = st['sq_fill']
+                cell.font = st['sq_font']
+                cell.alignment = date_align
+        for d, slots, start_col, end_col in col_ranges:
+            wk = date_to_week.get(d)
+            if wk is None:
+                wk = 0
+            st = _batchwise_week_style(week_to_palette_idx.get(wk, 0))
+            for i, (slot, _sn) in enumerate(slots):
+                c = start_col + i
+                cell = ws.cell(row=3, column=c, value=d.strftime('%d-%b'))
+                cell.border = thin_border
+                cell.fill = st['date_fill']
+                cell.font = st['date_font']
+                cell.alignment = date_align
+        for d, slots, start_col, end_col in col_ranges:
+            wk = date_to_week.get(d)
+            if wk is None:
+                wk = 0
+            st = _batchwise_week_style(week_to_palette_idx.get(wk, 0))
+            for i, (slot, _sn) in enumerate(slots):
+                c = start_col + i
+                lect_num = _lecture_display_number(dept_for_batch, batch, d, slot, i + 1)
+                cell = ws.cell(row=4, column=c, value=lect_num)
+                cell.border = thin_border
+                cell.fill = st['lec_fill']
+                cell.font = st['lec_font']
+                cell.alignment = date_align
+        header_row = 5
+        ws.cell(row=header_row, column=1, value='Roll No').font = header_font
+        ws.cell(row=header_row, column=2, value='Student Name').font = header_font
+        ws.cell(row=header_row, column=3, value='Enrollment').font = header_font
+        ws.cell(row=header_row, column=4, value='Mentor Name').font = header_font
+        for c in range(1, 5):
+            ws.cell(header_row, c).border = thin_border
+        data_start = 6
     for idx, s in enumerate(students, start=data_start):
         ws.cell(row=idx, column=1, value=s.roll_no).border = thin_border
         ws.cell(row=idx, column=2, value=s.name).border = thin_border
@@ -9882,7 +10026,7 @@ def _write_batchwise_subject_sheet(ws, batch, subject_name, date_slots_list, stu
     for d, slots, start_col, end_col in col_ranges:
         for c in range(start_col, end_col + 1):
             ws.column_dimensions[get_column_letter(c)].width = 10
-    ws.freeze_panes = f'E{data_start + 1}'
+    ws.freeze_panes = f'E{data_start}'
 
 
 @login_required
