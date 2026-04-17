@@ -7,12 +7,49 @@ from django.shortcuts import redirect
 SESSION_KEY_ACTIVE_INSTITUTE_SEMESTER = 'active_institute_semester_id'
 
 
+def get_managed_institute_semester(request):
+    """If this admin is semester-scoped, return that InstituteSemester; else None."""
+    from core.models import InstituteSemester
+
+    if not getattr(request, 'user', None) or not request.user.is_authenticated:
+        return None
+    try:
+        rp = request.user.role_profile
+        sid = rp.managed_institute_semester_id
+        if not sid:
+            return None
+        return InstituteSemester.objects.filter(pk=sid).first()
+    except Exception:
+        return None
+
+
+def is_semester_super_admin(request) -> bool:
+    return get_managed_institute_semester(request) is not None
+
+
+def is_full_institute_super_admin(request) -> bool:
+    """True for Django staff/superuser or full institute super admin (not semester-scoped)."""
+    if not getattr(request, 'user', None) or not request.user.is_authenticated:
+        return False
+    if request.user.is_superuser or request.user.is_staff:
+        return True
+    try:
+        rp = request.user.role_profile
+        return rp.role == 'admin' and not rp.department_id and not rp.managed_institute_semester_id
+    except Exception:
+        return False
+
+
 def get_active_institute_semester(request):
     """Semester for multi-department admins; persisted in session. Defaults to latest by sort_order."""
     from core.models import InstituteSemester
 
     if not request.user.is_authenticated:
         return None
+    managed = get_managed_institute_semester(request)
+    if managed:
+        request.session[SESSION_KEY_ACTIVE_INSTITUTE_SEMESTER] = managed.pk
+        return managed
     sid = request.session.get(SESSION_KEY_ACTIVE_INSTITUTE_SEMESTER)
     if sid:
         sem = InstituteSemester.objects.filter(pk=sid).first()
@@ -302,7 +339,7 @@ def _exam_coordination_wide_department_queryset(request):
             return None
     except Exception:
         pass
-    if _is_super_admin_user(request):
+    if is_full_institute_super_admin(request):
         return qs
     if exam_coordination_uses_semester_request(request):
         try:
@@ -334,6 +371,8 @@ def super_admin_must_select_semester_response(request, view_name: str = 'core:ad
     from core.models import InstituteSemester
 
     if not _is_super_admin_user(request):
+        return None
+    if get_managed_institute_semester(request):
         return None
     if not InstituteSemester.objects.exists():
         return None

@@ -163,6 +163,11 @@
             </a>
             <span class="text-white-50 small ms-2 d-none d-md-inline">Parent contact log · same phase &amp; week</span>
             {% endif %}
+            {% if faculty_portal_flags and faculty_portal_flags.show_sif %}
+            <a href="{% url 'core:faculty_sif_students' %}" class="btn btn-sm btn-outline-light fw-semibold mt-2 ms-2">
+                <i class="fas fa-id-card me-1"></i>SIF
+            </a>
+            {% endif %}
         </div>
     </div>
     <form method="get" class="d-flex flex-wrap align-items-center gap-3">

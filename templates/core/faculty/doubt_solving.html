@@ -124,7 +124,8 @@
                         <td>{{ row.date|date:"d M Y" }}</td>
                         <td><small>{{ row.batches_label }}</small></td>
                         <td>{{ row.start_time|time:"H:i" }} – {{ row.end_time|time:"H:i" }}</td>
-                        <td class="text-end">{{ row.duration_minutes|floatformat:2 }}</td>
+                        <td class="small">{% if row.location %}{{ row.location }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                        <td class="text-end">{{ row.duration_minutes|floatformat:0 }}</td>
                         <td>
                             {% if row.status == 'pending' %}<span class="badge bg-warning text-dark">Pending</span>
                             {% elif row.status == 'accepted' %}<span class="badge bg-success">Accepted</span>

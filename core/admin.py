@@ -1,7 +1,7 @@
 from django.contrib import admin
 from .models import (
     InstituteSemester, Department, Batch, Subject, Faculty, FacultyDepartmentMembership, Student,
-    ScheduleSlot, TermPhase, PhaseHoliday, FacultyAttendance, LectureCancellation, ExtraLecture,
+    ScheduleSlot, TermPhase, PhaseHoliday, FacultyAttendance, LectureCancellation, ExtraLecture, ExtraLectureRequest,
     ExamPhase, ExamPhaseSubject, StudentMark, HODWeekLock, FacultyDoubtSession,
     FacultyDoubtRequest, FacultyDoubtRequestStudent,
     DepartmentExamProfile, SupervisionExamPhase, SupervisionDuty,
@@ -14,8 +14,15 @@ from .models import (
 
 @admin.register(InstituteSemester)
 class InstituteSemesterAdmin(admin.ModelAdmin):
-    list_display = ('code', 'label', 'sort_order', 'faculty_portal_active', 'created_at')
-    list_filter = ('faculty_portal_active',)
+    list_display = (
+        'code',
+        'label',
+        'sort_order',
+        'faculty_portal_active',
+        'faculty_sif_enabled',
+        'created_at',
+    )
+    list_filter = ('faculty_portal_active', 'faculty_sif_enabled')
 
 
 @admin.register(Department)
@@ -84,6 +91,14 @@ class ExtraLectureAdmin(admin.ModelAdmin):
     list_display = ('date', 'batch', 'time_slot', 'subject', 'faculty', 'room_number')
     list_filter = ('date', 'batch__department')
     search_fields = ('batch__name', 'time_slot', 'room_number')
+
+
+@admin.register(ExtraLectureRequest)
+class ExtraLectureRequestAdmin(admin.ModelAdmin):
+    list_display = ('date', 'batch', 'time_slot', 'subject', 'faculty', 'status', 'department', 'created_at')
+    list_filter = ('status', 'department', 'date')
+    search_fields = ('batch__name', 'time_slot', 'faculty__short_name')
+    raw_id_fields = ('requested_by', 'faculty', 'extra_lecture')
 
 
 @admin.register(FacultyDoubtSession)

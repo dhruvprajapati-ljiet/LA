@@ -1,0 +1,25 @@
+{% if attendance_summary_rows %}
+<div class="flex-grow-1 att-present-timing-wrap" style="min-width: 280px; max-width: 440px;">
+    <p class="mb-2 mb-sm-2 att-present-timing-title">Present count by lecture timing</p>
+    <div class="table-responsive rounded-3 border att-present-timing-border">
+        <table class="table table-sm mb-0 att-present-timing-table">
+            <thead>
+                <tr>
+                    <th scope="col" class="small text-secondary fw-semibold border-0 py-2 ps-3">Batch</th>
+                    <th scope="col" class="small text-secondary fw-semibold border-0 py-2">Timing</th>
+                    <th scope="col" class="small text-secondary fw-semibold border-0 py-2 pe-3 text-end">Present</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in attendance_summary_rows %}
+                <tr class="{% cycle 'att-present-timing-row-a' 'att-present-timing-row-b' %}">
+                    <td class="py-2 ps-3 border-0 align-middle"><span class="fw-semibold text-body">{{ r.batch_name }}</span>{% if r.is_extra %} <span class="badge rounded-pill bg-primary bg-opacity-10 text-primary" style="font-size: 0.65rem;">Extra</span>{% endif %}</td>
+                    <td class="py-2 border-0 align-middle text-secondary small">{{ r.time_slot }}</td>
+                    <td class="py-2 pe-3 border-0 align-middle text-end text-nowrap"><span class="fw-bold">{{ r.present }}</span><span class="text-secondary mx-1">/</span><span class="fw-bold">{{ r.total }}</span></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}

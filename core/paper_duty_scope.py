@@ -6,10 +6,12 @@ from django.db.models import Prefetch, Q
 from core.semester_scope import (
     departments_for_exam_section_scope,
     exam_section_working_semester_ids,
+    get_managed_institute_semester,
     is_exam_section_operator,
 )
 
 from core.models import (
+    Department,
     DepartmentExamProfile,
     Faculty,
     PaperCheckingAdjustedShare,
@@ -66,6 +68,20 @@ def setting_phases_exam_section_scoped(request):
 def checking_phases_institute_for_request(request):
     if is_exam_section_operator(request):
         return checking_phases_exam_section_scoped(request)
+    managed = get_managed_institute_semester(request)
+    if managed:
+        ids = [managed.pk]
+        dept_ids = Department.objects.filter(institute_semester_id__in=ids).values_list('pk', flat=True)
+        return (
+            PaperCheckingPhase.objects.filter(
+                Q(institute_scope=True)
+                & (Q(institute_semester__isnull=True) | Q(institute_semester_id__in=ids))
+                | Q(department_id__in=dept_ids)
+                | Q(hub_coordinator__isnull=False, institute_semester_id__in=ids)
+            )
+            .distinct()
+            .order_by('name')
+        )
     return PaperCheckingPhase.objects.filter(institute_scope=True).order_by('name')
 
 
@@ -87,6 +103,20 @@ def setting_phases_institute():
 def setting_phases_institute_for_request(request):
     if is_exam_section_operator(request):
         return setting_phases_exam_section_scoped(request)
+    managed = get_managed_institute_semester(request)
+    if managed:
+        ids = [managed.pk]
+        dept_ids = Department.objects.filter(institute_semester_id__in=ids).values_list('pk', flat=True)
+        return (
+            PaperSettingPhase.objects.filter(
+                Q(institute_scope=True)
+                & (Q(institute_semester__isnull=True) | Q(institute_semester_id__in=ids))
+                | Q(department_id__in=dept_ids)
+                | Q(hub_coordinator__isnull=False, institute_semester_id__in=ids)
+            )
+            .distinct()
+            .order_by('name')
+        )
     return PaperSettingPhase.objects.filter(institute_scope=True).order_by('name')
 
 

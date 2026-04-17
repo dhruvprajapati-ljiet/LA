@@ -7,7 +7,13 @@
         <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
         <div>
             <h1 class="page-title mb-1">Academic semesters</h1>
-            <p class="page-subtitle mb-0">Attendance, departments, and exam data are scoped to the <strong>active academic semester</strong>. Switch here before working on another session.</p>
+            <p class="page-subtitle mb-0">
+                {% if is_semester_super_admin %}
+                Your login is fixed to <strong>one academic semester</strong>. You can open or close the faculty portal for that period; full institute super admins create new periods and switch between them.
+                {% else %}
+                Attendance, departments, and exam data are scoped to the <strong>active academic semester</strong>. Switch here before working on another session.
+                {% endif %}
+            </p>
         </div>
     </div>
     <a href="{% url 'core:admin_dashboard' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>
@@ -15,15 +21,16 @@
 
 {% if active_institute_semester %}
 <div class="alert alert-info border-0 mb-4" style="background: rgba(14, 165, 233, 0.12);">
-    <strong>Active now:</strong> {{ active_institute_semester.label }}
+    <strong>{% if is_semester_super_admin %}Your semester:{% else %}Active now:{% endif %}</strong> {{ active_institute_semester.label }}
     <span class="text-muted small ms-1">({{ active_institute_semester.code }})</span>
 </div>
 {% else %}
 <div class="alert alert-warning border-0 mb-4">
-    <strong>No academic semester in session.</strong> Select one below or create a new semester. Super-admin dashboards and department lists use the active semester.
+    <strong>No academic semester in session.</strong> {% if can_manage_all_semesters %}Select one below or create a new semester. Super-admin dashboards and department lists use the active semester.{% else %}Contact full institute super admin to assign your semester.{% endif %}
 </div>
 {% endif %}
 
+{% if can_manage_all_semesters %}
 <div class="row g-4">
     <div class="col-lg-7">
         <div class="card admin-card">
@@ -76,9 +83,10 @@
         </div>
     </div>
 </div>
+{% endif %}
 
 <div class="card admin-card mt-4">
-    <div class="card-header">All academic semesters</div>
+    <div class="card-header">{% if can_manage_all_semesters %}All academic semesters{% else %}Your academic semester{% endif %}</div>
     <div class="table-responsive">
         <table class="table table-hover mb-0">
             <thead>
@@ -87,6 +95,7 @@
                     <th>Code</th>
                     <th class="text-end">Sort</th>
                     <th class="text-end">Faculty portal</th>
+                    <th class="text-end">SIF (faculty)</th>
                 </tr>
             </thead>
             <tbody>
@@ -108,15 +117,33 @@
                             </div>
                         </form>
                     </td>
+                    <td class="text-end">
+                        {% if can_manage_all_semesters or is_semester_super_admin %}
+                        <form method="post" class="d-inline">
+                            {% csrf_token %}
+                            <input type="hidden" name="toggle_faculty_sif" value="1">
+                            <input type="hidden" name="semester_id" value="{{ s.pk }}">
+                            <input type="hidden" name="faculty_sif_enabled" value="">
+                            <div class="form-check form-switch d-inline-flex align-items-center justify-content-end gap-2">
+                                <input class="form-check-input" type="checkbox" role="switch" name="faculty_sif_enabled" value="on" {% if s.faculty_sif_enabled %}checked{% endif %}
+                                    onchange="this.form.submit();" id="sif_{{ s.pk }}">
+                                <label class="form-check-label small mb-0" for="sif_{{ s.pk }}">On</label>
+                            </div>
+                        </form>
+                        {% else %}
+                        <span class="badge {% if s.faculty_sif_enabled %}bg-success{% else %}bg-secondary{% endif %}">{{ s.faculty_sif_enabled|yesno:"On,Off" }}</span>
+                        {% endif %}
+                    </td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="4" class="text-center text-secondary py-4">No academic semesters yet.</td></tr>
+                <tr><td colspan="5" class="text-center text-secondary py-4">No academic semesters yet.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
     <div class="card-body border-top small text-secondary">
         <strong>Faculty portal:</strong> turning <em>Open</em> off hides that semester’s attendance and main menu items for faculty, but exam duties and credits for that semester still appear under <strong>History</strong> (read-only) when the department enables exam menus. Turning <em>Open</em> on again starts a fresh current cycle for that semester. Super admin / HOD always keep full access. Manage departments under <a href="{% url 'core:department_list' %}">Departments</a> after selecting the active semester.
+        <span class="d-block mt-2"><strong>SIF (faculty):</strong> when <em>Off</em>, mentors no longer see the SIF menu or pages for that academic semester. Super admin accounts change this here (semester super admins only for their assigned period). Faculty and departmental admins cannot.</span>
     </div>
 </div>
 {% endblock %}

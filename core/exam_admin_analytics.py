@@ -336,15 +336,40 @@ def _group_key_sort_tuple(group_key):
     return tuple(int(p) if p.isdigit() else p.lower() for p in str(group_key).split('_'))
 
 
-def _col_phase_subject_for_dept(dept):
+def _col_phase_subject_for_dept(
+    dept,
+    *,
+    limit_to_student_ids=None,
+    only_columns_with_marks=False,
+):
+    """
+    Ordered (exam_phase.name, subject.name) from ExamPhaseSubject.
+
+    If only_columns_with_marks=True, keep rows only when at least one StudentMark exists for that
+    exam_phase + subject in this department (optionally restricted to limit_to_student_ids).
+    This drops stale phase–subject slots after merges/renames so compiled sheets match live marks.
+    """
+    allowed_pairs = None
+    if only_columns_with_marks:
+        mq = StudentMark.objects.filter(exam_phase__department=dept)
+        if limit_to_student_ids is not None:
+            mq = mq.filter(student_id__in=limit_to_student_ids)
+        allowed_pairs = set(mq.values_list('exam_phase_id', 'subject_id'))
     col_phase_subject = []
     for ep in sort_exam_phases(ExamPhase.objects.filter(department=dept)):
         for eps in ExamPhaseSubject.objects.filter(exam_phase=ep).select_related('subject').order_by('subject__name'):
+            if allowed_pairs is not None and (ep.id, eps.subject_id) not in allowed_pairs:
+                continue
             col_phase_subject.append((ep.name, eps.subject.name))
     return col_phase_subject
 
 
-def _col_phase_subject_union_across_depts(depts):
+def _col_phase_subject_union_across_depts(
+    depts,
+    *,
+    dept_student_ids=None,
+    only_with_marks=False,
+):
     """
     For the 'All departments' wide sheet: each phase (T1, T2, …, SEE) appears once in the header;
     subjects under a phase are the union of subject names across selected departments.
@@ -353,7 +378,14 @@ def _col_phase_subject_union_across_depts(depts):
     """
     phase_subjects = defaultdict(set)
     for d in depts:
-        for pn, sn in _col_phase_subject_for_dept(d):
+        limit_ids = None
+        if dept_student_ids is not None:
+            limit_ids = dept_student_ids.get(d.id)
+        for pn, sn in _col_phase_subject_for_dept(
+            d,
+            limit_to_student_ids=limit_ids,
+            only_columns_with_marks=only_with_marks,
+        ):
             short = exam_phase_header_short_name(pn)
             key = short if short else pn
             phase_subjects[key].add(sn)
@@ -449,6 +481,13 @@ def _matrix_column_widths(ws, fixed_labels, phase_subject_groups):
             col += 1
 
 
+def _dept_student_id_map_from_pairs(all_dept_student_pairs):
+    m = defaultdict(list)
+    for dept, item in all_dept_student_pairs:
+        m[dept.id].append(item['student'].pk)
+    return {k: list(dict.fromkeys(v)) for k, v in m.items()}
+
+
 def _fill_all_departments_wide_sheet(ws, depts, all_dept_student_pairs, *, fail_below_getter=None):
     """
     One matrix sheet: Department + student cols, then T1 / T2 / T3 / SEE (each once), subjects =
@@ -456,7 +495,12 @@ def _fill_all_departments_wide_sheet(ws, depts, all_dept_student_pairs, *, fail_
     """
     if fail_below_getter is None:
         fail_below_getter = mark_fail_below_getter_for_departments(depts)
-    col_phase_subject = _col_phase_subject_union_across_depts(depts)
+    dept_s_map = _dept_student_id_map_from_pairs(all_dept_student_pairs)
+    col_phase_subject = _col_phase_subject_union_across_depts(
+        depts,
+        dept_student_ids=dept_s_map,
+        only_with_marks=True,
+    )
     fixed = ['Department', 'Roll No', 'Name', 'Enrollment', 'Batch']
     groups = _group_mark_columns_single_dept(col_phase_subject)
     _write_two_row_matrix_headers(ws, fixed, groups)
@@ -628,7 +672,16 @@ def _mark_in_item(item, phase_name, subject_name):
     return None
 
 
-def _fill_combined_sheet(ws, depts, all_dept_student_pairs, *, include_department=None, fail_below_getter=None):
+def _fill_combined_sheet(
+    ws,
+    depts,
+    all_dept_student_pairs,
+    *,
+    include_department=None,
+    fail_below_getter=None,
+    dept_student_ids=None,
+    only_columns_with_marks=False,
+):
     """
     Single sheet: all batches / departments. Union of mark columns; two-row headers (phase merge, subjects).
     all_dept_student_pairs: list of (dept, item) with item from build_student_phase_data for that dept.
@@ -644,7 +697,14 @@ def _fill_combined_sheet(ws, depts, all_dept_student_pairs, *, include_departmen
     multi_labels = len(depts) > 1
     union_cols = []
     for d in depts:
-        for pn, sn in _col_phase_subject_for_dept(d):
+        limit_ids = None
+        if dept_student_ids is not None:
+            limit_ids = dept_student_ids.get(d.id)
+        for pn, sn in _col_phase_subject_for_dept(
+            d,
+            limit_to_student_ids=limit_ids,
+            only_columns_with_marks=only_columns_with_marks,
+        ):
             union_cols.append((d, pn, sn))
     if dept_col:
         fixed = ['Department', 'Roll No', 'Name', 'Enrollment', 'Batch']
@@ -697,13 +757,17 @@ def excel_compiled_per_department(depts):
     fail_lb = mark_fail_below_getter_for_departments(depts)
 
     for dept in depts:
-        col_phase_subject = _col_phase_subject_for_dept(dept)
-
         dept_students = list(
             Student.objects.filter(department=dept).select_related('batch').order_by('batch__name', 'roll_no')
         )
         if not dept_students:
             continue
+        student_ids = [s.pk for s in dept_students]
+        col_phase_subject = _col_phase_subject_for_dept(
+            dept,
+            limit_to_student_ids=student_ids,
+            only_columns_with_marks=True,
+        )
         full_data = build_student_phase_data(dept_students, dept)
 
         sheet_prefix = f'{_sanitize_sheet_title(dept.name)}_' if len(depts) > 1 else ''
@@ -745,7 +809,14 @@ def excel_compiled_per_department(depts):
     else:
         tcomb = _unique_sheet_title(wb, 'Combined')
         ws_c = wb.create_sheet(title=tcomb)
-        _fill_combined_sheet(ws_c, depts, all_combined_pairs, fail_below_getter=fail_lb)
+        _fill_combined_sheet(
+            ws_c,
+            depts,
+            all_combined_pairs,
+            fail_below_getter=fail_lb,
+            dept_student_ids=_dept_student_id_map_from_pairs(all_combined_pairs),
+            only_columns_with_marks=True,
+        )
 
     bio = BytesIO()
     wb.save(bio)

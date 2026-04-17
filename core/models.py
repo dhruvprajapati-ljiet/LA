@@ -24,6 +24,10 @@ class InstituteSemester(models.Model):
         default=False,
         help_text='When off, faculty users cannot see attendance, mentorship, or other portal data for departments in this period. Super admin and departmental admin views are unchanged. Turn on when the period is ready for faculty. Exam duties and credits for this semester still appear under History (read-only) when exam menu is enabled for the department.',
     )
+    faculty_sif_enabled = models.BooleanField(
+        default=True,
+        help_text='When off, faculty cannot see or use SIF (Student Information Form) for departments in this academic semester. Super admin changes this on Academic semesters (semester super admin: their period only).',
+    )
     risk_attendance_min_percent = models.DecimalField(
         max_digits=5,
         decimal_places=2,
@@ -550,6 +554,57 @@ class ExtraLecture(models.Model):
 
     def __str__(self):
         return f"{self.date} {self.batch.name} {self.time_slot} — {self.subject.name} ({self.faculty.short_name})"
+
+
+class ExtraLectureRequest(models.Model):
+    """Faculty proposes an extra lecture; HOD must approve before it becomes an ExtraLecture row (attendance, DR, compile)."""
+
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Pending'),
+        (STATUS_APPROVED, 'Approved'),
+        (STATUS_REJECTED, 'Rejected'),
+    ]
+
+    department = models.ForeignKey(
+        Department,
+        on_delete=models.CASCADE,
+        related_name='extra_lecture_requests',
+        help_text='Must match the batch’s department. Only the HOD of this department sees and approves the request.',
+    )
+    requested_by = models.ForeignKey(
+        Faculty, on_delete=models.CASCADE, related_name='extra_lecture_requests_submitted'
+    )
+    faculty = models.ForeignKey(Faculty, on_delete=models.CASCADE, related_name='extra_lecture_requests_teaching')
+    batch = models.ForeignKey(Batch, on_delete=models.CASCADE)
+    subject = models.ForeignKey(Subject, on_delete=models.CASCADE)
+    date = models.DateField()
+    time_slot = models.CharField(max_length=50)
+    room_number = models.CharField(max_length=50, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    extra_lecture = models.OneToOneField(
+        ExtraLecture,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='faculty_request',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='extra_lecture_requests_reviewed'
+    )
+    review_notes = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        verbose_name = 'Extra lecture request'
+        verbose_name_plural = 'Extra lecture requests'
+
+    def __str__(self):
+        return f"{self.date} {self.batch.name} {self.time_slot} ({self.status})"
 
 
 class FacultyDoubtSession(models.Model):
@@ -1396,3 +1451,41 @@ class DepartmentExamCreditRule(models.Model):
         subj = (self.subject_name or '').strip() or '(default)'
         who = self.department.name if self.department_id else 'All departments'
         return f'{who} {self.task} {self.phase_bucket} {subj} → {self.credit}'
+
+
+class StudentSifRecord(models.Model):
+    """
+    Mentor-entered SIF data for a student.
+    One row per student + normalized SIF section key.
+    """
+
+    student = models.ForeignKey(
+        Student,
+        on_delete=models.CASCADE,
+        related_name='sif_records',
+    )
+    department = models.ForeignKey(
+        Department,
+        on_delete=models.CASCADE,
+        related_name='student_sif_records',
+    )
+    section_key = models.CharField(max_length=120)
+    section_label = models.CharField(max_length=255)
+    payload = models.JSONField(default=dict, blank=True)
+    updated_by = models.ForeignKey(
+        Faculty,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='updated_sif_records',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['student_id', 'section_label']
+        unique_together = [('student', 'section_key')]
+        verbose_name = 'Student SIF record'
+        verbose_name_plural = 'Student SIF records'
+
+    def __str__(self):
+        return f'{self.student} · {self.section_label}'

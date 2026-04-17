@@ -536,8 +536,6 @@ def _apply_phase_sheet(
                 cell.border = thin
                 cell.fill = grp_fill
                 cell.alignment = Alignment(horizontal='left' if c == 5 else 'center', vertical='center', wrap_text=True)
-                if c == 7 and isinstance(v, float) and v == int(v):
-                    cell.value = int(v)
             idx += 1
             row += 1
         end_row = row - 1
@@ -741,8 +739,6 @@ def build_faculty_risk_studentwise_workbook(
                 sk = (sid, subj)
                 cont = _export_contact_cells(log_by_marks.get(sk))
                 mk = r['mark']
-                if isinstance(mk, float) and mk == int(mk):
-                    mk = int(mk)
                 mk_thr = float(mark_fail_below_threshold(dept, spec.phase))
                 blocks[sid].append(
                     {

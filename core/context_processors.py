@@ -123,8 +123,24 @@ def sidebar_links(request):
         if is_super_admin:
             links.insert(2, _make_link(request, 'Departmental admins', 'core:departmental_admin_list', 'fa-user-shield', 'departmental_admin_list'))
             links.insert(3, _make_link(request, 'Departmental HODs', 'core:departmental_hod_list', 'fa-user-tie', 'departmental_hod_list'))
+            from core.semester_scope import is_full_institute_super_admin
+
+            exam_nav_idx = 4
+            if is_full_institute_super_admin(request):
+                links.insert(
+                    4,
+                    _make_link(
+                        request,
+                        'Semester super admins',
+                        'core:semester_super_admin_list',
+                        'fa-user-astronaut',
+                        'semester_super_admin_list',
+                        active_name_extra=('semester_super_admin_create',),
+                    ),
+                )
+                exam_nav_idx = 5
             links.insert(
-                4,
+                exam_nav_idx,
                 _make_link(
                     request,
                     'Exam Management',
@@ -187,6 +203,17 @@ def sidebar_links(request):
             lock_idx = next((i for i, l in enumerate(links) if l.get('active_name') == 'attendance_lock_setting'), 12)
             links.insert(lock_idx + 1, _make_link(request, 'Lock Admin Access', 'core:hod_lock_admin_weeks', 'fa-user-lock', 'hod_lock_admin_weeks'))
             links.insert(lock_idx + 2, _make_link(request, 'Doubt requests', 'core:hod_doubt_requests', 'fa-comments', 'hod_doubt_requests'))
+            links.insert(
+                lock_idx + 3,
+                _make_link(
+                    request,
+                    'Extra lecture requests',
+                    'core:hod_extra_lecture_requests',
+                    'fa-chalkboard',
+                    'hod_extra_lecture_requests',
+                    active_name_extra=('hod_extra_lecture_request_review',),
+                ),
+            )
         if role == 'hod' or is_super_admin:
             try:
                 ci = next(i for i, l in enumerate(links) if l.get('active_name') == 'compile_attendance')
@@ -724,6 +751,8 @@ def sidebar_links(request):
         exam_dept = get_faculty_exam_context_department(request) if faculty else None
         dept_choices = list(faculty_portal_member_departments_qs(faculty)) if faculty else []
         dept_selected = dept or exam_dept
+        _sem = getattr(dept, 'institute_semester', None) if dept else None
+        _sif_sem_on = getattr(_sem, 'faculty_sif_enabled', True) if _sem else True
         flags = {
             'show_mark_attendance': getattr(dept, 'faculty_show_mark_attendance', True) if dept else True,
             'show_mentorship': getattr(dept, 'faculty_show_mentorship', True) if dept else True,
@@ -739,6 +768,7 @@ def sidebar_links(request):
             'show_student_analytics_nav': getattr(dept, 'faculty_show_student_analytics', False) if dept else False,
             'show_risk_student_info': getattr(dept, 'faculty_show_risk_student_info', True) if dept else True,
             'show_exam_history_nav': faculty_has_exam_portal_history_rows(faculty) if faculty else False,
+            'show_sif': _sif_sem_on,
         }
         links = [
             _make_link(request, 'Dashboard', 'core:faculty_dashboard', 'fa-tachometer-alt', 'faculty_dashboard'),
@@ -754,12 +784,32 @@ def sidebar_links(request):
                     active_name_extra=('faculty_attendance_save',),
                 )
             )
+            links.append(
+                _make_link(
+                    request,
+                    'Extra lecture request',
+                    'core:faculty_extra_lecture_requests',
+                    'fa-plus-circle',
+                    'faculty_extra_lecture_requests',
+                )
+            )
         if flags['show_doubt']:
             links.append(_make_link(request, 'Doubt solving', 'core:faculty_doubt_solving', 'fa-comments', 'faculty_doubt_solving'))
         if flags['show_dr_load']:
             links.append(_make_link(request, 'My DR weekly load', 'core:faculty_dr_load', 'fa-chart-bar', 'faculty_dr_load'))
         if flags['show_mentorship']:
             links.append(_make_link(request, 'Mentorship Students', 'core:faculty_mentorship', 'fa-users', 'faculty_mentorship'))
+        if flags['show_mentorship'] and flags['show_sif']:
+            links.append(
+                _make_link(
+                    request,
+                    'SIF',
+                    'core:faculty_sif_students',
+                    'fa-id-card',
+                    'faculty_sif_students',
+                    active_name_extra=('faculty_sif_student_detail',),
+                )
+            )
         if flags['show_risk_student_info']:
             links.append(
                 _make_link(

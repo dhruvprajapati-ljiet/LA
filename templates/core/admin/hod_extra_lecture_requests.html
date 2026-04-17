@@ -7,7 +7,7 @@
         <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
         <div>
             <h1 class="page-title mb-1">Extra lecture requests</h1>
-            <p class="page-subtitle mb-0">{{ department.name }} — Faculty submissions. <strong>Approve</strong> creates the same extra-lecture record as <strong>Add Extra Lecture</strong> (attendance, compile, Daily Report, DR / teaching load).</p>
+            <p class="page-subtitle mb-0">{{ department.name }} — Requests are shown only for <strong>this department</strong> (faculty chose a batch belonging here). <strong>Approve</strong> creates the same extra-lecture record as <strong>Add Extra Lecture</strong> (attendance, compile, Daily Report, DR / teaching load).</p>
         </div>
     </div>
     <a href="{% url 'core:admin_dashboard' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>

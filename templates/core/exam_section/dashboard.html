@@ -4,16 +4,20 @@
 <div class="exam-portal-hero mb-4 align-items-start">
     <div class="flex-grow-1" style="min-width: min(100%, 280px);">
         <p class="mb-2">
-            {% if is_super_admin %}
+            {% if is_full_institute_super_admin %}
             <span class="ea-badge-dept">Institute super admin</span>
+            {% elif is_semester_super_admin %}
+            <span class="ea-badge-dept">Semester super admin</span>
             {% else %}
             <span class="ea-badge-dept">Exam section</span>
             {% endif %}
         </p>
         <h1 class="page-title">Exam section</h1>
         <p class="page-subtitle mb-0">
-            {% if is_super_admin %}
+            {% if is_full_institute_super_admin %}
             Operators, coordinators, supervision, paper checking &amp; setting (institute-wide), and daily DR exports.
+            {% elif is_semester_super_admin %}
+            Coordinators and paper workflows for <strong>your academic semester only</strong>; daily DR exports respect the same scope.
             {% else %}
             Create coordinators, run institute-wide paper duties, and export daily DR — same visual style as the faculty portal.
             {% endif %}
@@ -80,7 +84,7 @@
     </div>
 </div>
 
-{% if is_super_admin %}
+{% if can_manage_exam_section_operators %}
 <div class="row g-4 mb-4">
     <div class="col-lg-5">
         <div class="card exam-section-card mb-4 mb-lg-0">

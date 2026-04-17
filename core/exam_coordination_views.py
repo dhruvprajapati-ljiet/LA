@@ -85,8 +85,11 @@ from core.semester_scope import (
     set_exam_section_working_semester_ids,
     get_active_child_exam_profile,
     get_active_parent_exam_profile,
+    get_managed_institute_semester,
     institute_semester_for_exam_portal,
     is_exam_section_operator,
+    is_full_institute_super_admin,
+    is_semester_super_admin,
     q_completion_duty_phase_in_semesters,
     q_supervision_duty_phase_in_semesters,
 )
@@ -708,13 +711,21 @@ def exam_section_dashboard(request):
             '-institute_semester_id',
         )
     )
+    managed = get_managed_institute_semester(request)
+    if managed:
+        coord_profiles = coord_profiles.filter(
+            Q(institute_semester_id=managed.pk) | Q(department__institute_semester_id=managed.pk)
+        )
     active_semesters_for_coordinators = InstituteSemester.objects.filter(
         faculty_portal_active=True,
     ).order_by('-sort_order', '-pk')
+    if managed:
+        active_semesters_for_coordinators = active_semesters_for_coordinators.filter(pk=managed.pk)
     all_department_choices = departments_for_exam_coordination_request(request)
     sa = is_super_admin(request)
+    full_sa = is_full_institute_super_admin(request)
     exam_operators = []
-    if sa:
+    if full_sa:
         exam_operators = (
             UserRole.objects.filter(role='exam_section')
             .select_related('user')
@@ -729,6 +740,9 @@ def exam_section_dashboard(request):
             'active_semesters_for_coordinators': active_semesters_for_coordinators,
             'all_department_choices': all_department_choices,
             'is_super_admin': sa,
+            'can_manage_exam_section_operators': full_sa,
+            'is_full_institute_super_admin': full_sa,
+            'is_semester_super_admin': is_semester_super_admin(request),
             'exam_section_operators': exam_operators,
             'paper_checking_phases': checking_phases_institute_for_request(request),
             'paper_setting_phases': setting_phases_institute_for_request(request),
@@ -807,7 +821,11 @@ def exam_section_daily_dr_excel(request):
         messages.error(request, 'Select an exam date (From).')
         return redirect('core:exam_section_dashboard')
     try:
-        sem_ids = exam_section_working_semester_ids(request) if is_exam_section_operator(request) else None
+        if is_exam_section_operator(request):
+            sem_ids = exam_section_working_semester_ids(request)
+        else:
+            m = get_managed_institute_semester(request)
+            sem_ids = [m.pk] if m else None
         dates = parse_dates_from_request(raw, raw_to, duty_phase_semester_ids=sem_ids)
         return build_exam_daily_dr_workbook(dates, duty_phase_semester_ids=sem_ids)
     except ValueError as exc:
@@ -847,22 +865,32 @@ def exam_section_create_coordinator(request):
             return redirect('core:exam_section_dashboard')
         is_hub = False
     if is_hub:
-        raw_sid = (request.POST.get('institute_semester_id') or '').strip()
-        try:
-            sid = int(raw_sid)
-        except (TypeError, ValueError):
-            messages.error(request, 'Choose an academic semester for this hub coordinator.')
-            return redirect('core:exam_section_dashboard')
-        sem_for_profile = InstituteSemester.objects.filter(
-            pk=sid,
-            faculty_portal_active=True,
-        ).first()
-        if not sem_for_profile:
-            messages.error(
-                request,
-                'Invalid or inactive academic semester (super admin must turn Faculty portal active on for that period).',
-            )
-            return redirect('core:exam_section_dashboard')
+        managed_hub = get_managed_institute_semester(request)
+        if managed_hub:
+            sem_for_profile = managed_hub
+            if not sem_for_profile.faculty_portal_active:
+                messages.error(
+                    request,
+                    'Faculty portal is closed for your semester — enable it under Academic semesters before adding coordinators.',
+                )
+                return redirect('core:exam_section_dashboard')
+        else:
+            raw_sid = (request.POST.get('institute_semester_id') or '').strip()
+            try:
+                sid = int(raw_sid)
+            except (TypeError, ValueError):
+                messages.error(request, 'Choose an academic semester for this hub coordinator.')
+                return redirect('core:exam_section_dashboard')
+            sem_for_profile = InstituteSemester.objects.filter(
+                pk=sid,
+                faculty_portal_active=True,
+            ).first()
+            if not sem_for_profile:
+                messages.error(
+                    request,
+                    'Invalid or inactive academic semester (super admin must turn Faculty portal active on for that period).',
+                )
+                return redirect('core:exam_section_dashboard')
     else:
         sem_for_profile = dept.institute_semester
         if not sem_for_profile.faculty_portal_active:
@@ -967,7 +995,7 @@ def exam_section_create_coordinator(request):
 @require_http_methods(['POST'])
 def exam_section_create_operator(request):
     """Institute super admin only: create login with role exam_section."""
-    if not is_super_admin(request):
+    if not is_full_institute_super_admin(request):
         messages.error(request, 'Only institute super admin can create exam section accounts.')
         return redirect('core:exam_section_dashboard')
     username = (request.POST.get('username') or '').strip()
@@ -1048,7 +1076,7 @@ def exam_section_delete_coordinator(request):
 @require_http_methods(['POST'])
 def exam_section_delete_operator(request):
     """Remove an exam_section operator login."""
-    if not is_super_admin(request):
+    if not is_full_institute_super_admin(request):
         messages.error(request, 'Only institute super admin can remove exam section accounts.')
         return redirect('core:exam_section_dashboard')
     try:
@@ -1259,7 +1287,7 @@ def exam_section_edit_coordinator(request, profile_id):
 
 @login_required
 def exam_section_edit_operator(request, user_id):
-    if not is_super_admin(request):
+    if not is_full_institute_super_admin(request):
         messages.error(request, 'Only institute super admin can edit exam section operators.')
         return redirect('core:exam_section_dashboard')
     role = UserRole.objects.filter(user_id=user_id, role='exam_section').select_related('user').first()

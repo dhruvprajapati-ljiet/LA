@@ -1,3 +1,4 @@
+from django.contrib.auth.views import redirect_to_login
 from django.shortcuts import redirect
 
 from core.semester_scope import (
@@ -5,6 +6,23 @@ from core.semester_scope import (
     coordinator_must_select_exam_context,
     get_active_institute_semester,
 )
+
+
+class PortalAuthRequiredMiddleware:
+    """
+    Require an authenticated session for every URL under /portal/.
+    Login and other public routes live outside /portal/ (e.g. /login/).
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        path = request.path
+        if path == '/portal' or path.startswith('/portal/'):
+            if not request.user.is_authenticated:
+                return redirect_to_login(path)
+        return self.get_response(request)
 
 
 class FacultyWorkingDepartmentMiddleware:

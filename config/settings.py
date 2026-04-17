@@ -32,6 +32,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'core.middleware.PortalAuthRequiredMiddleware',
     'core.middleware.CoordinatorExamContextMiddleware',
     'core.middleware.FacultyWorkingDepartmentMiddleware',
     'core.middleware.InstituteSemesterMiddleware',
