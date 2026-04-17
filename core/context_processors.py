@@ -200,20 +200,24 @@ def sidebar_links(request):
                 _make_link(request, 'Lock Admin Access', 'core:hod_lock_admin_weeks', 'fa-user-lock', 'hod_lock_admin_weeks'),
             )
         elif role == 'hod':
+            from core.views import get_admin_department
+
+            _hod_dept_for_elr = get_admin_department(request)
             lock_idx = next((i for i, l in enumerate(links) if l.get('active_name') == 'attendance_lock_setting'), 12)
             links.insert(lock_idx + 1, _make_link(request, 'Lock Admin Access', 'core:hod_lock_admin_weeks', 'fa-user-lock', 'hod_lock_admin_weeks'))
             links.insert(lock_idx + 2, _make_link(request, 'Doubt requests', 'core:hod_doubt_requests', 'fa-comments', 'hod_doubt_requests'))
-            links.insert(
-                lock_idx + 3,
-                _make_link(
-                    request,
-                    'Extra lecture requests',
-                    'core:hod_extra_lecture_requests',
-                    'fa-chalkboard',
-                    'hod_extra_lecture_requests',
-                    active_name_extra=('hod_extra_lecture_request_review',),
-                ),
-            )
+            if _hod_dept_for_elr and getattr(_hod_dept_for_elr, 'faculty_show_extra_lecture_requests', True):
+                links.insert(
+                    lock_idx + 3,
+                    _make_link(
+                        request,
+                        'Extra lecture requests',
+                        'core:hod_extra_lecture_requests',
+                        'fa-chalkboard',
+                        'hod_extra_lecture_requests',
+                        active_name_extra=('hod_extra_lecture_request_review',),
+                    ),
+                )
         if role == 'hod' or is_super_admin:
             try:
                 ci = next(i for i, l in enumerate(links) if l.get('active_name') == 'compile_attendance')
@@ -755,6 +759,7 @@ def sidebar_links(request):
         _sif_sem_on = getattr(_sem, 'faculty_sif_enabled', True) if _sem else True
         flags = {
             'show_mark_attendance': getattr(dept, 'faculty_show_mark_attendance', True) if dept else True,
+            'show_extra_lecture_requests': getattr(dept, 'faculty_show_extra_lecture_requests', True) if dept else True,
             'show_mentorship': getattr(dept, 'faculty_show_mentorship', True) if dept else True,
             'show_doubt': getattr(dept, 'faculty_show_doubt_solving', True) if dept else True,
             'show_dr_load': getattr(dept, 'faculty_show_dr_weekly_load', True) if dept else True,
@@ -784,6 +789,7 @@ def sidebar_links(request):
                     active_name_extra=('faculty_attendance_save',),
                 )
             )
+        if flags['show_mark_attendance'] and flags['show_extra_lecture_requests']:
             links.append(
                 _make_link(
                     request,

@@ -64,6 +64,10 @@ class Department(models.Model):
         default=True,
         help_text='If off, faculty sidebar hides Mark Attendance and saving attendance is blocked.',
     )
+    faculty_show_extra_lecture_requests = models.BooleanField(
+        default=True,
+        help_text='If off, faculty cannot submit extra-lecture requests and HOD review is hidden; admin “Add Extra Lecture” is unchanged.',
+    )
     faculty_show_mentorship = models.BooleanField(
         default=True,
         help_text='If off, faculty sidebar hides Mentorship Students.',

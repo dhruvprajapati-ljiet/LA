@@ -446,7 +446,8 @@ def faculty_portal_feature_allowed(request, url_name):
     mapping = {
         'faculty_attendance_entry': d.faculty_show_mark_attendance,
         'faculty_attendance_save': d.faculty_show_mark_attendance,
-        'faculty_extra_lecture_requests': d.faculty_show_mark_attendance,
+        'faculty_extra_lecture_requests': d.faculty_show_mark_attendance
+        and getattr(d, 'faculty_show_extra_lecture_requests', True),
         'faculty_mentorship': d.faculty_show_mentorship,
         'faculty_doubt_solving': d.faculty_show_doubt_solving,
         'faculty_doubt_students_data': d.faculty_show_doubt_solving,
@@ -964,6 +965,7 @@ def admin_faculty_portal_management(request):
         return redirect('core:faculty_dashboard' if user_can_faculty(request) else 'core:admin_dashboard')
     toggle_fields = (
         'faculty_show_mark_attendance',
+        'faculty_show_extra_lecture_requests',
         'faculty_show_mentorship',
         'faculty_show_doubt_solving',
         'faculty_show_dr_weekly_load',
@@ -9679,6 +9681,12 @@ def hod_extra_lecture_requests(request):
     dept = get_admin_department(request)
     if not dept:
         return redirect('core:admin_dashboard')
+    if not getattr(dept, 'faculty_show_extra_lecture_requests', True):
+        messages.error(
+            request,
+            'Extra lecture requests are turned off for this department. Enable them under Management → Faculty portal.',
+        )
+        return redirect('core:admin_dashboard')
     pending = list(
         ExtraLectureRequest.objects.filter(department=dept, status=ExtraLectureRequest.STATUS_PENDING)
         .select_related('requested_by', 'faculty', 'batch', 'subject')
@@ -9705,6 +9713,12 @@ def hod_extra_lecture_request_review(request, pk):
     dept = get_admin_department(request)
     if not dept:
         return redirect('core:hod_extra_lecture_requests')
+    if not getattr(dept, 'faculty_show_extra_lecture_requests', True):
+        messages.error(
+            request,
+            'Extra lecture requests are turned off for this department. Enable them under Management → Faculty portal.',
+        )
+        return redirect('core:admin_dashboard')
     r = ExtraLectureRequest.objects.filter(pk=pk, department=dept).select_related('batch', 'subject', 'faculty').first()
     if not r or r.status != ExtraLectureRequest.STATUS_PENDING:
         messages.error(request, 'Request not found or already reviewed.')
