@@ -16,6 +16,65 @@ Then go to **Web** tab → click **Reload** to restart the app.
 
 ---
 
+## 0.1 Private GitHub repository (after you switched the repo to private)
+
+Anonymous `git clone` / `git pull` over HTTPS **stops working** once the repo is private. Use **one** of these on PythonAnywhere:
+
+### Option A — SSH deploy key (recommended)
+
+1. On PythonAnywhere, open a **Bash** console and create a key (press Enter for empty passphrase):
+
+   ```bash
+   mkdir -p ~/.ssh
+   chmod 700 ~/.ssh
+   ssh-keygen -t ed25519 -C "pythonanywhere-attendance" -f ~/.ssh/github_attendance_portal -N ""
+   ```
+
+2. Show the **public** key and copy it:
+
+   ```bash
+   cat ~/.ssh/github_attendance_portal.pub
+   ```
+
+3. On GitHub: open **https://github.com/dhruvpd77/attendance_portal** → **Settings** → **Deploy keys** → **Add deploy key**. Paste the public key, title e.g. `PythonAnywhere`, leave **Allow write access** unchecked (read-only is enough for `git pull`).
+
+4. Add an SSH config so Git uses this key for GitHub:
+
+   ```bash
+   printf '%s\n' \
+     'Host github.com' \
+     '  HostName github.com' \
+     '  User git' \
+     '  IdentityFile ~/.ssh/github_attendance_portal' \
+     '  IdentitiesOnly yes' >> ~/.ssh/config
+   chmod 600 ~/.ssh/config
+   ```
+
+5. Test: `ssh -T git@github.com` — you should see a success message (GitHub does not open a shell; that is normal).
+
+6. Point your project at the SSH remote and pull:
+
+   ```bash
+   cd ~/attendance_portal
+   git remote set-url origin git@github.com:dhruvpd77/attendance_portal.git
+   git pull origin main
+   ```
+
+### Option B — HTTPS + Personal Access Token (PAT)
+
+1. GitHub → **Settings** → **Developer settings** → **Personal access tokens** — create a token with **Contents: Read** (and **Metadata: Read**) for this repo.
+2. One-time clone or set remote:
+
+   ```bash
+   git remote set-url origin https://YOUR_GITHUB_USERNAME:YOUR_TOKEN@github.com/dhruvpd77/attendance_portal.git
+   ```
+
+   Treat the token like a password; prefer SSH deploy keys for servers so the token is not stored in `git remote -v` output.
+
+After auth works, continue with **pip install**, **migrate**, **collectstatic**, and **Reload** as in section 0 above.
+
+---
+
 ## 1. General Setup
 
 ### 1.1 Create PythonAnywhere account
