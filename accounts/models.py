@@ -14,6 +14,7 @@ class UserRole(models.Model):
         ('exam_section', 'Exam Section'),
         ('dept_exam_parent', 'Department exam coordinator (parent)'),
         ('dept_exam_child', 'Department exam sub-unit (e.g. SY_1)'),
+        ('admission', 'Admission'),
         ('faculty', 'Faculty'),
         ('student', 'Student'),
     ]
@@ -32,6 +33,18 @@ class UserRole(models.Model):
         related_name='semester_super_admin_roles',
         help_text='Semester-scoped super admin: leave blank only for full institute super admin (all semesters).',
     )
+    admission_year = models.ForeignKey(
+        'core.AdmissionYear',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='admission_user_roles',
+        help_text='For Admission role: which intake this login manages (drafts and departments are limited to this admission year).',
+    )
+    admission_can_manage_users = models.BooleanField(
+        default=True,
+        help_text='For Admission role: can create additional admission users under the same intake.',
+    )
 
     def clean(self):
         super().clean()
@@ -46,6 +59,12 @@ class UserRole(models.Model):
                         'managed_institute_semester': 'Remove department assignment or clear semester scope — not both.'
                     }
                 )
+        if self.role != 'admission' and self.admission_year_id:
+            raise ValidationError({'admission_year': 'Only admission users can be assigned an admission year.'})
+        if self.role != 'admission' and self.admission_can_manage_users:
+            raise ValidationError(
+                {'admission_can_manage_users': 'Only admission users can manage admission users.'}
+            )
 
     def __str__(self):
         extra = ''

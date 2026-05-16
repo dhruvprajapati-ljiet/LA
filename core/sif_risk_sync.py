@@ -1,0 +1,518 @@
+"""
+Mirror Risk student info contact logs into SIF phone-call sheets after Save.
+
+Attendance: distributes week-wise logs in global-week order across all
+"Phone Call for Less attd" sections (same layout as Fetch from DB, but all pages).
+
+Marks: distributes phase/subject logs across "Phone Call for Poor" / poor-result
+sections. Prefer workbook positions 26–29 and 31–34 (nav page numbers): each band is
+T1…T4; two bands give two sheets per phase for overflow rows.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+
+from django.db import transaction
+
+from core.models import Faculty, FacultyAttendance, RiskStudentMentorLog, Student, StudentSifRecord, Department
+from core.sqlite_retry import student_sif_record_update_or_create_retry
+from core.sif_template import load_sif_sections
+
+
+def _views():
+    """Lazy import to avoid circular imports with core.views."""
+    from core import views as v
+
+    return v
+
+
+def _less_attendance_sections(sections: list[dict]) -> list[dict]:
+    out = []
+    for s in sections:
+        label = (s.get('label') or '').lower()
+        if 'phone call for less attd' in label or 'phone call for less' in label:
+            out.append(s)
+    return out
+
+
+def _poor_marks_sections(sections: list[dict]) -> list[dict]:
+    out = []
+    for s in sections:
+        if _label_is_poor_marks_phone(s.get('label') or ''):
+            out.append(s)
+    return out
+
+
+def _label_is_poor_marks_phone(label: str) -> bool:
+    low = (label or '').lower()
+    if 'phone call for poor' in low:
+        return True
+    if 'phone call' in low and 'poor' in low and 'result' in low:
+        return True
+    return False
+
+
+# SIF nav index (1-based, same order as load_sif_sections) → exam phase for standard workbook.
+# Pages 26–29 = first band T1…T4; 31–34 = second band T1…T4 (continuation sheets).
+POOR_MARKS_NAV_PHASE: dict[int, str] = {
+    26: 'T1',
+    27: 'T2',
+    28: 'T3',
+    29: 'T4',
+    31: 'T1',
+    32: 'T2',
+    33: 'T3',
+    34: 'T4',
+}
+
+
+def _phase_from_poor_label(label: str) -> str | None:
+    """Map Rslt n in sheet title to T1–T4 (Rslt 1/5 → T1, 2/6 → T2, …)."""
+    m = re.search(r'rslt\s*(\d+)', (label or ''), flags=re.I)
+    if not m:
+        return None
+    n = int(m.group(1))
+    return ['T1', 'T2', 'T3', 'T4'][(n - 1) % 4]
+
+
+def _poor_marks_sections_by_nav(sections: list[dict]) -> dict[str, list[dict]] | None:
+    """
+    Group poor-result phone sheets using fixed nav positions 26–29 and 31–34.
+    Returns {T1: [sec26, sec31], T2: [...], ...} or None if no such sheets found.
+    """
+    by_phase: dict[str, list[tuple[int, dict]]] = defaultdict(list)
+    for i, sec in enumerate(sections):
+        nav = i + 1
+        if nav not in POOR_MARKS_NAV_PHASE:
+            continue
+        if not _label_is_poor_marks_phone(sec.get('label') or ''):
+            continue
+        ph = POOR_MARKS_NAV_PHASE[nav]
+        by_phase[ph].append((nav, sec))
+
+    if not by_phase:
+        return None
+
+    out: dict[str, list[dict]] = {}
+    for ph in ['T1', 'T2', 'T3', 'T4']:
+        items = by_phase.get(ph) or []
+        if not items:
+            continue
+        items.sort(key=lambda x: x[0])
+        out[ph] = [sec for _, sec in items]
+    return out or None
+
+
+def _clear_less_attendance_row_payload(
+    out: dict[str, str], editable_keys: set[str], row_num: int
+) -> None:
+    for col in (3, 4, 5, 6, 7, 8, 9, 10):
+        key = f'R{row_num}C{col}'
+        if key in editable_keys:
+            out[key] = ''
+
+
+def _clear_poor_marks_row_payload(
+    out: dict[str, str], editable_keys: set[str], row_num: int
+) -> None:
+    # Clear cols 2–9: col 2 (Sem) must stay blank when filling from Risk/DB (removes stale "Sem-1-2").
+    for col in range(2, 10):
+        key = f'R{row_num}C{col}'
+        if key in editable_keys:
+            out[key] = ''
+
+
+def _format_mark_for_exam_cell(m) -> str:
+    try:
+        mf = float(m)
+    except (TypeError, ValueError):
+        return str(m).strip()
+    return str(int(mf)) if mf == int(mf) else f'{mf:.2f}'.rstrip('0').rstrip('.')
+
+
+def poor_marks_exam_cell_text(
+    dept: Department, student: Student, phase: str, subject_name: str
+) -> str:
+    """
+    Exam column: phase plus obtained marks when available, else fixed suffix text.
+    Example: "T1 - 6.5 marks" or "T1 - Marks of that exam".
+    """
+    from django.db.models import Q
+
+    from core.models import StudentMark
+    from core.risk_students_excel import _exam_phase_for_term, mentee_phase_fail_rows
+
+    subj = (subject_name or '').strip()
+    subj_key = subj.lower()
+
+    rows = mentee_phase_fail_rows(dept, [student.id], phase)
+    for r in rows:
+        rs = (r.get('subject') or '').strip()
+        if rs.lower() != subj_key:
+            continue
+        m = r.get('mark')
+        if m is None:
+            continue
+        ms = _format_mark_for_exam_cell(m)
+        return f'{phase} - {ms} marks'
+
+    # Direct marks table (handles name/code drift vs risk row subject string).
+    ep = _exam_phase_for_term(dept, phase)
+    if ep and subj:
+        sm = (
+            StudentMark.objects.filter(student=student, exam_phase=ep)
+            .filter(Q(subject__name__iexact=subj) | Q(subject__code__iexact=subj))
+            .select_related('subject')
+            .first()
+        )
+        if sm is None and len(subj) >= 3:
+            sm = (
+                StudentMark.objects.filter(student=student, exam_phase=ep, subject__name__icontains=subj)
+                .select_related('subject')
+                .first()
+            )
+        if sm and sm.marks_obtained is not None:
+            ms = _format_mark_for_exam_cell(sm.marks_obtained)
+            return f'{phase} - {ms} marks'
+
+    return f'{phase} - Marks of that exam'
+
+
+def sync_sif_from_risk_save(
+    student: Student,
+    dept: Department,
+    faculty: Faculty,
+    *,
+    kind: str,
+    phase: str | None = None,
+    week_index: int | None = None,
+) -> bool:
+    """
+    Push Risk mentor logs into SIF phone-call sections for this student.
+    Returns True if at least one StudentSifRecord was written.
+    """
+    v = _views()
+    if not v.faculty_sif_enabled_for_department(dept):
+        return False
+    sections = load_sif_sections()
+    if not sections:
+        return False
+    if not getattr(student, 'batch_id', None):
+        return False
+
+    if kind == RiskStudentMentorLog.KIND_ATTENDANCE_WEEK:
+        return _sync_less_attendance(
+            student, dept, faculty, sections, v, phase_filter=phase, week_index_filter=week_index
+        )
+    if kind == RiskStudentMentorLog.KIND_MARKS_SUBJECT:
+        return _sync_poor_marks(student, dept, faculty, sections, phase_filter=phase)
+    return False
+
+
+def _sync_less_attendance(
+    student: Student,
+    dept: Department,
+    faculty: Faculty,
+    sections: list[dict],
+    v,
+    *,
+    phase_filter: str | None = None,
+    week_index_filter: int | None = None,
+) -> bool:
+    from core.risk_students_excel import _cum_dates_through_phase_week
+
+    less_secs = _less_attendance_sections(sections)
+    if not less_secs:
+        return False
+
+    week_map, _, _ = v._student_phase_weeks_and_dates(dept, student.batch)
+    phase_week_offsets = v._get_phase_week_offsets(week_map)
+    cancelled_set = v.get_cancelled_lectures_set(dept)
+
+    logs = RiskStudentMentorLog.objects.filter(
+        student=student,
+        department=dept,
+        kind=RiskStudentMentorLog.KIND_ATTENDANCE_WEEK,
+    ).order_by('-updated_at')
+    if phase_filter in {'T1', 'T2', 'T3', 'T4'}:
+        logs = logs.filter(phase=phase_filter)
+        if isinstance(week_index_filter, int) and week_index_filter >= 0:
+            logs = logs.filter(week_index=week_index_filter)
+
+    log_by_global_week: dict[int, RiskStudentMentorLog] = {}
+    for lg in logs:
+        if lg.phase not in phase_week_offsets or lg.week_index is None:
+            continue
+        gw = phase_week_offsets[lg.phase] + int(lg.week_index) + 1
+        if gw not in log_by_global_week:
+            log_by_global_week[gw] = lg
+
+    sorted_logs = sorted(log_by_global_week.items(), key=lambda x: x[0])
+    if not sorted_logs:
+        return False
+
+    str_roll = str(student.roll_no)
+    mentor_name = ''
+    if getattr(student, 'mentor_id', None):
+        mentor_name = (student.mentor.short_name or student.mentor.full_name or '').strip()
+    if not mentor_name:
+        mentor_name = (faculty.short_name or faculty.full_name or '').strip()
+
+    slots: list[tuple[dict, int, int]] = []
+    for sec in less_secs:
+        srm = sec.get('srno_row_map') or {}
+        for sr in sorted(int(x) for x in srm.keys()):
+            slots.append((sec, srm[sr], sr))
+    slots.sort(key=lambda x: x[2])
+
+    if not slots:
+        return False
+
+    rec_map = {
+        r.section_key: r
+        for r in StudentSifRecord.objects.filter(student=student, section_key__in=[s['key'] for s in less_secs])
+    }
+    existing_payload_by_key: dict[str, dict] = {}
+    for sec in less_secs:
+        sk = sec['key']
+        rec = rec_map.get(sk)
+        existing_payload_by_key[sk] = (
+            dict(rec.payload) if rec and isinstance(rec.payload, dict) else {}
+        )
+
+    def row_has_data(payload: dict, row_num: int) -> bool:
+        for c in range(2, 11):
+            if str(payload.get(f'R{row_num}C{c}') or '').strip():
+                return True
+        return False
+
+    def row_week(payload: dict, row_num: int) -> int | None:
+        raw = str(payload.get(f'R{row_num}C6') or '').strip()
+        if not raw:
+            return None
+        try:
+            return int(float(raw))
+        except (TypeError, ValueError):
+            return None
+
+    slot_meta = []
+    for idx, (sec, row_num, _sr) in enumerate(slots):
+        payload = existing_payload_by_key.get(sec['key']) or {}
+        slot_meta.append(
+            {
+                'idx': idx,
+                'sec': sec,
+                'row': row_num,
+                'filled': row_has_data(payload, row_num),
+                'week': row_week(payload, row_num),
+            }
+        )
+    occupied_idx = {m['idx'] for m in slot_meta if m['filled']}
+    last_filled_idx = max(occupied_idx) if occupied_idx else -1
+    free_after = [m for m in slot_meta if m['idx'] > last_filled_idx and not m['filled']]
+    slot_by_week = {m['week']: m for m in slot_meta if m['week'] is not None}
+
+    # Update same week row if already present; otherwise append after last filled row.
+    assignments: list[tuple[dict, int, int, RiskStudentMentorLog]] = []
+    used_slot_idx = set()
+    for gw, lg in sorted_logs:
+        chosen = slot_by_week.get(gw)
+        if chosen is not None and chosen['idx'] not in used_slot_idx:
+            used_slot_idx.add(chosen['idx'])
+            assignments.append((chosen['sec'], chosen['row'], gw, lg))
+            continue
+        while free_after and free_after[0]['idx'] in used_slot_idx:
+            free_after.pop(0)
+        if not free_after:
+            continue
+        chosen = free_after.pop(0)
+        used_slot_idx.add(chosen['idx'])
+        assignments.append((chosen['sec'], chosen['row'], gw, lg))
+
+    by_sec: dict[str, list[tuple[int, int, RiskStudentMentorLog]]] = {}
+    for sec, row_num, gw, lg in assignments:
+        by_sec.setdefault(sec['key'], []).append((row_num, gw, lg))
+
+    wrote = False
+
+    with transaction.atomic():
+        for sec in less_secs:
+            sk = sec['key']
+            editable_keys = set(sec.get('editable_keys') or [])
+            base = dict(existing_payload_by_key.get(sk) or {})
+            out = dict(base)
+
+            for row_num, gw, lg in by_sec.get(sk, []):
+                if lg.phase not in phase_week_offsets or lg.week_index is None:
+                    continue
+                weeks = week_map.get(lg.phase, []) or []
+                widx = lg.week_index
+                if widx < 0 or widx >= len(weeks):
+                    continue
+                cum_dates = _cum_dates_through_phase_week(week_map, lg.phase, widx)
+                batch_scheduled = set()
+                v._add_batch_schedule_pairs_for_attendance(
+                    dept, student.batch, cum_dates, batch_scheduled, cancelled_set
+                )
+                batch_att_map = {}
+                for att in FacultyAttendance.objects.filter(batch=student.batch, date__in=cum_dates).only(
+                    'date', 'lecture_slot', 'absent_roll_numbers'
+                ):
+                    batch_att_map[(att.date, att.lecture_slot)] = set(
+                        x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()
+                    )
+                held = len(batch_scheduled)
+                attended = sum(
+                    1
+                    for (d, slot) in batch_scheduled
+                    if (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)]
+                )
+                pct = round(attended / held * 100, 2) if held else 0
+
+                def set_cell(r: int, c: int, val) -> None:
+                    key = f'R{r}C{c}'
+                    if key in editable_keys:
+                        out[key] = '' if val is None else str(val)
+
+                set_cell(row_num, 3, lg.call_date.strftime('%d-%m-%Y') if lg.call_date else '')
+                set_cell(row_num, 4, lg.call_time.strftime('%H:%M') if lg.call_time else '')
+                set_cell(row_num, 5, lg.contact_person or '')
+                set_cell(row_num, 6, gw)
+                set_cell(row_num, 7, f'{pct:.2f}')
+                set_cell(row_num, 8, (lg.remarks or '').strip())
+                set_cell(row_num, 9, '')
+                set_cell(row_num, 10, mentor_name)
+
+            student_sif_record_update_or_create_retry(
+                student=student,
+                section_key=sk,
+                defaults={
+                    'department': dept,
+                    'section_label': sec['label'],
+                    'payload': out,
+                    'updated_by': faculty,
+                },
+            )
+            wrote = True
+
+    return wrote
+
+
+def _sync_poor_marks(
+    student: Student,
+    dept: Department,
+    faculty: Faculty,
+    sections: list[dict],
+    *,
+    phase_filter: str | None = None,
+) -> bool:
+    poor_secs = _poor_marks_sections(sections)
+    if not poor_secs:
+        return False
+
+    mentor_name = (faculty.short_name or faculty.full_name or '').strip()
+
+    logs_qs = RiskStudentMentorLog.objects.filter(
+        student=student,
+        department=dept,
+        kind=RiskStudentMentorLog.KIND_MARKS_SUBJECT,
+    ).order_by('phase', 'subject_name')
+    if phase_filter in {'T1', 'T2', 'T3', 'T4'}:
+        logs_qs = logs_qs.filter(phase=phase_filter)
+    logs_by_phase: dict[str, list[RiskStudentMentorLog]] = {'T1': [], 'T2': [], 'T3': [], 'T4': []}
+    for lg in logs_qs:
+        if lg.phase in logs_by_phase:
+            logs_by_phase[lg.phase].append(lg)
+
+    # Prefer fixed nav pages 26–29 & 31–34 (T1…T4 × two bands); else infer phase from "Rslt n" in title.
+    nav_map = _poor_marks_sections_by_nav(sections)
+    if nav_map:
+        secs_by_phase: dict[str, list[dict]] = nav_map
+    else:
+        secs_by_phase = defaultdict(list)
+        for sec in poor_secs:
+            ph = _phase_from_poor_label(sec.get('label') or '')
+            if ph:
+                secs_by_phase[ph].append(sec)
+
+    if not secs_by_phase:
+        return False
+
+    all_keys = {s['key'] for secs in secs_by_phase.values() for s in secs}
+    rec_map = {
+        r.section_key: r
+        for r in StudentSifRecord.objects.filter(student=student, section_key__in=list(all_keys))
+    }
+
+    wrote = False
+    with transaction.atomic():
+        for phase in ['T1', 'T2', 'T3', 'T4']:
+            sec_list = secs_by_phase.get(phase) or []
+            if not sec_list:
+                continue
+            logs = logs_by_phase.get(phase) or []
+            if not logs:
+                continue
+
+            slots: list[tuple[dict, int]] = []
+            for sec in sec_list:
+                srm = sec.get('srno_row_map') or {}
+                for sr in sorted(int(x) for x in srm.keys()):
+                    slots.append((sec, srm[sr]))
+
+            if not slots:
+                continue
+
+            by_sec: dict[str, list[tuple[int, RiskStudentMentorLog]]] = {}
+            for i, (sec, row_num) in enumerate(slots):
+                if i >= len(logs):
+                    break
+                sk = sec['key']
+                by_sec.setdefault(sk, []).append((row_num, logs[i]))
+
+            for sec in sec_list:
+                sk = sec['key']
+                editable_keys = set(sec.get('editable_keys') or [])
+                srm = sec.get('srno_row_map') or {}
+                base = {}
+                if sk in rec_map and isinstance(rec_map[sk].payload, dict):
+                    base = dict(rec_map[sk].payload)
+                out = dict(base)
+
+                for row_num in srm.values():
+                    _clear_poor_marks_row_payload(out, editable_keys, row_num)
+
+                for row_num, lg in by_sec.get(sk, []):
+
+                    def set_cell(r: int, c: int, val) -> None:
+                        key = f'R{r}C{c}'
+                        if key in editable_keys:
+                            out[key] = '' if val is None else str(val)
+
+                    # Sem (col 2): left empty for mentor manual entry.
+                    exam_txt = poor_marks_exam_cell_text(
+                        dept, student, lg.phase, lg.subject_name or ''
+                    )
+                    set_cell(row_num, 3, lg.call_date.strftime('%d-%m-%Y') if lg.call_date else '')
+                    set_cell(row_num, 4, lg.call_time.strftime('%H:%M') if lg.call_time else '')
+                    set_cell(row_num, 5, lg.contact_person or '')
+                    set_cell(row_num, 6, exam_txt)
+                    set_cell(row_num, 7, lg.subject_name or '')
+                    set_cell(row_num, 8, (lg.remarks or '').strip())
+                    set_cell(row_num, 9, mentor_name)
+
+                student_sif_record_update_or_create_retry(
+                    student=student,
+                    section_key=sk,
+                    defaults={
+                        'department': dept,
+                        'section_label': sec['label'],
+                        'payload': out,
+                        'updated_by': faculty,
+                    },
+                )
+                wrote = True
+
+    return wrote

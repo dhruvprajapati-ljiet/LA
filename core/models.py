@@ -28,6 +28,20 @@ class InstituteSemester(models.Model):
         default=True,
         help_text='When off, faculty cannot see or use SIF (Student Information Form) for departments in this academic semester. Super admin changes this on Academic semesters (semester super admin: their period only).',
     )
+    sif_page_1_locked = models.BooleanField(
+        default=False,
+        help_text='When on, SIF page 1 is read-only unless unlocked by password for the current browser session.',
+    )
+    sif_page_2_locked = models.BooleanField(
+        default=False,
+        help_text='When on, SIF page 2 is read-only unless unlocked by password for the current browser session.',
+    )
+    sif_page_unlock_password_hash = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='Password hash used to unlock locked SIF pages (1/2) in this academic semester.',
+    )
     risk_attendance_min_percent = models.DecimalField(
         max_digits=5,
         decimal_places=2,
@@ -42,6 +56,108 @@ class InstituteSemester(models.Model):
 
     def __str__(self):
         return self.label
+
+
+class AdmissionYear(models.Model):
+    """
+    Named admission intake (e.g. Admission 2026 Regular). Standalone — not tied to an academic semester;
+    admission portal users are assigned one intake. Drafts still use a department (and its semester) for data.
+    """
+
+    name = models.CharField(max_length=200)
+    is_active = models.BooleanField(
+        default=True,
+        help_text='Inactive intakes are hidden when assigning new admission logins.',
+    )
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    subuser_history_password_hash = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='Optional: common password required for admission sub-users to open History for this intake.',
+    )
+    sif_page_1_locked = models.BooleanField(
+        default=False,
+        help_text='When on, approved Admission SIF page 1 is read-only unless unlocked by password for the current session.',
+    )
+    sif_page_2_locked = models.BooleanField(
+        default=False,
+        help_text='When on, approved Admission SIF page 2 is read-only unless unlocked by password for the current session.',
+    )
+    sif_page_3_locked = models.BooleanField(
+        default=False,
+        help_text='When on, approved Admission SIF page 3 is read-only unless unlocked by password for the current session.',
+    )
+    sif_page_4_locked = models.BooleanField(
+        default=False,
+        help_text='When on, approved Admission SIF page 4 is read-only unless unlocked by password for the current session.',
+    )
+    sif_page_5_locked = models.BooleanField(
+        default=False,
+        help_text='When on, approved Admission SIF page 5 (mentor) is read-only unless unlocked by password for the current session.',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-sort_order', '-pk']
+        verbose_name = 'Admission year (intake)'
+        verbose_name_plural = 'Admission years (intakes)'
+
+    def __str__(self):
+        return self.name
+
+
+class DrEffectiveLoadRule(models.Model):
+    """Per academic semester: DR weekly effective load by lecture type (TL/PTL/ETL) and batch strength (total enrolled)."""
+
+    LECTURE_TL = 'TL'
+    LECTURE_PTL = 'PTL'
+    LECTURE_ETL = 'ETL'
+    LECTURE_TYPE_CHOICES = [
+        (LECTURE_TL, 'TL — Timetable (regular)'),
+        (LECTURE_PTL, 'PTL — Proxy / adjustment'),
+        (LECTURE_ETL, 'ETL — Extra lecture'),
+    ]
+
+    institute_semester = models.ForeignKey(
+        InstituteSemester,
+        on_delete=models.CASCADE,
+        related_name='dr_effective_load_rules',
+    )
+    lecture_type = models.CharField(max_length=8, choices=LECTURE_TYPE_CHOICES)
+    batch_strength_min = models.PositiveIntegerField(
+        default=0,
+        help_text='Inclusive: applies when the batch has at least this many students (enrolled total).',
+    )
+    batch_strength_max = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text='Inclusive upper bound; leave blank for no maximum.',
+    )
+    effective_load = models.FloatField()
+    name_of_lecture = models.CharField(
+        max_length=120,
+        blank=True,
+        default='',
+        help_text='Shown in Daily Report “Lecture type” when this rule matches (batch total in min–max inclusive). Leave blank to show TL/PTL/ETL.',
+    )
+
+    class Meta:
+        ordering = ['institute_semester', 'lecture_type', 'batch_strength_min', 'pk']
+        indexes = [
+            models.Index(fields=['institute_semester', 'lecture_type']),
+        ]
+        verbose_name = 'DR effective load rule'
+        verbose_name_plural = 'DR effective load rules'
+
+    def __str__(self):
+        band = (
+            f'{self.batch_strength_min}–{self.batch_strength_max}'
+            if self.batch_strength_max is not None
+            else f'{self.batch_strength_min}+'
+        )
+        tag = (self.name_of_lecture or '').strip() or self.lecture_type
+        return f'{self.institute_semester} {tag} students {band} → {self.effective_load}'
 
 
 class Department(models.Model):
@@ -83,6 +199,10 @@ class Department(models.Model):
         default=True,
         help_text='If off, faculty sidebar hides Doubt solving and the feature is blocked.',
     )
+    faculty_show_project_solving = models.BooleanField(
+        default=True,
+        help_text='If off, faculty sidebar hides Project solving and the feature is blocked.',
+    )
     faculty_show_dr_weekly_load = models.BooleanField(
         default=True,
         help_text='If off, faculty sidebar hides My DR weekly load.',
@@ -118,6 +238,12 @@ class Department(models.Model):
     faculty_portal_enabled = models.BooleanField(
         default=False,
         help_text='Master switch: when off, this department is hidden from faculty portal (attendance, mentorship, etc.). HOD / super admin dashboards are unchanged. Enable in Management when this division should use the faculty portal.',
+    )
+    sif_page_unlock_password_hash = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='Password hash for unlocking locked SIF pages for this department.',
     )
 
     class Meta:
@@ -205,6 +331,8 @@ class Faculty(models.Model):
     full_name = models.CharField(max_length=200)
     short_name = models.CharField(max_length=30)  # e.g. UMS, PSK
     email = models.EmailField(blank=True)
+    mobile_no = models.CharField(max_length=20, blank=True)
+    date_of_joining = models.DateField(null=True, blank=True)
     user = models.OneToOneField(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name='faculty_profile'
     )
@@ -260,6 +388,12 @@ class Student(models.Model):
         help_text='Engineering branch code (e.g. CE, IT); can be filled from marksheet upload.',
     )
     enrollment_no = models.CharField(max_length=50, blank=True)
+    merit_number = models.CharField(
+        max_length=64,
+        blank=True,
+        db_index=True,
+        help_text='ACPC / admission merit no.; used to prefill SIF from admission drafts when CSV matches.',
+    )
     name = models.CharField(max_length=200)
     email = models.EmailField(blank=True)
     student_phone_number = models.CharField(max_length=20, blank=True)
@@ -278,6 +412,89 @@ class Student(models.Model):
 
     def __str__(self):
         return f"{self.roll_no} - {self.name}"
+
+
+class AdmissionSifDraft(models.Model):
+    """
+    Pre-enrollment SIF data (first workbook pages only), keyed by merit number per intake.
+    When students are uploaded via CSV with a matching merit number, payloads copy to StudentSifRecord.
+    Department and semester are optional (legacy rows may still set them for stricter CSV matching).
+    """
+
+    admission_year = models.ForeignKey(
+        AdmissionYear,
+        on_delete=models.CASCADE,
+        related_name='admission_sif_drafts',
+        help_text='Admission intake this draft belongs to (same as the logged-in admission user when created).',
+    )
+    institute_semester = models.ForeignKey(
+        InstituteSemester,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='admission_sif_drafts',
+    )
+    department = models.ForeignKey(
+        Department,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='admission_sif_drafts',
+        help_text='Optional. If set, CSV prefill matches this department and semester; otherwise merit only.',
+    )
+    merit_number = models.CharField(max_length=64, db_index=True)
+    student_name = models.CharField(max_length=200)
+    faculty_name = models.CharField(
+        max_length=200,
+        blank=True,
+        default='',
+        help_text='Faculty/mentor name captured at draft creation for approval trace.',
+    )
+    payloads = models.JSONField(default=dict, blank=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='admission_sif_drafts_created',
+    )
+    linked_student = models.ForeignKey(
+        'Student',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='admission_sif_draft_source',
+    )
+    is_approved = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text='When on, draft moves to password-protected history for admission sub-users.',
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='admission_sif_drafts_approved',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['admission_year', 'merit_number'],
+                name='uniq_admission_sif_draft_year_merit',
+            ),
+        ]
+        verbose_name = 'Admission SIF draft'
+        verbose_name_plural = 'Admission SIF drafts'
+
+    def __str__(self):
+        dept = self.department.name if self.department_id else '—'
+        return f'{self.student_name} · merit {self.merit_number} · {dept}'
 
 
 class RiskStudentMentorLog(models.Model):
@@ -412,6 +629,24 @@ class FacultyAttendance(models.Model):
     lecture_slot = models.CharField(max_length=50)  # same as ScheduleSlot.time_slot or "Lec 1"
     absent_roll_numbers = models.TextField(blank=True)  # comma-separated
     absent_reasons = models.TextField(blank=True)  # JSON: {"176":"washroom","177":"general"} default general
+    merged_companion_batch = models.ForeignKey(
+        Batch,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        help_text='Optional: companion batch when this row stores merged-lecture companion absences.',
+    )
+    merged_companion_absent_roll_numbers = models.TextField(
+        blank=True,
+        default='',
+        help_text='Comma-separated absent rolls for merged companion batch (if used).',
+    )
+    merged_companion_absent_reasons = models.TextField(
+        blank=True,
+        default='',
+        help_text='JSON absent reasons for merged companion batch (if used).',
+    )
     remarks = models.CharField(max_length=200, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -434,7 +669,7 @@ class FacultyCombineDrCache(models.Model):
     lecture_slot = models.CharField(max_length=50)
     effective_load = models.FloatField(
         default=0.75,
-        help_text='DR effective load (0.75 default; ETL with present < 24 → 0.5).',
+        help_text='Cached DR effective load. Extra lectures: ≤23 present→0.5 (ELAB); 24–48→0.75 (ETL); >48→1 (ELEC); regular slots usually 0.75 or rule-based.',
     )
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -540,6 +775,32 @@ class LectureAdjustment(models.Model):
         return f"{self.date} {self.batch.name} {self.time_slot} → {self.new_subject.name} ({self.new_faculty.short_name})"
 
 
+class LectureMerge(models.Model):
+    """Guest batch/slot merged into a host lecture (same period): host faculty marks both batches; guest's original slot is omitted for that faculty."""
+
+    date = models.DateField()
+    host_batch = models.ForeignKey(Batch, on_delete=models.CASCADE, related_name='lecture_merges_as_host')
+    host_time_slot = models.CharField(max_length=50)
+    guest_batch = models.ForeignKey(Batch, on_delete=models.CASCADE, related_name='lecture_merges_as_guest')
+    guest_time_slot = models.CharField(max_length=50)
+    guest_original_faculty = models.ForeignKey(
+        Faculty, on_delete=models.CASCADE, related_name='lecture_merges_as_guest_faculty'
+    )
+    guest_original_subject = models.ForeignKey(
+        Subject, on_delete=models.CASCADE, related_name='lecture_merges_as_guest_subject'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-date', 'host_batch', 'host_time_slot']
+        unique_together = [('date', 'guest_batch', 'guest_time_slot')]
+        verbose_name = 'Lecture merge'
+        verbose_name_plural = 'Lecture merges'
+
+    def __str__(self):
+        return f"{self.date} {self.guest_batch.name} → {self.host_batch.name} {self.host_time_slot}"
+
+
 class ExtraLecture(models.Model):
     """Extra lecture added on a specific date: batch, time_slot, subject, faculty, room. Reflects everywhere."""
     date = models.DateField()
@@ -548,6 +809,12 @@ class ExtraLecture(models.Model):
     subject = models.ForeignKey(Subject, on_delete=models.CASCADE)
     faculty = models.ForeignKey(Faculty, on_delete=models.CASCADE)
     room_number = models.CharField(max_length=50, blank=True)
+    linked_group_id = models.UUIDField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text='When set, this row is part of a multi-batch extra lecture; siblings share the same UUID.',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -588,6 +855,16 @@ class ExtraLectureRequest(models.Model):
     time_slot = models.CharField(max_length=50)
     room_number = models.CharField(max_length=50, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    additional_batch_ids = models.JSONField(
+        blank=True,
+        default=list,
+        help_text='Other batch PKs in this request (primary batch is batch_id); sorted ascending by id at save.',
+    )
+    linked_group_id = models.UUIDField(
+        null=True,
+        blank=True,
+        help_text='Set when approved; matches ExtraLecture.linked_group_id for all batches in this request.',
+    )
     extra_lecture = models.OneToOneField(
         ExtraLecture,
         on_delete=models.SET_NULL,
@@ -609,6 +886,21 @@ class ExtraLectureRequest(models.Model):
 
     def __str__(self):
         return f"{self.date} {self.batch.name} {self.time_slot} ({self.status})"
+
+    def all_batch_ids_ordered(self):
+        """Primary batch first, then other batches ascending by id."""
+        primary = self.batch_id
+        others = sorted(x for x in set(self.additional_batch_ids or []) if x and x != primary)
+        return [primary] + others
+
+    def batches_display_label(self):
+        """Human-readable batch names for tables (e.g. A5 + A6)."""
+        ids = self.all_batch_ids_ordered()
+        if not ids:
+            return ''
+        names = dict(Batch.objects.filter(pk__in=ids).values_list('id', 'name'))
+        parts = [names[i] for i in ids if i in names]
+        return ' + '.join(parts) if parts else ''
 
 
 class FacultyDoubtSession(models.Model):
@@ -721,6 +1013,91 @@ class FacultyDoubtRequestStudent(models.Model):
         ordering = ['student__roll_no']
         verbose_name = 'Doubt request student'
         verbose_name_plural = 'Doubt request students'
+
+
+class FacultyProjectRequest(models.Model):
+    """Faculty submits multi-student project-solving session; HOD must accept before it counts as project hours."""
+    STATUS_PENDING = 'pending'
+    STATUS_ACCEPTED = 'accepted'
+    STATUS_REJECTED = 'rejected'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Pending'),
+        (STATUS_ACCEPTED, 'Accepted'),
+        (STATUS_REJECTED, 'Rejected'),
+    ]
+
+    faculty = models.ForeignKey(Faculty, on_delete=models.CASCADE, related_name='project_requests')
+    department = models.ForeignKey(Department, on_delete=models.CASCADE, related_name='project_requests')
+    batch = models.ForeignKey(
+        Batch, on_delete=models.CASCADE, null=True, blank=True,
+        help_text='Deprecated: use batches. Kept for older rows.',
+    )
+    batches = models.ManyToManyField(Batch, related_name='faculty_project_requests', blank=True)
+    date = models.DateField()
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    location = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text='Where the project session takes place (room, lab, online link, etc.).',
+    )
+    question_asked_by_students = models.TextField(
+        blank=True,
+        help_text='Main question/problem asked by students for this project-solving session.',
+    )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='project_requests_reviewed'
+    )
+    review_notes = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        ordering = ['-date', '-start_time', '-pk']
+        verbose_name = 'Project solving request'
+        verbose_name_plural = 'Project solving requests'
+
+    def duration_minutes(self):
+        from datetime import datetime, timedelta
+        d = self.date
+        a = datetime.combine(d, self.start_time)
+        b = datetime.combine(d, self.end_time)
+        if b <= a:
+            b += timedelta(days=1)
+        return (b - a).total_seconds() / 60.0
+
+    def nominal_project_hours(self):
+        """Effective project hours: 1 clock hour = 1.0 effective h."""
+        return self.duration_minutes() / 60.0
+
+    def duration_hours(self):
+        """Rounded effective project hours for display (use nominal_project_hours() in sums)."""
+        return round(self.nominal_project_hours(), 2)
+
+    def batches_label(self):
+        names = sorted(self.batches.values_list('name', flat=True))
+        if names:
+            return ', '.join(names)
+        if self.batch_id:
+            return self.batch.name
+        return '—'
+
+    def __str__(self):
+        return f"{self.faculty.short_name} {self.date} ({self.status})"
+
+
+class FacultyProjectRequestStudent(models.Model):
+    request = models.ForeignKey(
+        FacultyProjectRequest, on_delete=models.CASCADE, related_name='student_lines'
+    )
+    student = models.ForeignKey(Student, on_delete=models.CASCADE)
+
+    class Meta:
+        unique_together = ('request', 'student')
+        ordering = ['student__roll_no']
+        verbose_name = 'Project request student'
+        verbose_name_plural = 'Project request students'
 
 
 class ExamPhase(models.Model):
@@ -1493,3 +1870,38 @@ class StudentSifRecord(models.Model):
 
     def __str__(self):
         return f'{self.student} · {self.section_label}'
+
+
+class SifPageLock(models.Model):
+    """Page-wise SIF lock. Semester-wide when department is null; department-specific otherwise."""
+
+    institute_semester = models.ForeignKey(
+        InstituteSemester,
+        on_delete=models.CASCADE,
+        related_name='sif_page_locks',
+    )
+    department = models.ForeignKey(
+        Department,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='sif_page_locks',
+    )
+    section_key = models.CharField(max_length=120, db_index=True)
+    section_label = models.CharField(max_length=220, blank=True, default='')
+    is_locked = models.BooleanField(default=False, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['section_key']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['institute_semester', 'department', 'section_key'],
+                name='uniq_sif_page_lock_scope_section',
+            ),
+        ]
+
+    def __str__(self):
+        scope = self.department.name if self.department_id else f'{self.institute_semester.label} (all departments)'
+        status = 'LOCKED' if self.is_locked else 'UNLOCKED'
+        return f'{scope}: {self.section_key} -> {status}'

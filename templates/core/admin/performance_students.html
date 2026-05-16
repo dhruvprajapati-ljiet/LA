@@ -13,6 +13,8 @@
     <a href="{% url 'core:admin_dashboard' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>
 </div>
 
+{% with marksheet_report_url='/portal/admin/mark-analytics/compile/marksheet-report/' %}
+
 <div class="row g-4">
     <div class="col-sm-6 col-xl-4">
         <a href="{% url 'core:exam_phases_list' %}" class="card admin-stat-card text-decoration-none text-reset h-100">
@@ -74,6 +76,20 @@
             </div>
         </a>
     </div>
+    {% if show_compiled_marksheets %}
+    <div class="col-sm-6 col-xl-4">
+        <a href="{% if marksheet_report_url %}{{ marksheet_report_url }}{% else %}#{% endif %}" class="card admin-stat-card text-decoration-none text-reset h-100 {% if not marksheet_report_url %}disabled{% endif %}">
+            <div class="card-body">
+                <div class="stat-icon bg-dark bg-opacity-10 text-dark"><i class="fas fa-file-excel"></i></div>
+                <div>
+                    <p class="stat-label mb-1">Marksheet report</p>
+                    <p class="stat-value fs-5 mb-0">Marksheet report (dept)</p>
+                    <small class="text-muted">Excel format with T1/T2/T3/T4, totals, and cumulative attendance.</small>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
 </div>
 
 {% if show_compiled_marksheets %}
@@ -85,6 +101,9 @@
             <a href="{% url 'core:admin_marks_compile_per_department_excel' %}" class="btn btn-success btn-sm"><i class="fas fa-download me-1"></i>Compiled (dept)</a>
             <a href="{% url 'core:admin_marks_compile_subject_wise_excel' %}" class="btn btn-outline-success btn-sm"><i class="fas fa-download me-1"></i>Subject-wise (dept)</a>
             <a href="{% url 'core:admin_marks_compile_phase_wise_excel' %}" class="btn btn-outline-primary btn-sm"><i class="fas fa-download me-1"></i>Phase compile (dept)</a>
+            {% if marksheet_report_url %}
+            <a href="{{ marksheet_report_url }}" class="btn btn-outline-dark btn-sm"><i class="fas fa-file-excel me-1"></i>Marksheet report (dept)</a>
+            {% endif %}
         </div>
         {% if is_super_admin %}
         <hr class="my-3">
@@ -92,9 +111,11 @@
         <div class="d-flex flex-wrap gap-2">
             <a href="{% url 'core:admin_marks_compile_all_departments_excel' %}" class="btn btn-warning btn-sm text-dark"><i class="fas fa-download me-1"></i>Compiled — all departments</a>
             <a href="{% url 'core:admin_marks_compile_subject_all_departments_excel' %}" class="btn btn-outline-warning btn-sm text-dark"><i class="fas fa-download me-1"></i>Subject-wise — all</a>
+            <a href="{% url 'core:admin_marksheet_report_all_departments_excel' %}" class="btn btn-outline-dark btn-sm"><i class="fas fa-file-excel me-1"></i>Marksheet report — all departments</a>
         </div>
         {% endif %}
     </div>
 </div>
 {% endif %}
+{% endwith %}
 {% endblock %}

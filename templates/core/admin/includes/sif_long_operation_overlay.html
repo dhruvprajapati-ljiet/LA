@@ -1,0 +1,115 @@
+{# Requires: sif_long_op_wrapper_id — id of a wrapper that contains all relevant POST forms. #}
+<style>
+#sifLongOpBusyOverlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 20000;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    background: rgba(15, 23, 42, 0.75);
+    backdrop-filter: blur(5px);
+}
+#sifLongOpBusyOverlay.sif-long-op--active {
+    display: flex;
+}
+#sifLongOpBusyOverlay .sif-long-op-panel {
+    max-width: 26rem;
+    width: 100%;
+    border-radius: 14px;
+    padding: 1.5rem 1.25rem;
+    background: #fff;
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.3);
+    text-align: center;
+}
+#sifLongOpBusyOverlay .sif-long-op-panel .fa-spinner {
+    color: #2563eb;
+}
+</style>
+<div id="sifLongOpBusyOverlay" class="sif-long-op-overlay" aria-hidden="true" role="status" aria-live="assertive" aria-atomic="true">
+    <div class="sif-long-op-panel">
+        <div class="mb-3"><i class="fas fa-spinner fa-spin fa-3x" aria-hidden="true"></i></div>
+        <h2 class="h5 fw-semibold text-dark mb-2" id="sifLongOpBusyTitle">Processing…</h2>
+        <p class="text-secondary small mb-0" id="sifLongOpBusyDetail">Please wait for the page to reload. Do not close this tab or use the Back button.</p>
+    </div>
+</div>
+<script>
+(function () {
+    var wrapId = '{{ sif_long_op_wrapper_id|escapejs }}';
+    var wrap = document.getElementById(wrapId);
+    var overlay = document.getElementById('sifLongOpBusyOverlay');
+    if (!wrap || !overlay) return;
+    var titleEl = document.getElementById('sifLongOpBusyTitle');
+    var detailEl = document.getElementById('sifLongOpBusyDetail');
+
+    function messageForForm(form, submitter) {
+        var action = (form.getAttribute('action') || '').toLowerCase();
+        var title = 'Processing…';
+        var detail = 'The server is working on your request. With many students this can take several minutes. Please wait—the page will reload when it is finished. Do not close this tab or use the Back button.';
+        if (submitter && submitter.name === 'op') {
+            if (submitter.value === 'copy_page') {
+                title = 'Applying SIF page to all students…';
+                detail = 'Copying the selected page across every student in your current filter. This can take several minutes. Please wait for the page to reload.';
+            } else if (submitter.value === 'clear_page') {
+                title = 'Removing SIF page data…';
+                detail = 'Deleting the selected page for all students in your current filter. Please wait for the page to reload.';
+            }
+            return { title: title, detail: detail };
+        }
+        if (action.indexOf('fetch-marksheet') !== -1) {
+            title = 'Fetching marksheets…';
+            detail = 'Loading marks and attendance from uploaded data for each student in scope. This is often the slowest step; please wait for the page to reload.';
+        } else if (action.indexOf('upload-marksheet') !== -1) {
+            title = 'Uploading marksheet…';
+            detail = 'Applying your Excel file to SIF marksheet fields for students in scope. Please wait for the page to reload.';
+        } else if (action.indexOf('/personal/') !== -1) {
+            title = 'Importing personal SIF pages…';
+            detail = 'Updating pages 1–4 from your file for students in scope. Please wait for the page to reload.';
+        } else if (action.indexOf('/mooc/') !== -1) {
+            title = 'Importing MOOC data…';
+            detail = 'Merging Coursera / MOOC rows into SIF page 31. Please wait for the page to reload.';
+        } else if (action.indexOf('project-titles') !== -1) {
+            title = 'Importing project titles…';
+            detail = 'Reading all sheets and writing project titles for students in scope. Please wait for the page to reload.';
+        } else if (action.indexOf('misc-semester') !== -1) {
+            title = 'Importing hostel / misc pages…';
+            detail = 'Updating selected SIF pages from your workbook. Please wait for the page to reload.';
+        } else if (action.indexOf('less-attendance') !== -1) {
+            title = 'Importing less-attendance calls…';
+            detail = 'Processing workbook sheets and writing call records. Please wait for the page to reload.';
+        } else if (action.indexOf('poor-result') !== -1) {
+            title = 'Importing poor-result calls…';
+            detail = 'Processing workbook sheets and writing call records. Please wait for the page to reload.';
+        }
+        if (submitter && submitter.getAttribute('name') === 'action') {
+            var av = (submitter.value || '').toLowerCase();
+            if (av.indexOf('preview') !== -1) {
+                title = 'Building preview…';
+                detail = 'Reading your Excel file and preparing the preview. Large files can take a minute; please wait for the page to reload.';
+            } else if (av === 'confirm_import' || av.indexOf('confirm_') === 0) {
+                title = 'Applying import…';
+                detail = 'Writing changes for all students in scope. This can take several minutes. Please wait for the page to reload.';
+            }
+        }
+        return { title: title, detail: detail };
+    }
+
+    wrap.querySelectorAll('form[method="post"]').forEach(function (form) {
+        form.addEventListener('submit', function (ev) {
+            var sub = ev.submitter;
+            if (sub && sub.name === 'action' && String(sub.value || '').toLowerCase().indexOf('cancel') === 0) {
+                return;
+            }
+            var msg = messageForForm(form, sub);
+            if (titleEl) titleEl.textContent = msg.title;
+            if (detailEl) detailEl.textContent = msg.detail;
+            overlay.classList.add('sif-long-op--active');
+            overlay.setAttribute('aria-hidden', 'false');
+            wrap.querySelectorAll('form[method="post"] button[type="submit"]').forEach(function (btn) {
+                btn.disabled = true;
+            });
+        });
+    });
+})();
+</script>

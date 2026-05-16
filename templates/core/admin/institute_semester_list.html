@@ -96,6 +96,9 @@
                     <th class="text-end">Sort</th>
                     <th class="text-end">Faculty portal</th>
                     <th class="text-end">SIF (faculty)</th>
+                    {% if can_manage_all_semesters or is_semester_super_admin %}
+                    <th class="text-end">DR load</th>
+                    {% endif %}
                 </tr>
             </thead>
             <tbody>
@@ -134,9 +137,14 @@
                         <span class="badge {% if s.faculty_sif_enabled %}bg-success{% else %}bg-secondary{% endif %}">{{ s.faculty_sif_enabled|yesno:"On,Off" }}</span>
                         {% endif %}
                     </td>
+                    {% if can_manage_all_semesters or is_semester_super_admin %}
+                    <td class="text-end">
+                        <a href="{% url 'core:admin_dr_effective_load_rules' s.pk %}" class="btn btn-sm btn-outline-primary">Rules</a>
+                    </td>
+                    {% endif %}
                 </tr>
                 {% empty %}
-                <tr><td colspan="5" class="text-center text-secondary py-4">No academic semesters yet.</td></tr>
+                <tr><td colspan="{% if can_manage_all_semesters or is_semester_super_admin %}6{% else %}5{% endif %}" class="text-center text-secondary py-4">No academic semesters yet.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

@@ -11,7 +11,7 @@
         <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="hero-logo flex-shrink-0">
         <div>
             <h1 class="page-title mb-1">My DR weekly load</h1>
-            <p class="page-subtitle mb-2">Same rules as <strong>Daily Report → weekly combine</strong>, for <strong>you only</strong>. Counts use <strong>saved attendance</strong>. Effective load uses <strong>0.75×</strong> per lecture (ETL &lt; 24 present → 0.5).</p>
+            <p class="page-subtitle mb-2">Same rules as <strong>Daily Report → weekly combine</strong>, for <strong>you only</strong>. Counts use <strong>saved attendance</strong>. Effective load: <strong>0.75</strong> per standard lecture (or per DR rules); <strong>extra lectures</strong> by present: ≤23 → ELAB 0.5; 24–48 → ETL 0.75; &gt;48 → ELEC 1.0; plus approved doubt and project solving hours.</p>
             {% if faculty %}<span class="dr-hero-badge"><i class="fas fa-user-tie"></i> {{ faculty.short_name }} · {{ faculty.department.name }}</span>{% endif %}
         </div>
     </div>
@@ -51,6 +51,10 @@
 <p class="mt-4 mb-0 small dr-footer-links">
     {% if faculty_portal_flags and faculty_portal_flags.show_doubt %}
     <a href="{% url 'core:faculty_doubt_solving' %}">Doubt solving</a>
+    <span class="text-muted px-2">·</span>
+    {% endif %}
+    {% if faculty_portal_flags and faculty_portal_flags.show_project %}
+    <a href="{% url 'core:faculty_project_solving' %}">Project solving</a>
     <span class="text-muted px-2">·</span>
     {% endif %}
     <a href="{% url 'core:faculty_dashboard' %}">Dashboard</a>

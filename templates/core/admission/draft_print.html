@@ -1,0 +1,30 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admission SIF · {{ draft.student_name }}</title>
+    {# Browser preview only — xhtml2pdf cannot parse Bootstrap / FA CSS #}
+    {% if pdf_url %}
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    {% endif %}
+    <style>{% include "core/includes/admission_sif_pdf_common_styles.html" %}</style>
+</head>
+<body>
+{% if pdf_url %}
+<div class="adm-print-toolbar no-print">
+    <span class="fw-bold me-2"><i class="fas fa-print me-1"></i>Admission SIF</span>
+    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.print()"><i class="fas fa-print me-1"></i>Print</button>
+    <a class="btn btn-sm btn-pdf" href="{{ pdf_url }}"><i class="fas fa-file-pdf me-1"></i>Download PDF</a>
+</div>
+{% endif %}
+
+{% include "core/includes/admission_sif_pdf_blocks_inner.html" %}
+
+{% if pdf_url %}
+<p class="print-tip no-print mb-0 text-muted small mt-3">Download PDF matches the faculty SIF export: pages 1–4 portrait below; page 5 Mentor Details is landscape A4 like the main portal SIF PDF. Print preview here shows all five sheets in portrait for editing convenience.</p>
+{% endif %}
+</body>
+</html>

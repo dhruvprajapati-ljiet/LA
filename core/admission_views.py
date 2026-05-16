@@ -1,0 +1,1366 @@
+"""Admission portal: pre-enrollment SIF (first five workbook pages + optional Page 6 extra fields), merit-keyed; CSV prefill."""
+
+from __future__ import annotations
+
+import re
+from types import SimpleNamespace
+
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.hashers import check_password, make_password
+from django.db import transaction
+from django.db.models import Q
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.text import slugify
+
+from core import sif_template
+from core.admission_extra_page6 import (
+    ADMISSION_EXTRA_PAGE6_FIELDS,
+    ADMISSION_EXTRA_PAGE6_KEY,
+    ADMISSION_EXTRA_PAGE6_NAV_HEADING,
+    ADMISSION_EXTRA_PAGE6_NAV_LABEL,
+    admission_extra_page6_filled_count,
+    admission_extra_page6_values_from_post,
+    build_admission_extra_page6_rows,
+    parse_and_validate_admission_extra_page6_post,
+)
+from core.models import AdmissionSifDraft, AdmissionYear, Department, Student
+from core.sqlite_retry import student_sif_record_update_or_create_retry
+from core.sif_unlock_password import (
+    sif_unlock_password_hash_for_admission_draft,
+    sif_unlock_password_hash_for_admission_intake,
+    sif_unlock_password_hash_for_department,
+)
+from core.sif_pdf import sif_html_to_pdf_bytes
+from accounts.models import UserRole
+
+admission_login_required = login_required(login_url='accounts:admission_login')
+User = get_user_model()
+
+# First five SIF workbook sections (personal ×4 + mentor).
+ADMISSION_SIF_SECTION_KEYS = (
+    '1_personal_info1_l',
+    '2_personal_info2_r',
+    '3_personal_info3_l',
+    '4_personal_info4_r',
+    '5_5_mentor_details_u',
+)
+
+# Portrait pack used by institute full-SIF PDF (first four only; mentor prints in landscape tail).
+ADMISSION_SIF_PORTRAIT_PREFIX_KEYS = ADMISSION_SIF_SECTION_KEYS[:4]
+
+# Wording aligned to circulated PDF (SIF 2025_9-JUL-25.pdf); workbook tabs stay short internally.
+ADMISSION_SIF_DISPLAY_HEADING = {
+    '1_personal_info1_l': 'PERSONAL INFORMATION Page 1',
+    '2_personal_info2_r': 'PERSONAL INFORMATION Page 2',
+    '3_personal_info3_l': 'PERSONAL INFORMATION Page 3',
+    '4_personal_info4_r': 'PERSONAL INFORMATION Page 4',
+    '5_5_mentor_details_u': 'MENTOR DETAILS',
+}
+ADMISSION_SIF_DISPLAY_SUBHEADING = {
+    '5_5_mentor_details_u': (
+        "Student's Mentors' Details — Telephonic Interaction for Mentor Introduction. "
+        'He/She must help the parents to fill this form accurately. '
+        'Responsibility for getting SIF filled in presence of parents just after admission.'
+    ),
+}
+ADMISSION_SIF_PAGE_TOTAL = len(ADMISSION_SIF_SECTION_KEYS)
+# Match printed form title line (batch year left as 20__ like the PDF).
+ADMISSION_SIF_FORM_TITLE = "Student's Information Form ( L J I E T - 20__ Batch )"
+ADMISSION_SIF_META_KEY = '__meta__'
+ADMISSION_SIF_BATCH_YEAR_KEY = 'batch_year'
+
+ADMISSION_SIF_PERSONAL_KEYS = frozenset(ADMISSION_SIF_SECTION_KEYS[:4])
+# Mandatory serial-numbered SIF fields (as printed in workbook first column).
+ADMISSION_REQUIRED_SIF_SERIALS = frozenset(
+    {
+        2, 3, 4, 5, 6, 8, 9, 10, 11, 13, 14, 16, 19, 20, 21, 25, 27, 30, 36, 37, 53, 54, 55, 57, 58, 59, 60,
+    }
+)
+ADMISSION_REQUIRED_LABEL_SNIPPETS = frozenset(
+    {
+        'permanent residential address (house no.)',
+        'society name',
+        'nearest landmark',
+        'area',
+        'city',
+        'state',
+        'country',
+        'permanent residential address pin code',
+    }
+)
+
+ADMISSION_LOCKABLE_SECTION_PAGE_MAP = {
+    ADMISSION_SIF_SECTION_KEYS[i]: i + 1 for i in range(len(ADMISSION_SIF_SECTION_KEYS))
+}
+
+
+def _admission_year_page_locked(ay: AdmissionYear | None, page_no: int) -> bool:
+    if not ay or page_no < 1 or page_no > 5:
+        return False
+    return bool(getattr(ay, f'sif_page_{page_no}_locked', False))
+
+
+def admission_merit_sif_lock_for_student_portal(
+    dept: Department | None,
+    student: Student,
+    section_key: str,
+) -> dict:
+    """
+    Institute SIF (faculty/HOD): lock first five workbook pages when an approved admission
+    draft exists for the student's merit in this department's semester and the intake has
+    the corresponding page flag set. Unlock password matches Admin → SIF lock/unlock
+    (semester default and optional department override), same as the admission draft editor.
+    """
+    sk = (section_key or '').strip()
+    if sk not in ADMISSION_SIF_SECTION_KEYS or not dept or not student:
+        return {'is_locked': False, 'unlock_session_key': '', 'unlock_password_hash': ''}
+    draft = find_admission_draft(dept, student.merit_number or '')
+    if not draft or not draft.is_approved or not draft.admission_year_id:
+        return {'is_locked': False, 'unlock_session_key': '', 'unlock_password_hash': ''}
+    ay = draft.admission_year
+    page_no = ADMISSION_LOCKABLE_SECTION_PAGE_MAP.get(sk)
+    if not page_no or not _admission_year_page_locked(ay, page_no):
+        return {'is_locked': False, 'unlock_session_key': '', 'unlock_password_hash': ''}
+    return {
+        'is_locked': True,
+        'unlock_session_key': _admission_sif_unlock_session_key(ay.id, page_no),
+        'unlock_password_hash': sif_unlock_password_hash_for_department(dept),
+    }
+
+
+def _norm_required_label(text: str) -> str:
+    return re.sub(r'\s+', ' ', str(text or '').strip().lower())
+
+
+def _admission_required_field_keys_for_section(section: dict) -> set[str]:
+    """Editable field keys treated as mandatory on save — must match POST validation."""
+    keys: set[str] = set()
+    for rf in sif_template.sif_required_fields_by_serial_numbers(
+        section, ADMISSION_REQUIRED_SIF_SERIALS
+    ):
+        k = rf.get('key')
+        if k:
+            keys.add(str(k))
+    label_map = sif_template.sif_section_editable_label_map(section)
+    for key, label in label_map.items():
+        nlab = _norm_required_label(label)
+        if not any(sn in nlab for sn in ADMISSION_REQUIRED_LABEL_SNIPPETS):
+            continue
+        keys.add(str(key))
+    return keys
+
+
+def _apply_admission_required_html_flags(rows: list, required_keys: set[str]) -> None:
+    """Set cell['required'] so the draft form emits HTML5 required attributes."""
+    if not required_keys:
+        return
+    for row in rows or []:
+        for cell in row.get('cells') or []:
+            if cell.get('skip') or not cell.get('editable'):
+                continue
+            k = cell.get('key')
+            if k and str(k) in required_keys:
+                cell['required'] = True
+
+
+# Excel bottom band on each sheet (duplicate of our <h2>); dropping it avoids an extra print page when it orphans with tfoot.
+_ADMISSION_WORKBOOK_PERSONAL_FOOTER_RE = re.compile(
+    r'^personal\s+information\s*page\s*\d+\s*$',
+    re.I,
+)
+_ADMISSION_WORKBOOK_MENTOR_FOOTER_RE = re.compile(
+    r'^mentor\s+details\s*page\s*\d+\s*$',
+    re.I,
+)
+
+
+def user_can_admission(request) -> bool:
+    if not request.user.is_authenticated:
+        return False
+    try:
+        return request.user.role_profile.role == 'admission'
+    except Exception:
+        return False
+
+
+def _admission_guard(request):
+    if user_can_admission(request):
+        return None
+    messages.error(request, 'Admission access only.')
+    return redirect('accounts:role_redirect')
+
+
+def _admission_year_for_user(user) -> AdmissionYear | None:
+    try:
+        rp = user.role_profile
+        if rp.role != 'admission':
+            return None
+        return rp.admission_year
+    except Exception:
+        return None
+
+
+def _admission_can_manage_users(user) -> bool:
+    try:
+        rp = user.role_profile
+        return rp.role == 'admission' and bool(getattr(rp, 'admission_can_manage_users', False))
+    except Exception:
+        return False
+
+
+def _admission_drafts_queryset(user):
+    qs = AdmissionSifDraft.objects.select_related(
+        'institute_semester',
+        'department',
+        'linked_student',
+        'linked_student__batch',
+        'admission_year',
+    )
+    ay = _admission_year_for_user(user)
+    if ay:
+        qs = qs.filter(admission_year_id=ay.id)
+    if not _admission_can_manage_users(user):
+        qs = qs.filter(created_by=user)
+    return qs
+
+
+def _admission_history_unlock_session_key(ay_id: int) -> str:
+    return f'admission_history_unlocked_{int(ay_id)}'
+
+
+def _admission_sif_unlock_session_key(ay_id: int, page_no: int) -> str:
+    return f'admission_sif_unlock_{int(ay_id)}_page_{int(page_no)}'
+
+
+def _get_admission_draft_for_request(request, pk: int) -> AdmissionSifDraft:
+    return get_object_or_404(_admission_drafts_queryset(request.user), pk=pk)
+
+
+def _resolve_admission_year_for_new_draft(user) -> AdmissionYear:
+    """Use the intake linked to this admission login."""
+    ay = _admission_year_for_user(user)
+    if not ay:
+        raise ValueError('no_admission_year')
+    return ay
+
+
+def _sections_for_admission():
+    all_secs = sif_template.load_sif_sections()
+    want = set(ADMISSION_SIF_SECTION_KEYS)
+    return [s for s in all_secs if s['key'] in want]
+
+
+def _admission_sec_by_key():
+    return {s['key']: s for s in _sections_for_admission()}
+
+
+def _admission_batch_year_for_draft(draft: AdmissionSifDraft) -> str:
+    raw = str((((draft.payloads or {}).get(ADMISSION_SIF_META_KEY) or {}).get(ADMISSION_SIF_BATCH_YEAR_KEY) or '')).strip()
+    return re.sub(r'[^0-9]', '', raw)[:4]
+
+
+def _admission_form_title_for_draft(draft: AdmissionSifDraft) -> str:
+    year = _admission_batch_year_for_draft(draft)
+    return f"Student's Information Form ( L J I E T - {year or '20__'} Batch )"
+
+
+def _apply_batch_year_in_rows(rows: list, batch_year: str) -> None:
+    """Replace workbook hardcoded '20__ Batch' text in row labels/headers."""
+    token = (batch_year or '').strip() or '20__'
+    target = f'L J I E T - {token} Batch'
+    for row in rows or []:
+        for cell in row.get('cells') or []:
+            txt = cell.get('text')
+            if not isinstance(txt, str):
+                continue
+            if 'L J I E T - 20__ Batch' in txt:
+                cell['text'] = txt.replace('L J I E T - 20__ Batch', target)
+
+
+def _pad_admission_personal_three_col_rows(blocks: list[dict]) -> None:
+    """
+    Personal page 3: legacy helper for rare rows with only two visible cells.
+    Do **not** prepend a synthetic Sr. cell when the first visible cell is already
+    column B (label): those rows continue a vertical merge in column A from above,
+    and an extra <td> shifts labels into the value column in print/PDF.
+    """
+    for b in blocks:
+        if b.get('key') != '3_personal_info3_l':
+            continue
+        for row in b.get('rows') or []:
+            cells = row.get('cells') or []
+            visible = [c for c in cells if not c.get('skip')]
+            if len(visible) != 2:
+                continue
+            first_c = int(visible[0].get('c') or 0)
+            if first_c != 1:
+                continue
+            pad = {
+                'text': '',
+                'editable': False,
+                'has_border': True,
+                'rowspan': 1,
+                'colspan': 1,
+                'skip': False,
+                'c': 1,
+            }
+            row['cells'] = [pad, *cells]
+
+
+def _mentor_admission_pdf_max_cols(rows: list) -> int:
+    """ widest row in workbook column units (sum of colspans over visible cells ). """
+
+    def row_units(r):
+        cells = r.get('cells') or []
+        return sum(int(c.get('colspan') or 1) for c in cells if not c.get('skip'))
+
+    widths = [row_units(r) for r in rows or [] if r]
+    return max(widths, default=8)
+
+
+def _annotate_mentor_admission_pdf_rows(rows: list) -> int:
+    """
+    Mentor sheet: assign each <td> a width %-age of the logical grid AND a non-shrink KIF mode.
+    Also drive a correct footer colspan so xhtml2pdf does not allocate ~99 phantom columns.
+    """
+    ncol = max(_mentor_admission_pdf_max_cols(rows), 1)
+    for row in rows or []:
+        for c in row.get('cells') or []:
+            if c.get('skip'):
+                continue
+            cs = max(int(c.get('colspan') or 1), 1)
+            pct = round(cs * 100.0 / ncol, 6)
+            c['pdf_td_style'] = f'width: {pct:g}%; -pdf-keep-in-frame-mode: overflow;'
+    return ncol
+
+
+def _append_pdf_td_style(cell: dict, fragment: str) -> None:
+    """Merge a CSS snippet into cell['pdf_td_style'] for xhtml2pdf (ReportLab reads inline widths reliably)."""
+    frag = (fragment or '').strip().rstrip(';')
+    if not frag:
+        return
+    prev = (cell.get('pdf_td_style') or '').strip().rstrip(';')
+    cell['pdf_td_style'] = f'{prev}; {frag}' if prev else frag
+
+
+def _annotate_admission_personal_print_classes(blocks: list[dict]) -> None:
+    """Tag Sr./label columns so print CSS avoids :not() (xhtml2pdf cannot parse it)."""
+    for b in blocks:
+        if b.get('preset') != 'personal':
+            continue
+        for row in b.get('rows') or []:
+            visible = [c for c in row.get('cells') or [] if not c.get('skip')]
+            n = len(visible)
+            for i, c in enumerate(visible):
+                extra: list[str] = []
+                if c.get('editable'):
+                    pass
+                elif n == 1 and int(c.get('colspan') or 1) >= 3:
+                    extra.append('sif-print-fullrow')
+                else:
+                    cc = int(c.get('c') or 0)
+                    if cc == 1:
+                        extra.append('sif-print-sr')
+                    elif cc == 2:
+                        extra.append('sif-print-label')
+                    elif i == 0:
+                        extra.append('sif-print-sr')
+                    elif i == 1:
+                        extra.append('sif-print-label')
+                cls = ' '.join(extra) if extra else ''
+                c['adm_print_personal_cls'] = cls
+                # xhtml2pdf: colWidths from <td width>; PmlTable applies % relative to table width.
+                # (Pt/mm on cells was ignored in practice; outer KeepInFrame "shrink" also broke widths.)
+                if cls and 'sif-print-sr' in cls.split() and int(c.get('colspan') or 1) == 1:
+                    c['pdf_col_width'] = '4%'
+                    prev_style = (c.get('pdf_td_style') or '')
+                    if 'white-space' not in prev_style.lower():
+                        _append_pdf_td_style(c, 'white-space: nowrap')
+
+
+def _strip_admission_workbook_footer_row(rows: list, section_key: str) -> None:
+    """Remove Excel's trailing '… Page N' band; admission UI already shows the same as the section title."""
+
+    def row_joined_text(row: dict) -> str:
+        vis = [c for c in row.get('cells') or [] if not c.get('skip')]
+        if not vis:
+            return ''
+        return re.sub(
+            r'\s+',
+            ' ',
+            ' '.join((c.get('text') or '').strip() for c in vis),
+        ).strip()
+
+    kept: list = []
+    for row in rows:
+        j = row_joined_text(row)
+        if j and _ADMISSION_WORKBOOK_PERSONAL_FOOTER_RE.match(j):
+            continue
+        if section_key == '5_5_mentor_details_u' and _ADMISSION_WORKBOOK_MENTOR_FOOTER_RE.match(j):
+            continue
+        kept.append(row)
+    rows[:] = kept
+
+
+def build_student_sif_admission_style_blocks(
+    payload_by_key: dict | None,
+    *,
+    keys: tuple[str, ...] | None = None,
+    batch_year: str = '',
+) -> list[dict]:
+    """
+    Build the admission-format workbook blocks (personal 1–4 + mentor) from payloads.
+    Used by admission draft print/download and enriched student full-SIF PDF.
+
+    ``keys`` lets the full-SIF flow render only Personal Info 1–4 in the
+    portrait pack and push Mentor Details into the landscape tail; the
+    standalone admission print/PDF leaves it ``None`` so all five sections
+    still render together.
+    """
+    payload_by_key = payload_by_key or {}
+    sec_by_key = _admission_sec_by_key()
+    blocks: list[dict] = []
+    selected_keys = keys if keys is not None else ADMISSION_SIF_SECTION_KEYS
+    for i, sk in enumerate(selected_keys, start=1):
+        sec = sec_by_key.get(sk)
+        if not sec:
+            continue
+        payload = dict(payload_by_key.get(sk) or {})
+        rows = sif_template.build_sif_view_rows_for_section(sec, payload)
+        _apply_batch_year_in_rows(rows, batch_year)
+        if sk in ADMISSION_SIF_PERSONAL_KEYS or sk == '5_5_mentor_details_u':
+            _strip_admission_workbook_footer_row(rows, sk)
+        mentor_footer_colspan = None
+        if sk == '5_5_mentor_details_u':
+            mentor_footer_colspan = _annotate_mentor_admission_pdf_rows(rows)
+        blk = {
+            'key': sk,
+            'label': sec['label'],
+            'display_heading': ADMISSION_SIF_DISPLAY_HEADING.get(sk, sec['label']),
+            'display_subheading': ADMISSION_SIF_DISPLAY_SUBHEADING.get(sk, ''),
+            'index': i,
+            'rows': rows,
+            'show_photo': sk == '1_personal_info1_l',
+            'preset': sif_template.sif_section_field_layout_preset(sk),
+        }
+        if mentor_footer_colspan is not None:
+            blk['mentor_footer_colspan'] = mentor_footer_colspan
+        blocks.append(blk)
+    _pad_admission_personal_three_col_rows(blocks)
+    _annotate_admission_personal_print_classes(blocks)
+    return blocks
+
+
+def _admission_draft_blocks(draft: AdmissionSifDraft) -> list[dict]:
+    return build_student_sif_admission_style_blocks(
+        getattr(draft, 'payloads', None),
+        batch_year=_admission_batch_year_for_draft(draft),
+    )
+
+
+def admission_draft_sif_pdf_context(draft: AdmissionSifDraft) -> dict:
+    """Variables for ``admission_sif_student_pdf.html`` — same shape as ``student_sif_admission_first_five_pdf_context``."""
+
+    dept_name = draft.department.name if draft.department_id else ''
+    return {
+        'masthead_merit': draft.merit_number or '—',
+        'masthead_student_name': draft.student_name,
+        'masthead_dept_name': dept_name,
+        'generated_at': timezone.now(),
+        'admission_sif_form_title': _admission_form_title_for_draft(draft),
+        'admission_sif_page_total': ADMISSION_SIF_PAGE_TOTAL,
+        'blocks': _admission_draft_blocks(draft),
+    }
+
+
+def _admission_draft_print_context(draft: AdmissionSifDraft) -> dict:
+    ctx = admission_draft_sif_pdf_context(draft)
+    ctx['draft'] = draft
+    return ctx
+
+
+def merge_pdf_documents(parts: list[bytes]) -> bytes:
+    """Concatenate PDFs (e.g. portrait admission pack + landscape SIF tail)."""
+    from io import BytesIO
+
+    from pypdf import PdfReader, PdfWriter
+
+    if not parts:
+        return b''
+    writer = PdfWriter()
+    for data in parts:
+        if not data:
+            continue
+        writer.append(PdfReader(BytesIO(data)))
+    buf = BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
+def admission_draft_portrait_pdf_context(draft: AdmissionSifDraft) -> dict:
+    """Portrait workbook pages 1–4 only (same admission HTML as merged faculty SIF portrait half)."""
+
+    keys = ADMISSION_SIF_PORTRAIT_PREFIX_KEYS
+    dept_name = draft.department.name if draft.department_id else ''
+    return {
+        'masthead_merit': draft.merit_number or '—',
+        'masthead_student_name': draft.student_name,
+        'masthead_dept_name': dept_name,
+        'generated_at': timezone.now(),
+        'admission_sif_form_title': _admission_form_title_for_draft(draft),
+        'admission_sif_page_total': len(keys),
+        'blocks': build_student_sif_admission_style_blocks(
+            getattr(draft, 'payloads', None),
+            keys=keys,
+            batch_year=_admission_batch_year_for_draft(draft),
+        ),
+    }
+
+
+def _draft_student_for_landscape_pdf(draft: AdmissionSifDraft):
+    """Minimal ``student`` namespace for ``sif_full_pdf.html`` (title line only)."""
+
+    st = draft.linked_student
+    if st:
+        b = getattr(st, 'batch', None)
+        batch_nm = (b.name if b else None) or '—'
+        roll = (st.roll_no or '').strip() or '—'
+        return SimpleNamespace(
+            roll_no=roll,
+            name=st.name or '—',
+            batch=SimpleNamespace(name=batch_nm),
+        )
+    merit = str(draft.merit_number or '').strip()
+    return SimpleNamespace(
+        roll_no=merit or '—',
+        name=draft.student_name or '—',
+        batch=SimpleNamespace(name='—'),
+    )
+
+
+def admission_draft_download_pdf_bytes(draft: AdmissionSifDraft) -> tuple[bytes | None, str | None]:
+    """Portrait pages 1–4 + landscape Mentor Details (same ``sif_full_pdf`` styling as faculty SIF page 5)."""
+
+    portrait_ctx = admission_draft_portrait_pdf_context(draft)
+    html_p = render_to_string('core/admission/admission_sif_student_pdf.html', portrait_ctx)
+    pdf_p, err_p = sif_html_to_pdf_bytes(html_p)
+
+    mentor_key = sif_template.SIF_WIDE_FIELD_LAYOUT_KEY_MENTOR
+    sections = sif_template.filter_sif_sections_for_portal(sif_template.load_sif_sections())
+    keys_present = {s['key'] for s in sections}
+
+    warning: str | None = None
+    pdf_tail: bytes | None = None
+    err_t = 0
+
+    if mentor_key not in keys_present:
+        warning = (
+            'Mentor Details is not available in this configuration; exporting portrait pages 1–4 only.'
+        )
+    else:
+        omit = frozenset(keys_present - {mentor_key})
+        payload_by_key = dict(getattr(draft, 'payloads', None) or {})
+        pdf_sections = sif_template.build_sif_pdf_sections_with_phone_merge(
+            sections,
+            payload_by_key,
+            omit_section_keys=omit,
+            starting_block_index=4,
+        )
+        if not pdf_sections:
+            warning = 'Could not render Mentor Details; exporting portrait pages 1–4 only.'
+        else:
+            tail_ctx = {
+                'student': _draft_student_for_landscape_pdf(draft),
+                'faculty': None,
+                'dept': draft.department,
+                'pdf_sections': pdf_sections,
+                'generated_at': timezone.now(),
+                'pdf_include_cover': False,
+            }
+            html_t = render_to_string('core/faculty/sif_full_pdf.html', tail_ctx)
+            pdf_tail, err_t = sif_html_to_pdf_bytes(html_t)
+            if pdf_tail is None or err_t:
+                warning = (
+                    'Landscape Mentor Details page failed to generate; exporting portrait pages 1–4 only.'
+                )
+                pdf_tail = None
+
+    if pdf_p and pdf_tail and not err_p and not err_t:
+        return merge_pdf_documents([pdf_p, pdf_tail]), warning
+    if pdf_p and not err_p:
+        return pdf_p, warning
+    if pdf_tail and not err_t:
+        return pdf_tail, warning
+    return None, None
+
+
+def student_sif_admission_first_five_pdf_context(
+    student: Student,
+    dept: Department | None,
+    payload_by_key: dict,
+    *,
+    keys: tuple[str, ...] | None = None,
+):
+    """Template context matching admission print for workbook pages 1–5.
+
+    When called from the full-SIF flow we pass ``keys=ADMISSION_SIF_PORTRAIT_PREFIX_KEYS``
+    so only Personal Info 1–4 print here and Mentor Details renders in the
+    landscape tail. The standalone admission flow leaves ``keys=None`` so
+    all five sections still print together (unchanged).
+    """
+    selected = keys if keys is not None else ADMISSION_SIF_SECTION_KEYS
+    return {
+        'masthead_merit': student.merit_number or '—',
+        'masthead_student_name': student.name,
+        'masthead_dept_name': dept.name if dept else '',
+        'admission_sif_form_title': ADMISSION_SIF_FORM_TITLE,
+        'admission_sif_page_total': len(selected),
+        'generated_at': timezone.now(),
+        'blocks': build_student_sif_admission_style_blocks(payload_by_key, keys=selected),
+    }
+
+
+def student_sif_admission_first_five_pdf_bytes(
+    student: Student,
+    dept: Department | None,
+    payload_by_key: dict,
+    *,
+    keys: tuple[str, ...] | None = None,
+) -> tuple[bytes | None, int]:
+    """Portrait A4 PDF of the admission-style sections (personal 1–4 ± mentor)."""
+    ctx = student_sif_admission_first_five_pdf_context(
+        student, dept, payload_by_key, keys=keys
+    )
+    html = render_to_string('core/admission/admission_sif_student_pdf.html', ctx)
+    return sif_html_to_pdf_bytes(html)
+
+
+def normalize_merit(s: str) -> str:
+    return re.sub(r'\s+', ' ', (s or '').strip())
+
+
+def find_admission_draft(department: Department, merit_raw: str) -> AdmissionSifDraft | None:
+    merit = normalize_merit(merit_raw)
+    if not merit:
+        return None
+    sid = department.institute_semester_id
+    did = department.id
+    qs = (
+        AdmissionSifDraft.objects.filter(merit_number__iexact=merit)
+        .select_related('institute_semester', 'department', 'admission_year')
+        .order_by('-updated_at')
+    )
+    d = qs.filter(department_id=did, institute_semester_id=sid).first()
+    if d:
+        return d
+    d = qs.filter(department__isnull=True, institute_semester_id=sid).first()
+    if d:
+        return d
+    return qs.filter(department__isnull=True, institute_semester__isnull=True).first()
+
+
+def copy_admission_draft_to_student(student: Student, draft: AdmissionSifDraft | None) -> int:
+    """Copy draft payloads into StudentSifRecord for the five sections. Returns count of sections written."""
+    if not draft:
+        return 0
+    sec_by_key = {s['key']: s for s in sif_template.load_sif_sections()}
+    n = 0
+    for sk in ADMISSION_SIF_SECTION_KEYS:
+        payload = (draft.payloads or {}).get(sk) or {}
+        if not isinstance(payload, dict) or not payload:
+            continue
+        meta = sec_by_key.get(sk)
+        label = meta['label'] if meta else sk
+        student_sif_record_update_or_create_retry(
+            student=student,
+            section_key=sk,
+            defaults={
+                'department': student.department,
+                'section_label': label,
+                'payload': dict(payload),
+                'updated_by': None,
+            },
+        )
+        n += 1
+    if n and draft.linked_student_id != student.id:
+        draft.linked_student_id = student.id
+        draft.save(update_fields=['linked_student_id'])
+    return n
+
+
+@admission_login_required
+def admission_dashboard(request):
+    if err := _admission_guard(request):
+        return err
+    ay = _admission_year_for_user(request.user)
+    can_manage_users = _admission_can_manage_users(request.user)
+    history_locked = False
+    needs_password_setup = False
+    if ay and not can_manage_users:
+        pwd_hash = (ay.subuser_history_password_hash or '').strip()
+        if pwd_hash:
+            s_key = _admission_history_unlock_session_key(ay.id)
+            unlocked = bool(request.session.get(s_key))
+            if request.method == 'POST' and (request.POST.get('action') or '').strip() == 'unlock_history':
+                entered = (request.POST.get('history_password') or '').strip()
+                if entered and check_password(entered, pwd_hash):
+                    request.session[s_key] = True
+                    messages.success(request, 'History unlocked for this session.')
+                    return redirect('core:admission_dashboard')
+                messages.error(request, 'Invalid history password.')
+                unlocked = False
+            history_locked = not unlocked
+        else:
+            history_locked = True
+            needs_password_setup = True
+
+    q = (request.GET.get('q') or '').strip()
+    status = (request.GET.get('status') or 'all').strip().lower()
+    if status not in {'pending', 'approved', 'all'}:
+        status = 'all'
+    date_from = (request.GET.get('date_from') or '').strip()
+    date_to = (request.GET.get('date_to') or '').strip()
+    if request.method == 'POST' and (request.POST.get('action') or '').strip() == 'approve_draft':
+        draft_id = (request.POST.get('draft_id') or '').strip()
+        if not draft_id.isdigit():
+            messages.error(request, 'Invalid draft id.')
+            return redirect('core:admission_dashboard')
+        d = _get_admission_draft_for_request(request, int(draft_id))
+        if not d:
+            messages.error(request, 'Draft not found.')
+            return redirect('core:admission_dashboard')
+        d.is_approved = True
+        d.approved_at = timezone.now()
+        d.approved_by = request.user
+        d.save(update_fields=['is_approved', 'approved_at', 'approved_by', 'updated_at'])
+        if d.admission_year_id:
+            AdmissionYear.objects.filter(pk=d.admission_year_id).update(
+                sif_page_1_locked=True,
+                sif_page_2_locked=True,
+                sif_page_3_locked=True,
+                sif_page_4_locked=True,
+                sif_page_5_locked=True,
+            )
+        messages.success(request, 'Draft approved. It moved to protected history.')
+        return redirect('core:admission_dashboard')
+
+    qs = _admission_drafts_queryset(request.user).select_related('approved_by').order_by('-updated_at')
+    if q:
+        qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
+    pending_qs = qs.filter(is_approved=False)
+    approved_qs = qs.filter(is_approved=True)
+    if date_from:
+        pending_qs = pending_qs.filter(updated_at__date__gte=date_from)
+        approved_qs = approved_qs.filter(
+            Q(approved_at__date__gte=date_from) | (Q(approved_at__isnull=True) & Q(updated_at__date__gte=date_from))
+        )
+    if date_to:
+        pending_qs = pending_qs.filter(updated_at__date__lte=date_to)
+        approved_qs = approved_qs.filter(
+            Q(approved_at__date__lte=date_to) | (Q(approved_at__isnull=True) & Q(updated_at__date__lte=date_to))
+        )
+
+    show_pending_section = status in {'pending', 'all'}
+    show_approved_section = status in {'approved', 'all'}
+    pending_drafts = list(pending_qs[:500]) if show_pending_section else []
+    approved_drafts = [] if (history_locked or not show_approved_section) else list(approved_qs[:500])
+    return render(
+        request,
+        'core/admission/dashboard.html',
+        {
+            'pending_drafts': pending_drafts,
+            'approved_drafts': approved_drafts,
+            'history_locked': history_locked,
+            'needs_password_setup': needs_password_setup,
+            'search_q': q,
+            'status_filter': status,
+            'date_from': date_from,
+            'date_to': date_to,
+            'show_pending_section': show_pending_section,
+            'show_approved_section': show_approved_section,
+            'section_count': len(ADMISSION_SIF_SECTION_KEYS),
+            'admission_year': ay,
+            'admission_can_manage_users': can_manage_users,
+        },
+    )
+
+
+@admission_login_required
+def admission_manage_users(request):
+    """Admission manager: create subordinate intake users (same permissions except user management)."""
+    if err := _admission_guard(request):
+        return err
+    if not _admission_can_manage_users(request.user):
+        messages.error(request, 'You do not have permission to create admission users.')
+        return redirect('core:admission_dashboard')
+    ay = _admission_year_for_user(request.user)
+    if not ay:
+        messages.error(request, 'Your login is not linked to an intake.')
+        return redirect('core:admission_dashboard')
+
+    if request.method == 'POST':
+        action = (request.POST.get('action') or 'create_user').strip()
+        if action == 'set_history_password':
+            pwd = (request.POST.get('history_password') or '').strip()
+            pwd2 = (request.POST.get('history_password_confirm') or '').strip()
+            if not pwd:
+                messages.error(request, 'History password is required.')
+                return redirect('core:admission_manage_users')
+            if len(pwd) < 4:
+                messages.error(request, 'History password must be at least 4 characters.')
+                return redirect('core:admission_manage_users')
+            if pwd != pwd2:
+                messages.error(request, 'History password and confirmation do not match.')
+                return redirect('core:admission_manage_users')
+            ay.subuser_history_password_hash = make_password(pwd)
+            ay.save(update_fields=['subuser_history_password_hash'])
+            messages.success(request, 'Common history password updated for sub-users.')
+            return redirect('core:admission_manage_users')
+        if action == 'set_page_lock':
+            if not AdmissionSifDraft.objects.filter(admission_year=ay, is_approved=True).exists():
+                messages.error(
+                    request,
+                    'SIF page locks apply after at least one draft is approved. Approve a draft first.',
+                )
+                return redirect('core:admission_manage_users')
+            page_raw = (request.POST.get('page_no') or '').strip()
+            mode = (request.POST.get('mode') or '').strip().lower()
+            if page_raw not in {'1', '2', '3', '4', '5'}:
+                messages.error(request, 'Select page 1–5.')
+                return redirect('core:admission_manage_users')
+            page_no = int(page_raw)
+            field_name = f'sif_page_{page_no}_locked'
+            if mode == 'lock':
+                setattr(ay, field_name, True)
+                ay.save(update_fields=[field_name])
+                messages.success(request, f'Admission SIF page {page_no} locked.')
+                return redirect('core:admission_manage_users')
+            if mode == 'unlock':
+                entered = (request.POST.get('sif_unlock_password') or '').strip()
+                pwd_hash = sif_unlock_password_hash_for_admission_intake(ay)
+                if not pwd_hash:
+                    messages.error(
+                        request,
+                        'No SIF unlock password is configured for this intake’s semester/department. '
+                        'Ask the institute super admin to set it under Admin → SIF lock/unlock.',
+                    )
+                    return redirect('core:admission_manage_users')
+                if not (entered and check_password(entered, pwd_hash)):
+                    messages.error(request, 'Invalid SIF unlock password.')
+                    return redirect('core:admission_manage_users')
+                setattr(ay, field_name, False)
+                ay.save(update_fields=[field_name])
+                request.session.pop(_admission_sif_unlock_session_key(ay.id, page_no), None)
+                messages.success(request, f'Admission SIF page {page_no} unlocked.')
+                return redirect('core:admission_manage_users')
+            messages.error(request, 'Invalid lock action.')
+            return redirect('core:admission_manage_users')
+
+        username = (request.POST.get('username') or '').strip()
+        password = (request.POST.get('password') or '').strip()
+        if not username or not password:
+            messages.error(request, 'Username and password are required.')
+            return redirect('core:admission_manage_users')
+        if len(password) < 6:
+            messages.error(request, 'Password must be at least 6 characters.')
+            return redirect('core:admission_manage_users')
+        if User.objects.filter(username=username).exists():
+            messages.error(request, 'That username is already taken.')
+            return redirect('core:admission_manage_users')
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(username=username, password=password)
+                UserRole.objects.create(
+                    user=user,
+                    role='admission',
+                    admission_year=ay,
+                    department_id=None,
+                    managed_institute_semester_id=None,
+                    admission_can_manage_users=False,
+                )
+        except Exception as exc:
+            messages.error(request, f'Could not create user: {exc}')
+            return redirect('core:admission_manage_users')
+        messages.success(request, f'Admission user "{username}" created for intake {ay.name}.')
+        return redirect('core:admission_manage_users')
+
+    role_rows = list(
+        UserRole.objects.filter(role='admission', admission_year=ay)
+        .select_related('user')
+        .order_by('-admission_can_manage_users', 'user__username')
+    )
+    has_approved_draft = AdmissionSifDraft.objects.filter(admission_year=ay, is_approved=True).exists()
+    sif_lock_pages = [
+        {'no': i, 'locked': _admission_year_page_locked(ay, i)} for i in range(1, 6)
+    ]
+    sif_unlock_password_configured = bool(sif_unlock_password_hash_for_admission_intake(ay))
+    return render(
+        request,
+        'core/admission/manage_users.html',
+        {
+            'admission_year': ay,
+            'admission_users': role_rows,
+            'section_count': len(ADMISSION_SIF_SECTION_KEYS),
+            'history_password_set': bool((ay.subuser_history_password_hash or '').strip()),
+            'sif_page_1_locked': bool(ay.sif_page_1_locked),
+            'sif_page_2_locked': bool(ay.sif_page_2_locked),
+            'sif_page_3_locked': bool(ay.sif_page_3_locked),
+            'sif_page_4_locked': bool(ay.sif_page_4_locked),
+            'sif_page_5_locked': bool(ay.sif_page_5_locked),
+            'has_approved_draft': has_approved_draft,
+            'sif_lock_pages': sif_lock_pages,
+            'sif_unlock_password_configured': sif_unlock_password_configured,
+        },
+    )
+
+
+@admission_login_required
+def admission_drafts_excel_export(request):
+    """Download all drafts (for this intake) as Excel: merit + personal pages 1–4 field columns."""
+    if err := _admission_guard(request):
+        return err
+    if not _admission_can_manage_users(request.user):
+        messages.error(request, 'Only main intake login can download Excel.')
+        return redirect('core:admission_dashboard')
+    from core.admission_sif_excel_export import admission_drafts_to_excel_bytes
+
+    q = (request.GET.get('q') or '').strip()
+    qs = _admission_drafts_queryset(request.user).order_by('student_name', 'merit_number')
+    if q:
+        qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
+    drafts = list(qs[:5000])
+    data = admission_drafts_to_excel_bytes(drafts)
+    ay = _admission_year_for_user(request.user)
+    base = slugify(ay.name) if ay else 'drafts'
+    filename = f'Admission_SIF_{base}_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    response = HttpResponse(
+        data,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
+@admission_login_required
+def admission_extra_information_excel_export(request):
+    """Excel: merit, full name, Aadhar, ABC ID, father's e-mail + all Page 6 extra fields."""
+    if err := _admission_guard(request):
+        return err
+    if not _admission_can_manage_users(request.user):
+        messages.error(request, 'Only main intake login can download Excel.')
+        return redirect('core:admission_dashboard')
+    from core.admission_extra_info_excel_export import admission_extra_information_excel_bytes
+
+    q = (request.GET.get('q') or '').strip()
+    qs = _admission_drafts_queryset(request.user).order_by('student_name', 'merit_number')
+    if q:
+        qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
+    drafts = list(qs[:5000])
+    data = admission_extra_information_excel_bytes(drafts)
+    ay = _admission_year_for_user(request.user)
+    base = slugify(ay.name) if ay else 'drafts'
+    filename = f'Admission_Extra_Information_{base}_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    response = HttpResponse(
+        data,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
+@admission_login_required
+def admission_draft_new(request):
+    if err := _admission_guard(request):
+        return err
+    ay = _admission_year_for_user(request.user)
+    if request.method == 'POST':
+        merit = normalize_merit(request.POST.get('merit_number', ''))
+        name = (request.POST.get('student_name') or '').strip()
+        faculty_name = (request.POST.get('faculty_name') or '').strip()
+        if not merit or not name or not faculty_name:
+            messages.error(request, 'Merit number, student name, and faculty name are required.')
+            return redirect('core:admission_draft_new')
+        try:
+            draft_year = _resolve_admission_year_for_new_draft(request.user)
+        except ValueError:
+            messages.error(
+                request,
+                'Your admission login is not linked to an intake. Ask an admin to assign one or recreate your admission year.',
+            )
+            return redirect('core:admission_draft_new')
+        if AdmissionSifDraft.objects.filter(admission_year_id=draft_year.id, merit_number__iexact=merit).exists():
+            messages.error(request, 'A draft with this merit number already exists for this intake.')
+            return redirect('core:admission_draft_new')
+        draft = AdmissionSifDraft.objects.create(
+            admission_year=draft_year,
+            institute_semester=None,
+            department=None,
+            merit_number=merit,
+            student_name=name,
+            faculty_name=faculty_name,
+            payloads={},
+            created_by=request.user,
+        )
+        messages.success(request, 'Draft created. Fill and save each page below.')
+        return redirect('core:admission_draft_edit', pk=draft.pk)
+    return render(
+        request,
+        'core/admission/draft_new.html',
+        {
+            'section_count': len(ADMISSION_SIF_SECTION_KEYS),
+            'admission_year': ay,
+        },
+    )
+
+
+@admission_login_required
+def admission_draft_delete(request, pk):
+    if err := _admission_guard(request):
+        return err
+    draft = _get_admission_draft_for_request(request, pk)
+    if request.method == 'POST':
+        draft.delete()
+        messages.success(request, 'Admission SIF draft deleted.')
+        return redirect('core:admission_dashboard')
+    return render(request, 'core/admission/draft_confirm_delete.html', {'draft': draft})
+
+
+@admission_login_required
+def admission_draft_edit(request, pk):
+    if err := _admission_guard(request):
+        return err
+    draft = _get_admission_draft_for_request(request, pk)
+    workbook_sections = _sections_for_admission()
+    if len(workbook_sections) != len(ADMISSION_SIF_SECTION_KEYS):
+        messages.error(request, 'SIF template is missing one or more required sections.')
+        return redirect('core:admission_dashboard')
+
+    sec_by_key = {s['key']: s for s in workbook_sections}
+    nav = []
+    for i, sec in enumerate(workbook_sections, start=1):
+        nav.append(
+            {
+                'key': sec['key'],
+                'label': sec['label'],
+                'display_heading': ADMISSION_SIF_DISPLAY_HEADING.get(sec['key'], sec['label']),
+                'index': i,
+                'theme_idx': (i - 1) % 8,
+            }
+        )
+    nav.append(
+        {
+            'key': ADMISSION_EXTRA_PAGE6_KEY,
+            'label': ADMISSION_EXTRA_PAGE6_NAV_LABEL,
+            'display_heading': ADMISSION_EXTRA_PAGE6_NAV_HEADING,
+            'index': len(workbook_sections) + 1,
+            'theme_idx': len(workbook_sections) % 8,
+        }
+    )
+    nav_keys = {n['key'] for n in nav}
+
+    selected_key = (request.GET.get('section') or nav[0]['key']).strip()
+    if selected_key not in nav_keys:
+        selected_key = nav[0]['key']
+    selected_lock_page_no = ADMISSION_LOCKABLE_SECTION_PAGE_MAP.get(selected_key)
+
+    payload_override = None
+    page6_display_override: dict[str, str] | None = None
+    field_error_map: dict[str, str] = {}
+    is_locked_page = False
+    is_page_unlocked = False
+    lock_password_set = False
+    if draft.is_approved and draft.admission_year_id and selected_lock_page_no:
+        ay_obj = draft.admission_year
+        is_locked_page = _admission_year_page_locked(ay_obj, selected_lock_page_no)
+        is_page_unlocked = bool(
+            request.session.get(_admission_sif_unlock_session_key(ay_obj.id, selected_lock_page_no))
+        )
+        lock_password_set = bool(sif_unlock_password_hash_for_admission_draft(draft))
+
+    if request.method == 'POST':
+        action = (request.POST.get('action') or 'save').strip().lower()
+        posted_key = (request.POST.get('section_key') or '').strip()
+        if posted_key not in nav_keys:
+            messages.error(request, 'Invalid section.')
+            return redirect('core:admission_draft_edit', pk=draft.pk)
+        selected_key = posted_key
+        selected_lock_page_no = ADMISSION_LOCKABLE_SECTION_PAGE_MAP.get(selected_key)
+
+        if draft.is_approved and draft.admission_year_id and selected_lock_page_no:
+            ay_obj = draft.admission_year
+            page_locked = _admission_year_page_locked(ay_obj, selected_lock_page_no)
+            unlock_key = _admission_sif_unlock_session_key(ay_obj.id, selected_lock_page_no)
+            page_unlocked = bool(request.session.get(unlock_key))
+            if action == 'unlock_page':
+                entered = (request.POST.get('unlock_password') or '').strip()
+                pwd_hash = sif_unlock_password_hash_for_admission_draft(draft)
+                if not page_locked:
+                    messages.info(request, f'Page {selected_lock_page_no} is already unlocked.')
+                elif not pwd_hash:
+                    messages.error(
+                        request,
+                        'Unlock password is not set for this draft’s semester/department. '
+                        'Ask the institute super admin to configure Admin → SIF lock/unlock.',
+                    )
+                elif entered and check_password(entered, pwd_hash):
+                    request.session[unlock_key] = True
+                    request.session.modified = True
+                    messages.success(request, f'Page {selected_lock_page_no} unlocked for this session.')
+                else:
+                    messages.error(request, 'Invalid unlock password.')
+                return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
+
+            if page_locked and not page_unlocked and action in {'save', 'delete_section'}:
+                messages.error(
+                    request,
+                    f'Page {selected_lock_page_no} is locked after approval. Unlock it with password first.',
+                )
+                return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
+
+        if action == 'save_batch_year':
+            batch_year = re.sub(r'[^0-9]', '', (request.POST.get('batch_year') or '').strip())[:4]
+            payloads = dict(draft.payloads or {})
+            meta = dict(payloads.get(ADMISSION_SIF_META_KEY) or {})
+            if batch_year:
+                meta[ADMISSION_SIF_BATCH_YEAR_KEY] = batch_year
+            else:
+                meta.pop(ADMISSION_SIF_BATCH_YEAR_KEY, None)
+            if meta:
+                payloads[ADMISSION_SIF_META_KEY] = meta
+            else:
+                payloads.pop(ADMISSION_SIF_META_KEY, None)
+            draft.payloads = payloads
+            draft.save(update_fields=['payloads', 'updated_at'])
+            return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
+
+        if action == 'delete_section':
+            payloads = dict(draft.payloads or {})
+            payloads.pop(posted_key, None)
+            draft.payloads = payloads
+            draft.save(update_fields=['payloads', 'updated_at'])
+            messages.info(request, 'Saved data for this page was cleared.')
+            return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
+
+        if posted_key == ADMISSION_EXTRA_PAGE6_KEY:
+            if action == 'save':
+                out, errs = parse_and_validate_admission_extra_page6_post(request.POST)
+                if errs:
+                    field_error_map = errs
+                    page6_display_override = admission_extra_page6_values_from_post(request.POST)
+                    messages.error(request, 'All fields on this page are required. Please fix the errors below.')
+                else:
+                    payloads = dict(draft.payloads or {})
+                    payloads[ADMISSION_EXTRA_PAGE6_KEY] = out
+                    draft.payloads = payloads
+                    draft.save(update_fields=['payloads', 'updated_at'])
+                    messages.success(request, 'Saved “Extra information (Page 6)”.')
+                    return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
+            else:
+                messages.error(request, 'Invalid action.')
+                return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
+        else:
+            selected_section = sec_by_key[posted_key]
+            out = {}
+            for key in selected_section.get('editable_keys', []):
+                raw = (request.POST.get(f'field_{key}') or '').strip()
+                if raw:
+                    out[key] = raw.upper()
+            val_errs = sif_template.sif_validate_payload_for_section(selected_section, out)
+            rules = sif_template.sif_section_validation_rules(selected_section)
+            label_map = sif_template.sif_section_editable_label_map(selected_section)
+            for key, rule in rules.items():
+                raw = (out.get(key) or '').strip()
+                if not raw:
+                    continue
+                if rule.get('type') == 'digits':
+                    need = int(rule.get('count') or 0)
+                    if not (raw.isdigit() and len(raw) == need):
+                        field_error_map[key] = f'Must be exactly {need} digits.'
+            required_fields = sif_template.sif_required_fields_by_serial_numbers(
+                selected_section, ADMISSION_REQUIRED_SIF_SERIALS
+            )
+            for rf in required_fields:
+                if not (out.get(rf['key']) or '').strip():
+                    field_error_map[rf['key']] = f"{rf['label']}: required."
+            for key, label in label_map.items():
+                if key in field_error_map:
+                    continue
+                nlab = _norm_required_label(label)
+                if not any(sn in nlab for sn in ADMISSION_REQUIRED_LABEL_SNIPPETS):
+                    continue
+                if not (out.get(key) or '').strip():
+                    field_error_map[key] = f"{label}: required."
+            if val_errs or field_error_map:
+                payload_override = out
+            payloads = dict(draft.payloads or {})
+            if not (val_errs or field_error_map):
+                payloads[posted_key] = out
+                draft.payloads = payloads
+                draft.save(update_fields=['payloads', 'updated_at'])
+                dh = ADMISSION_SIF_DISPLAY_HEADING.get(posted_key, selected_section['label'])
+                messages.success(request, f'Saved “{dh}”.')
+                return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
+
+    if selected_key == ADMISSION_EXTRA_PAGE6_KEY:
+        payload6 = dict((draft.payloads or {}).get(ADMISSION_EXTRA_PAGE6_KEY) or {})
+        if page6_display_override is not None:
+            p6_for_rows = page6_display_override
+            apply_p6_defaults = False
+            filled = sum(1 for f in ADMISSION_EXTRA_PAGE6_FIELDS if (p6_for_rows.get(f['key']) or '').strip())
+        else:
+            p6_for_rows = payload6
+            apply_p6_defaults = True
+            filled = admission_extra_page6_filled_count(payload6)
+        total_keys = len(ADMISSION_EXTRA_PAGE6_FIELDS)
+        nav_index = next((i for i, n in enumerate(nav) if n['key'] == selected_key), 0)
+        prev_key = nav[nav_index - 1]['key'] if nav_index > 0 else None
+        next_key = nav[nav_index + 1]['key'] if nav_index + 1 < len(nav) else None
+        batch_year_value = _admission_batch_year_for_draft(draft)
+        return render(
+            request,
+            'core/admission/draft_edit.html',
+            {
+                'draft': draft,
+                'nav_sections': nav,
+                'is_extra_page6': True,
+                'selected_key': selected_key,
+                'selected_display_heading': ADMISSION_EXTRA_PAGE6_NAV_HEADING,
+                'selected_display_subheading': (
+                    'Admission intake only — not shown or saved to the faculty/admin SIF portal. '
+                    'All fields on this page are required.'
+                ),
+                'sif_layout_preset': 'personal',
+                '_sif_grid_cap': 3,
+                'filled_key_count': filled,
+                'total_editable_keys': total_keys,
+                'prev_key': prev_key,
+                'next_key': next_key,
+                'page_index': nav_index + 1,
+                'page_total': len(nav),
+                'show_admission_photo_placeholder': False,
+                'admission_sif_form_title': _admission_form_title_for_draft(draft),
+                'admission_batch_year_value': batch_year_value,
+                'important_field_keys': (),
+                'aadhar_field_keys': (),
+                'mobile10_field_keys': (),
+                'field_error_map': field_error_map,
+                'selected_lock_page_no': None,
+                'is_locked_page': False,
+                'is_page_unlocked': False,
+                'lock_password_set': False,
+                'selected_section': None,
+                'selected_rows': build_admission_extra_page6_rows(p6_for_rows, apply_defaults=apply_p6_defaults),
+            },
+        )
+
+    selected_section = sec_by_key[selected_key]
+    payload = dict(payload_override if payload_override is not None else ((draft.payloads or {}).get(selected_key) or {}))
+    selected_rows = sif_template.build_sif_view_rows_for_section(selected_section, payload)
+    _apply_admission_required_html_flags(
+        selected_rows,
+        _admission_required_field_keys_for_section(selected_section),
+    )
+    important_field_keys = sif_template.sif_section_important_field_keys(selected_section)
+    field_rules = sif_template.sif_section_validation_rules(selected_section)
+    aadhar_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 12]
+    mobile10_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 10]
+    _cap = sif_template.sif_fixed_grid_max_cols(selected_key)
+    sif_layout_preset = sif_template.sif_section_field_layout_preset(selected_key)
+
+    filled = sum(1 for k in selected_section.get('editable_keys', []) if (payload.get(k) or '').strip())
+    total_keys = len(selected_section.get('editable_keys', []))
+
+    nav_index = next((i for i, n in enumerate(nav) if n['key'] == selected_key), 0)
+    prev_key = nav[nav_index - 1]['key'] if nav_index > 0 else None
+    next_key = nav[nav_index + 1]['key'] if nav_index + 1 < len(nav) else None
+    batch_year_value = _admission_batch_year_for_draft(draft)
+    _apply_batch_year_in_rows(selected_rows, batch_year_value)
+
+    return render(
+        request,
+        'core/admission/draft_edit.html',
+        {
+            'draft': draft,
+            'nav_sections': nav,
+            'selected_section': selected_section,
+            'selected_rows': selected_rows,
+            'selected_key': selected_key,
+            'sif_layout_preset': sif_layout_preset,
+            '_sif_grid_cap': _cap,
+            'filled_key_count': filled,
+            'total_editable_keys': total_keys,
+            'prev_key': prev_key,
+            'next_key': next_key,
+            'page_index': nav_index + 1,
+            'page_total': len(nav),
+            'show_admission_photo_placeholder': selected_key == '1_personal_info1_l',
+            'admission_sif_form_title': _admission_form_title_for_draft(draft),
+            'admission_batch_year_value': batch_year_value,
+            'selected_display_heading': ADMISSION_SIF_DISPLAY_HEADING.get(
+                selected_key, selected_section['label']
+            ),
+            'selected_display_subheading': ADMISSION_SIF_DISPLAY_SUBHEADING.get(selected_key, ''),
+            'important_field_keys': important_field_keys,
+            'aadhar_field_keys': aadhar_field_keys,
+            'mobile10_field_keys': mobile10_field_keys,
+            'field_error_map': field_error_map,
+            'selected_lock_page_no': selected_lock_page_no,
+            'is_locked_page': is_locked_page,
+            'is_page_unlocked': is_page_unlocked,
+            'lock_password_set': lock_password_set,
+            'is_extra_page6': False,
+        },
+    )
+
+
+@admission_login_required
+def admission_draft_print(request, pk):
+    """Print-friendly HTML: workbook pages 1–5 in portrait for preview; Download PDF adds landscape Mentor Details like faculty SIF."""
+    if err := _admission_guard(request):
+        return err
+    draft = _get_admission_draft_for_request(request, pk)
+    ctx = _admission_draft_print_context(draft)
+    ctx['pdf_url'] = reverse('core:admission_draft_pdf', args=[draft.pk])
+    return render(request, 'core/admission/draft_print.html', ctx)
+
+
+@admission_login_required
+def admission_draft_pdf(request, pk):
+    """Pages 1–4 portrait (admission layout) + page 5 Mentor Details landscape — matches faculty SIF workbook page 5."""
+
+    if err := _admission_guard(request):
+        return err
+    draft = _get_admission_draft_for_request(request, pk)
+    pdf_bytes, warning = admission_draft_download_pdf_bytes(draft)
+    if warning:
+        messages.warning(request, warning)
+
+    if pdf_bytes is None:
+        messages.error(
+            request,
+            'Could not build PDF (install xhtml2pdf / check server logs). Use Print preview and Save as PDF instead.',
+        )
+        return redirect('core:admission_draft_print', pk=pk)
+
+    merit = re.sub(r'[^\w\-.]+', '_', str(draft.merit_number or '').strip() or 'merit')
+    name_slug = slugify(draft.student_name or '') or 'student'
+    filename = f'Admission_SIF_{merit}_{name_slug}.pdf'
+    response = HttpResponse(pdf_bytes, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
+@admission_login_required
+def super_admin_admission_user_create(request):
+    """Deprecated: admission logins are created together with each intake on Admission years."""
+    messages.info(
+        request,
+        'Create an admission intake and its username/password on Admin → Admission years (sidebar).',
+    )
+    return redirect('core:admin_admission_years')

@@ -1,29 +1,31 @@
 {% extends 'core/admin/base_admin.html' %}
 {% load static %}
-{% block title %}Management — Faculty portal — LJIET_Attendance{% endblock %}
+{% block title %}Management — Faculty sidebar — LJIET_Attendance{% endblock %}
 {% block content %}
 <div class="admin-hero">
-    <div class="d-flex align-items-center gap-3">
-        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
-        <div>
-            <h1 class="page-title mb-1">Management</h1>
-            <p class="page-subtitle mb-0">Faculty portal: master on/off and optional menu items — <strong>per department</strong>. Dashboard is always listed when the portal is on; Mark Attendance and Mentorship can be toggled below like other items.</p>
+    <div class="d-flex align-items-center gap-3 flex-wrap justify-content-between w-100">
+        <div class="d-flex align-items-center gap-3">
+            <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
+            <div>
+                <h1 class="page-title mb-1">Faculty sidebar — on / off</h1>
+                <p class="page-subtitle mb-0">Each switch controls whether that item appears in the <strong>faculty portal sidebar</strong> for the department you select.</p>
+            </div>
         </div>
+        <a href="{% url 'core:admin_dashboard' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>
     </div>
-    <a href="{% url 'core:admin_dashboard' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>
 </div>
 
 {% if show_pick_department_only %}
 <div class="card border-0 shadow-sm" style="border-radius: 14px; max-width: 520px;">
     <div class="card-body p-4">
         <h2 class="h5 fw-bold mb-2">Select department</h2>
-        <p class="text-muted small mb-3">Switches below apply only to the department you choose (e.g. SY_1). Use the active academic semester from <a href="{% url 'core:admin_dashboard' %}">Dashboard</a> / <a href="{% url 'core:admin_semester_list' %}">Academic semesters</a> to list the right divisions.</p>
+        <p class="text-muted small mb-3">Choose the division (e.g. SY_1) whose faculty sidebar you want to manage.</p>
         <form method="get" action="{% url 'core:admin_faculty_portal_management' %}">
             <label class="form-label fw-semibold" for="pickDept">Department</label>
             <select name="department_id" id="pickDept" class="form-select form-control-app" required onchange="this.form.submit()">
                 <option value="" selected disabled>Choose department…</option>
                 {% for d in management_department_choices %}
-                <option value="{{ d.pk }}">{{ d.name }}</option>
+                <option value="{{ d.pk }}">{{ d.name }}{% if d.institute_semester %} — {{ d.institute_semester.label }}{% endif %}</option>
                 {% endfor %}
             </select>
         </form>
@@ -39,12 +41,11 @@
             <form method="get" action="{% url 'core:admin_faculty_portal_management' %}" class="m-0">
                 <select name="department_id" id="switchAdminDept" class="form-select form-control-app" onchange="this.form.submit()">
                     {% for d in management_department_choices %}
-                    <option value="{{ d.pk }}" {% if d.pk == department.pk %}selected{% endif %}>{{ d.name }}</option>
+                    <option value="{{ d.pk }}" {% if d.pk == department.pk %}selected{% endif %}>{{ d.name }}{% if d.institute_semester %} — {{ d.institute_semester.label }}{% endif %}</option>
                     {% endfor %}
                 </select>
             </form>
         </div>
-        <p class="text-muted small mb-0 flex-grow-1" style="min-width: 200px;">Changing this loads the same switches for that division only. Other departments are unchanged.</p>
     </div>
 </div>
 {% endif %}
@@ -53,15 +54,13 @@
 <div class="alert alert-warning d-flex align-items-start gap-2 mb-4">
     <i class="fas fa-exclamation-triangle mt-1"></i>
     <div>
-        <strong>This academic semester is closed for all faculty.</strong>
-        Period <strong>{{ department.institute_semester.label }}</strong> has “Faculty portal” turned off at the period level. Faculty will see no active department until you open it under
-        <a href="{% url 'core:admin_semester_list' %}" class="alert-link">Academic semesters</a>.
-        The switch below still updates this department for when the period is open.
+        <strong>Academic semester closed for faculty.</strong>
+        Open it under <a href="{% url 'core:admin_semester_list' %}" class="alert-link">Academic semesters</a> → Faculty portal <em>Open</em>.
     </div>
 </div>
 {% endif %}
 
-<div class="card border-0 shadow-sm" style="border-radius: 14px; max-width: 720px;">
+<div class="card border-0 shadow-sm" style="border-radius: 14px; max-width: 760px;">
     <div class="card-body p-4">
         <div class="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom">
             <span class="badge bg-primary rounded-pill">{{ department.name }}</span>
@@ -69,6 +68,7 @@
             <span class="text-muted small">{{ department.institute_semester.label }}</span>
             {% endif %}
         </div>
+
         <form method="post">
             {% csrf_token %}
             <input type="hidden" name="manage_department_id" value="{{ department.pk }}">
@@ -76,66 +76,147 @@
             <div class="mb-4 pb-4 border-bottom">
                 <div class="form-check form-switch form-switch-lg mb-2">
                     <input class="form-check-input" type="checkbox" role="switch" id="faculty_portal_enabled" name="faculty_portal_enabled" {% if department.faculty_portal_enabled %}checked{% endif %} style="width: 3rem; height: 1.5rem;">
-                    <label class="form-check-label fs-6 ps-2" for="faculty_portal_enabled"><strong>Faculty portal ON for {{ department.name }}</strong></label>
+                    <label class="form-check-label fs-6 ps-2" for="faculty_portal_enabled"><strong>Master — Faculty portal ON</strong></label>
                 </div>
-                <p class="form-text small mb-0 ms-1"><strong>Off</strong> — faculty assigned to <strong>this department only</strong> cannot use the portal for it (attendance, mentorship, schedule, etc.). <strong>On</strong> — normal access, subject to academic semester settings.</p>
+                <p class="form-text small mb-0 ms-1"><strong>Off</strong> blocks this department’s faculty portal (attendance, mentorship, etc.). Sidebar items below apply only when this is <strong>On</strong> and the semester allows faculty.</p>
             </div>
 
-            <p class="text-muted small mb-3">Optional sidebar items for <strong>{{ department.name }}</strong> (only if master switch above is on and the academic semester allows faculty):</p>
+            <p class="fw-semibold mb-2"><i class="fas fa-list me-1 text-primary"></i> Sidebar menu (same order as faculty see)</p>
+            <p class="text-muted small mb-3"><strong>Dashboard</strong> is always shown when the portal is on. Other items use the switches below.</p>
 
-            <div class="d-flex flex-column gap-4">
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_mark_attendance" name="faculty_show_mark_attendance" {% if department.faculty_show_mark_attendance %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_mark_attendance"><strong>Mark Attendance</strong></label>
-                </div>
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_extra_lecture_requests" name="faculty_show_extra_lecture_requests" {% if department.faculty_show_extra_lecture_requests %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_extra_lecture_requests"><strong>Extra lecture requests</strong> <span class="text-muted small">(faculty submit → HOD approves; admin “Add Extra Lecture” is separate)</span></label>
-                </div>
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_mentorship" name="faculty_show_mentorship" {% if department.faculty_show_mentorship %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_mentorship"><strong>Mentorship Students</strong></label>
-                </div>
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_doubt_solving" name="faculty_show_doubt_solving" {% if department.faculty_show_doubt_solving %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_doubt_solving"><strong>Doubt solving</strong></label>
-                </div>
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_dr_weekly_load" name="faculty_show_dr_weekly_load" {% if department.faculty_show_dr_weekly_load %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_dr_weekly_load"><strong>My DR weekly load</strong></label>
-                </div>
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_mark_analytics" name="faculty_show_mark_analytics" {% if department.faculty_show_mark_analytics %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_mark_analytics"><strong>Mark Analytics</strong></label>
-                </div>
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_marks_report" name="faculty_show_marks_report" {% if department.faculty_show_marks_report %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_marks_report"><strong>Marks Report</strong></label>
-                </div>
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_student_marksheet" name="faculty_show_student_marksheet" {% if department.faculty_show_student_marksheet %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_student_marksheet"><strong>Student Marksheet</strong></label>
-                </div>
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_exam_duties" name="faculty_show_exam_duties" {% if department.faculty_show_exam_duties %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_exam_duties"><strong>My exam duties</strong> <span class="text-muted small">(supervision / paper checking &amp; setting)</span></label>
-                </div>
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_exam_credits_analytics" name="faculty_show_exam_credits_analytics" {% if department.faculty_show_exam_credits_analytics %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_exam_credits_analytics"><strong>Exam credits &amp; analytics</strong></label>
-                </div>
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_student_analytics" name="faculty_show_student_analytics" {% if department.faculty_show_student_analytics %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_student_analytics"><strong>Student Analytics</strong></label>
-                </div>
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_risk_student_info" name="faculty_show_risk_student_info" {% if department.faculty_show_risk_student_info %}checked{% endif %}>
-                    <label class="form-check-label" for="faculty_show_risk_student_info"><strong>Risk student info</strong> <span class="text-muted small">(faculty + admin contact logs, student-wise Excel, compiled Risk students workbook)</span></label>
-                </div>
+            <div class="table-responsive mb-3">
+                <table class="table table-sm align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width: 42%;">Sidebar label</th>
+                            <th class="text-center" style="width: 18%;">Show in menu</th>
+                            <th class="text-muted small">Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr class="table-secondary">
+                            <td><strong>Dashboard</strong></td>
+                            <td class="text-center text-muted small">Always on</td>
+                            <td class="text-muted small">Cannot be hidden while portal is on.</td>
+                        </tr>
+                        <tr>
+                            <td>Mark Attendance</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_mark_attendance" name="faculty_show_mark_attendance" {% if department.faculty_show_mark_attendance %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small">Also blocks saving attendance when off.</td>
+                        </tr>
+                        <tr>
+                            <td>Extra lecture request</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_extra_lecture_requests" name="faculty_show_extra_lecture_requests" {% if department.faculty_show_extra_lecture_requests %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small">Shown only if Mark Attendance is on.</td>
+                        </tr>
+                        <tr>
+                            <td>Doubt solving</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_doubt_solving" name="faculty_show_doubt_solving" {% if department.faculty_show_doubt_solving %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small"></td>
+                        </tr>
+                        <tr>
+                            <td>Project solving</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_project_solving" name="faculty_show_project_solving" {% if department.faculty_show_project_solving %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small"></td>
+                        </tr>
+                        <tr>
+                            <td>My DR weekly load</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_dr_weekly_load" name="faculty_show_dr_weekly_load" {% if department.faculty_show_dr_weekly_load %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small"></td>
+                        </tr>
+                        <tr>
+                            <td>Mentorship Students</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_mentorship" name="faculty_show_mentorship" {% if department.faculty_show_mentorship %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small"></td>
+                        </tr>
+                        <tr>
+                            <td>SIF</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_sif_enabled" name="faculty_sif_enabled" {% if faculty_sif_enabled %}checked{% endif %} {% if not institute_semester %}disabled{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small">Applies to <strong>whole semester</strong>{% if institute_semester %} ({{ institute_semester.label }}){% endif %}. Needs Mentorship on. Also on <a href="{% url 'core:admin_semester_list' %}">Academic semesters</a>.</td>
+                        </tr>
+                        <tr>
+                            <td>Risk student info</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_risk_student_info" name="faculty_show_risk_student_info" {% if department.faculty_show_risk_student_info %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small"></td>
+                        </tr>
+                        <tr>
+                            <td>Student Analytics</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_student_analytics" name="faculty_show_student_analytics" {% if department.faculty_show_student_analytics %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small"></td>
+                        </tr>
+                        <tr>
+                            <td>Mark Analytics</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_mark_analytics" name="faculty_show_mark_analytics" {% if department.faculty_show_mark_analytics %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small"></td>
+                        </tr>
+                    </tbody>
+                </table>
             </div>
+
+            <details class="mb-3">
+                <summary class="fw-semibold small text-primary" style="cursor:pointer;">More menu items (exam, marks report, marksheet)</summary>
+                <div class="d-flex flex-column gap-3 mt-3 ps-1">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_marks_report" name="faculty_show_marks_report" {% if department.faculty_show_marks_report %}checked{% endif %}>
+                        <label class="form-check-label" for="faculty_show_marks_report"><strong>Marks Report</strong></label>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_student_marksheet" name="faculty_show_student_marksheet" {% if department.faculty_show_student_marksheet %}checked{% endif %}>
+                        <label class="form-check-label" for="faculty_show_student_marksheet"><strong>Student Marksheet</strong></label>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_exam_duties" name="faculty_show_exam_duties" {% if department.faculty_show_exam_duties %}checked{% endif %}>
+                        <label class="form-check-label" for="faculty_show_exam_duties"><strong>My exam duties</strong></label>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_exam_credits_analytics" name="faculty_show_exam_credits_analytics" {% if department.faculty_show_exam_credits_analytics %}checked{% endif %}>
+                        <label class="form-check-label" for="faculty_show_exam_credits_analytics"><strong>Exam credits &amp; analytics</strong></label>
+                    </div>
+                </div>
+            </details>
 
             <div class="mt-4 d-flex gap-2 flex-wrap">
-                <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i>Save settings for {{ department.name }}</button>
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i>Save sidebar for {{ department.name }}</button>
             </div>
         </form>
     </div>

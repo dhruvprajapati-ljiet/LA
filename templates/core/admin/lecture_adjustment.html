@@ -16,8 +16,12 @@
 .lec-adj-step1 { border-left: 5px solid #3b82f6; }
 .lec-adj-step2 { border-left: 5px solid #8b5cf6; }
 .lec-adj-step3 { border-left: 5px solid #10b981; }
+.lec-adj-step-merge { border-left: 5px solid #f97316; }
+.lec-adj-step-merge .card-header { background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: #fff; }
 .lec-adj-pending { border-left: 5px solid #f59e0b; }
 .lec-adj-history { border-left: 5px solid #6366f1; }
+.lec-adj-merge-history { border-left: 5px solid #fdba74; }
+.lec-adj-merge-history .card-header { background: linear-gradient(135deg, #fb923c 0%, #f97316 100%); color: #fff; }
 .lec-adj-step-card .card-header {
     font-weight: 700;
     font-size: 1rem;
@@ -74,7 +78,7 @@
         <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
         <div>
             <h1 class="page-title mb-1">Lecture Adjustment</h1>
-            <p class="page-subtitle">When a faculty is on leave, assign another faculty and subject for that lecture. Changes apply for that date only.</p>
+            <p class="page-subtitle">When a faculty is on leave, assign another faculty and subject for that lecture. Use <strong>Merged lecture</strong> to combine two batches in one period (host faculty marks both; guest faculty’s slot is dropped). Changes apply for that date only.</p>
         </div>
     </div>
     <a href="{% url 'core:admin_dashboard' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>
@@ -173,6 +177,70 @@
     </div>
 </div>
 
+<div class="card lec-adj-step-card lec-adj-step-merge mb-4" style="max-width: 720px;">
+    <div class="card-header">3. Merged lecture (combine another batch into this period)</div>
+    <div class="card-body p-4">
+        <p class="text-secondary small mb-3">Choose a lecture from <strong>{{ selected_batch.name }}</strong> (host), then pick another batch’s lecture at the <strong>same time</strong>. The guest batch is taught by the host faculty; the guest faculty no longer sees that slot. Daily Report adds a <strong>Merged</strong> row under the host lecture with the guest faculty in the proxy column; effective load for that row is <strong>0.75</strong> only if present ≥ 19, otherwise <strong>0</strong>.</p>
+        <form method="post" action="{% url 'core:lecture_adjustment' %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="merge_add">
+            <input type="hidden" name="date" value="{{ date_str }}">
+            <input type="hidden" name="batch" value="{{ batch_id }}">
+            <div class="mb-3">
+                <label class="form-label fw-semibold text-dark">Host lecture (this batch)</label>
+                <select name="host_time_slot" required class="form-select form-select-app w-100">
+                    <option value="">Select lecture</option>
+                    {% for row in day_slots %}
+                    <option value="{{ row.time_slot }}">Lecture {{ row.lecture_num }} — {{ row.time_slot }} ({{ row.subject }}, {{ row.faculty }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="mb-4">
+                <label class="form-label fw-semibold text-dark">Guest lecture to merge in (same time slot)</label>
+                <select name="guest_slot" required class="form-select form-select-app w-100">
+                    <option value="">Select batch and lecture</option>
+                    {% for opt in guest_slot_options %}
+                    <option value="{{ opt.guest_batch_id }}###{{ opt.time_slot }}">{{ opt.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="btn lec-adj-btn-add"><i class="fas fa-object-group me-2"></i> Add merged lecture</button>
+        </form>
+    </div>
+</div>
+
+{% if merge_pending %}
+<div class="card lec-adj-step-card lec-adj-pending mb-4" style="max-width: 720px;">
+    <div class="card-header">Pending merged lectures (not applied yet)</div>
+    <div class="card-body p-4">
+        <ul class="list-group list-group-flush mb-4">
+            {% for p in merge_pending %}
+            <li class="list-group-item d-flex align-items-center gap-2 border-0 px-0 py-2">
+                <i class="fas fa-object-group text-warning"></i>
+                <span>Host <strong>{{ p.host_time_slot }}</strong> ← merge <strong>{{ p.guest_batch_name }}</strong> {{ p.guest_time_slot }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <form method="post" action="{% url 'core:lecture_adjustment' %}" onsubmit="return confirm('Apply merged lectures? Guest faculty attendance for those slots will be cleared if it existed.');" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="merge_apply">
+                <input type="hidden" name="date" value="{{ date_str }}">
+                <input type="hidden" name="batch" value="{{ batch_id }}">
+                <button type="submit" class="btn lec-adj-btn-apply"><i class="fas fa-check me-2"></i> Apply merge</button>
+            </form>
+            <form method="post" action="{% url 'core:lecture_adjustment' %}" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="merge_clear_pending">
+                <input type="hidden" name="date" value="{{ date_str }}">
+                <input type="hidden" name="batch" value="{{ batch_id }}">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">Clear pending merge</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
+
 {% if pending %}
 <div class="card lec-adj-step-card lec-adj-pending mb-4" style="max-width: 640px;">
     <div class="card-header">Pending changes (not applied yet)</div>
@@ -236,6 +304,40 @@
     </div>
     {% else %}
     <p class="text-center text-secondary py-5 mb-0"><i class="fas fa-inbox fa-2x mb-2 d-block opacity-50"></i>No adjustments yet.</p>
+    {% endif %}
+</div>
+
+<div class="card lec-adj-step-card lec-adj-merge-history overflow-hidden mt-4">
+    <div class="card-header"><i class="fas fa-object-group me-2"></i>History of merged lectures</div>
+    {% if merge_history %}
+    <div class="table-responsive">
+        <table class="table lec-adj-table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Host batch</th>
+                    <th>Guest batch</th>
+                    <th>Slot</th>
+                    <th>Guest was</th>
+                    <th>When</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for h in merge_history %}
+                <tr>
+                    <td>{{ h.date|date:"d M Y" }}</td>
+                    <td>{{ h.host_batch.name }}</td>
+                    <td>{{ h.guest_batch.name }}</td>
+                    <td>{{ h.host_time_slot }}</td>
+                    <td class="text-secondary">{{ h.guest_original_subject.name }} ({{ h.guest_original_faculty.short_name }})</td>
+                    <td class="text-secondary small">{{ h.created_at|date:"d M H:i" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-center text-secondary py-5 mb-0"><i class="fas fa-inbox fa-2x mb-2 d-block opacity-50"></i>No merged lectures yet.</p>
     {% endif %}
 </div>
 {% endblock %}

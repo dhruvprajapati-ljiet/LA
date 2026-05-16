@@ -6,6 +6,28 @@ from .models import UserRole
 
 User = get_user_model()
 
+# Set on successful sign-in via /login/admission/; read in logout_view *before* logout() (session is cleared on logout).
+_LOGOUT_RETURN_SESSION_KEY = 'accounts_logout_return_portal'
+
+
+def _authenticate_username_flexible(request, username_raw: str, password: str):
+    """
+    Authenticate with forgiving username handling:
+    - trims whitespace
+    - resolves case-insensitive username to canonical stored username
+    """
+    username = (username_raw or '').strip()
+    if not username or not password:
+        return None
+    # Prefer exact first; fallback to case-insensitive lookup.
+    user = authenticate(request, username=username, password=password)
+    if user is not None:
+        return user
+    match = User.objects.filter(username__iexact=username).only('username').first()
+    if not match:
+        return None
+    return authenticate(request, username=match.username, password=password)
+
 
 def login_view(request):
     if request.user.is_authenticated:
@@ -13,16 +35,34 @@ def login_view(request):
     if request.method == 'POST':
         username = request.POST.get('username')
         password = request.POST.get('password')
-        user = authenticate(request, username=username, password=password)
+        user = _authenticate_username_flexible(request, username, password)
         if user is not None:
             login(request, user)
+            request.session.pop(_LOGOUT_RETURN_SESSION_KEY, None)
             return redirect('accounts:role_redirect')
         messages.error(request, 'Invalid username or password.')
     return render(request, 'accounts/login.html')
 
 
+def admission_login_view(request):
+    """Sign-in page styled for admission (pre-enrollment SIF) portal logins."""
+    if request.user.is_authenticated:
+        return redirect('accounts:role_redirect')
+    if request.method == 'POST':
+        username = request.POST.get('username')
+        password = request.POST.get('password')
+        user = _authenticate_username_flexible(request, username, password)
+        if user is not None:
+            login(request, user)
+            request.session[_LOGOUT_RETURN_SESSION_KEY] = 'admission'
+            return redirect('accounts:role_redirect')
+        messages.error(request, 'Invalid username or password.')
+    return render(request, 'accounts/admission_login.html')
+
+
 @login_required
 def logout_view(request):
+    # Keep logout destination consistent for all roles.
     logout(request)
     messages.success(request, 'You have been logged out.')
     return redirect('accounts:login')
@@ -49,6 +89,8 @@ def role_redirect(request):
         return redirect('core:dept_exam_dashboard')
     if role_profile.role == 'faculty':
         return redirect('core:faculty_dashboard')
+    if role_profile.role == 'admission':
+        return redirect('core:admission_dashboard')
     if role_profile.role == 'student':
         return redirect('core:student_dashboard')
     return redirect('core:home')

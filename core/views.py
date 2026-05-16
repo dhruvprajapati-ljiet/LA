@@ -2,18 +2,22 @@
 Core views: Admin, Faculty, Student dashboards and features.
 """
 import csv
+import calendar
 import json
 import os
 import re
 import random
 from decimal import Decimal
-from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from collections import Counter, defaultdict, OrderedDict
+from datetime import date, datetime, timedelta
+from uuid import uuid4
 from io import BytesIO, StringIO
 import tempfile
+from urllib.parse import urlencode
 
 import openpyxl
 from django.conf import settings
+from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import User
 from django.core.mail import send_mail
 from django.http import Http404, HttpResponse, JsonResponse
@@ -31,29 +35,43 @@ from django.db.models import Count, F, Max, Q, IntegerField
 from django.db.models.functions import Cast
 from django.utils import timezone
 from django.utils.text import slugify
+
+from core.sqlite_retry import (
+    retry_on_sqlite_lock as _retry_on_sqlite_lock,
+    student_sif_record_update_or_create_retry,
+    student_sif_queryset_delete_retry,
+)
 import zoneinfo
 from openpyxl import Workbook
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import InlineFont
 from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.datetime import from_excel as openpyxl_from_excel
 
 from .models import (
+    AdmissionSifDraft,
+    AdmissionYear,
     Department,
     DepartmentExamPhaseRiskThreshold,
+    DrEffectiveLoadRule,
+    InstituteSemester,
     Batch,
     Subject,
     Faculty,
     FacultyDepartmentMembership,
     InstituteExamPhaseRiskThreshold,
     Student,
-    ScheduleSlot, TermPhase, FacultyAttendance, LectureAdjustment, LectureCancellation, ExtraLecture, ExtraLectureRequest,
+    ScheduleSlot, TermPhase, FacultyAttendance, LectureAdjustment, LectureMerge, LectureCancellation, ExtraLecture, ExtraLectureRequest,
     PhaseHoliday,
     AttendanceNotificationLog, AttendanceLockSetting, HODWeekLock,
     ExamPhase, ExamPhaseSubject, StudentMark, FacultyDoubtSession,
-    FacultyDoubtRequest, FacultyDoubtRequestStudent, FacultyCombineDrCache,
+    FacultyDoubtRequest, FacultyDoubtRequestStudent,
+    FacultyProjectRequest, FacultyProjectRequestStudent,
+    FacultyCombineDrCache,
     RiskStudentMentorLog,
     StudentSifRecord,
+    SifPageLock,
 )
 from accounts.models import UserRole
 
@@ -72,15 +90,19 @@ from .sif_d2d_excel_import import (
     normalize_enrollment,
     parse_d2d_sheet,
 )
-from .sif_pdf import sif_html_to_pdf_bytes
-from .sif_template import (
-    apply_fixed_grid_pdf_export_clamp,
-    build_sif_view_rows_for_section,
-    load_sif_sections,
-    sif_fixed_grid_max_cols,
-    sif_pdf_section_is_dense_grid,
-    sif_section_field_layout_preset,
+from .sif_pdf import (
+    build_sif_full_pdf_bytes,
+    build_sif_full_web_view_context,
+    prewarm_sif_full_pdf_async,
 )
+from . import sif_mooc_excel_import
+from . import sif_less_attendance_excel_import
+from . import sif_poor_result_excel_import
+from . import sif_misc_semester_excel_import
+from . import sif_project_title_excel_import
+from . import sif_template
+from . import admission_views
+from .sif_unlock_password import sif_unlock_password_hash_for_department
 from .subject_merge import SubjectMergeError, execute_subject_merge
 from .exam_phase_order import exam_phase_name_sort_key, sort_exam_phases
 from .schedule_utils import get_effective_slots_for_date
@@ -207,25 +229,55 @@ def _effective_day_set_for_batch(batch, date):
 
 
 def get_faculty_subject_for_slot(date, batch, time_slot):
-    """Return (faculty, subject) for this date/batch/slot; ExtraLecture > LectureAdjustment > ScheduleSlot."""
+    """Return (faculty, subject) for this date/batch/slot; ExtraLecture > LectureMerge(guest->host mapping) > LectureAdjustment > ScheduleSlot."""
     from datetime import date as date_type
     if not isinstance(date, date_type):
         date = date
     weekday = date.strftime('%A')
+    ts = (time_slot or '').strip()
     extra = ExtraLecture.objects.filter(
         date=date, batch=batch, time_slot=time_slot
     ).select_related('faculty', 'subject').first()
+    if not extra and ts != (time_slot or ''):
+        extra = ExtraLecture.objects.filter(
+            date=date, batch=batch, time_slot=ts
+        ).select_related('faculty', 'subject').first()
     if extra:
         return extra.faculty, extra.subject
+    lm = (
+        LectureMerge.objects.filter(date=date, guest_batch=batch, guest_time_slot=ts)
+        .select_related('guest_original_subject', 'host_batch')
+        .first()
+    )
+    if not lm and ts:
+        lm = (
+            LectureMerge.objects.filter(date=date, guest_batch=batch, guest_time_slot=time_slot)
+            .select_related('guest_original_subject', 'host_batch')
+            .first()
+        )
+    if lm:
+        hf, _hs = get_faculty_subject_for_slot(date, lm.host_batch, lm.host_time_slot)
+        if hf:
+            return hf, _hs
+        return None, None
     adj = LectureAdjustment.objects.filter(
         date=date, batch=batch, time_slot=time_slot
     ).select_related('new_faculty', 'new_subject').first()
+    if not adj and ts:
+        adj = LectureAdjustment.objects.filter(
+            date=date, batch=batch, time_slot=ts
+        ).select_related('new_faculty', 'new_subject').first()
     if adj:
         return adj.new_faculty, adj.new_subject
     slot = ScheduleSlot.objects.filter(
         batch=batch, day=weekday, time_slot=time_slot,
         effective_from__lte=date
     ).select_related('faculty', 'subject').order_by('-effective_from').first()
+    if not slot and ts:
+        slot = ScheduleSlot.objects.filter(
+            batch=batch, day=weekday, time_slot=ts,
+            effective_from__lte=date
+        ).select_related('faculty', 'subject').order_by('-effective_from').first()
     if slot:
         return slot.faculty, slot.subject
     return None, None
@@ -237,17 +289,298 @@ def _is_extra_lecture_slot(dept, d, batch, time_slot):
     return ExtraLecture.objects.filter(date=d, batch=batch, time_slot=time_slot).exists()
 
 
-def _dr_slot_effective_load(is_extra_lecture, attendance_filled, present_count):
-    """DR effective load: 0 if attendance not marked; extra (ETL) with present < 24 → 0.5 else 0.75."""
-    if not attendance_filled:
-        return 0
+def _linked_extra_group_batch_ids(dept, d, batch, time_slot):
+    """
+    If this date/batch/slot is an extra lecture that belongs to a multi-batch linked group,
+    return sorted batch PKs in that group (same faculty/slot on ExtraLecture rows). Otherwise None.
+    """
+    if not batch or not time_slot:
+        return None
+    ts = (time_slot or '').strip()
+    ex = ExtraLecture.objects.filter(date=d, batch_id=batch.pk, linked_group_id__isnull=False).order_by('pk')
+    chosen = None
+    for row in ex:
+        if (row.time_slot or '').strip() == ts:
+            chosen = row
+            break
+    if not chosen:
+        return None
+    slot_raw = chosen.time_slot
+    lg = chosen.linked_group_id
+    bids = sorted(
+        {
+            bid
+            for bid in ExtraLecture.objects.filter(
+                date=d, linked_group_id=lg, time_slot=slot_raw, batch__department=dept
+            ).values_list('batch_id', flat=True)
+        }
+    )
+    return bids if len(bids) > 1 else None
+
+
+def _append_extra_lecture_virtual_slots_for_faculty(
+    dept, selected_date, portal_faculty_ids, cancelled_set, existing_pairs, slots_by_batch
+):
+    """Add virtual extra-lecture slots; multi-batch extras appear once on the lowest batch id card."""
+    extras = list(
+        ExtraLecture.objects.filter(
+            date=selected_date,
+            faculty_id__in=portal_faculty_ids,
+            batch__department=dept,
+        )
+        .select_related('batch', 'subject', 'faculty')
+        .order_by('pk')
+    )
+    groups = defaultdict(list)
+    for ex in extras:
+        tsn = (ex.time_slot or '').strip()
+        if (selected_date, ex.batch_id, ex.time_slot) in cancelled_set:
+            continue
+        if ex.linked_group_id:
+            key = ('lg', ex.linked_group_id, tsn)
+        else:
+            key = ('solo', ex.pk, tsn)
+        groups[key].append(ex)
+    for _key, members in groups.items():
+        members = sorted(members, key=lambda x: (x.batch_id, x.pk))
+        tsn = (members[0].time_slot or '').strip()
+        ref = members[0]
+        batch_ids = sorted({m.batch_id for m in members})
+        canon_bid = batch_ids[0]
+        canon_batch = next(m.batch for m in members if m.batch_id == canon_bid)
+        if any((m.batch, tsn) in existing_pairs for m in members):
+            continue
+        for m in members:
+            existing_pairs.add((m.batch, tsn))
+        virtual = type('Slot', (), {
+            'batch': canon_batch,
+            'time_slot': members[0].time_slot,
+            'subject': ref.subject,
+            'faculty': ref.faculty,
+            'extra_linked_batch_ids': batch_ids,
+        })()
+        slots_by_batch[canon_batch].append(virtual)
+
+
+def _slot_reason_dict(attendance_reasons, batch_id, slot_ts, *, admin_flat):
+    if admin_flat:
+        return attendance_reasons.get((batch_id, slot_ts), {}) or {}
+    inner = attendance_reasons.get(batch_id)
+    if not inner:
+        return {}
+    return inner.get(slot_ts, {}) or {}
+
+
+def _hydrate_attendance_slots_students(
+    dept,
+    selected_date,
+    slots_by_batch,
+    attendance_prefill,
+    attendance_reasons,
+    attendance_updated_at,
+    *,
+    admin_flat_reasons=False,
+):
+    """Populate batch_students_sorted, per-slot student rows, and counts (supports multi-batch extra slots)."""
+    batch_ids_for_students = set()
+    for batch in slots_by_batch:
+        batch_ids_for_students.add(batch.id)
+    for slots in slots_by_batch.values():
+        for slot in slots:
+            for bid in getattr(slot, 'extra_linked_batch_ids', None) or []:
+                batch_ids_for_students.add(bid)
+    id_to_name = dict(
+        Batch.objects.filter(department=dept, pk__in=batch_ids_for_students).values_list('id', 'name')
+    )
+    batch_students_sorted = {}
+    for bid in batch_ids_for_students:
+        bobj = next((b for b in slots_by_batch.keys() if b.id == bid), None)
+        if not bobj:
+            bobj = Batch.objects.filter(pk=bid, department=dept).first()
+        if not bobj:
+            continue
+        sorted_students = sorted(bobj.student_set.all(), key=_roll_sort_key)
+        batch_students_sorted[bid] = sorted_students
+    for batch in slots_by_batch:
+        if batch.id in batch_students_sorted:
+            batch.students_sorted = batch_students_sorted[batch.id]
+    for batch, slots in slots_by_batch.items():
+        for slot in slots:
+            linked = getattr(slot, 'extra_linked_batch_ids', None) or []
+            is_multi = len(linked) > 1
+            slot.is_multi_batch_extra = is_multi
+            if is_multi:
+                combined = []
+                pre_abs_pks = set()
+                for bid in linked:
+                    sts = batch_students_sorted.get(bid, [])
+                    pre_abs_rolls = set(attendance_prefill.get(bid, {}).get(slot.time_slot, []))
+                    rdict = _slot_reason_dict(attendance_reasons, bid, slot.time_slot, admin_flat=admin_flat_reasons)
+                    for s in sts:
+                        rk = str(s.roll_no)
+                        reason = rdict.get(rk, 'general')
+                        combined.append((s, id_to_name.get(bid, ''), reason))
+                        if rk in pre_abs_rolls:
+                            pre_abs_pks.add(s.pk)
+                combined.sort(key=lambda t: (t[1], _roll_sort_key(t[0])))
+                slot.students_with_reasons = combined
+                slot.prefill_absent_pks = pre_abs_pks
+                slot.prefill_absent_set = set()
+                slot.prefill_reasons = {}
+            else:
+                sorted_students = batch_students_sorted.get(batch.id, [])
+                rdict = _slot_reason_dict(attendance_reasons, batch.id, slot.time_slot, admin_flat=admin_flat_reasons)
+                slot.prefill_absent_set = set(attendance_prefill.get(batch.id, {}).get(slot.time_slot, []))
+                slot.prefill_reasons = rdict
+                slot.students_with_reasons = [(s, '', rdict.get(str(s.roll_no), 'general')) for s in sorted_students]
+                slot.prefill_absent_pks = set()
+            if is_multi and linked:
+                dts = [attendance_updated_at.get((bid, slot.time_slot)) for bid in linked]
+                dts = [x for x in dts if x]
+                slot.last_updated = max(dts) if dts else None
+            else:
+                slot.last_updated = attendance_updated_at.get((batch.id, slot.time_slot))
+            if selected_date:
+                fac, subj = get_faculty_subject_for_slot(selected_date, batch, slot.time_slot)
+                slot.display_subject_name = subj.name if subj else (slot.subject.name if slot.subject else 'N/A')
+                slot.display_faculty_name = fac.short_name if fac else (slot.faculty.short_name if slot.faculty else '—')
+            if is_multi:
+                slot.total_students = len(slot.students_with_reasons)
+                slot.absent_count = len(slot.prefill_absent_pks)
+                slot.present_count = max(0, slot.total_students - slot.absent_count)
+                slot.extra_batches_summary = ' + '.join(id_to_name.get(bid, '') for bid in linked if id_to_name.get(bid))
+            else:
+                slot.total_students = len(batch_students_sorted.get(batch.id, []))
+                slot.absent_count = len(slot.prefill_absent_set)
+                slot.present_count = max(0, slot.total_students - slot.absent_count)
+                slot.extra_batches_summary = ''
+    return batch_students_sorted
+
+
+def _persist_faculty_attendance_one(faculty, selected_date, batch, lecture_slot, absent_roll_numbers, absent_reasons):
+    FacultyAttendance.objects.update_or_create(
+        faculty=faculty,
+        date=selected_date,
+        batch=batch,
+        lecture_slot=lecture_slot,
+        defaults={
+            'absent_roll_numbers': absent_roll_numbers,
+            'absent_reasons': json.dumps(absent_reasons) if absent_reasons else '',
+        },
+    )
+
+
+def _dr_lecture_type_for_slot(dept, d, batch, time_slot, *, is_extra=None):
+    """Internal TL / PTL / ETL code for rule matching; DR column text may override via DrEffectiveLoadRule.name_of_lecture."""
+    ts = (time_slot or '').strip()
+    if not ts:
+        return DrEffectiveLoadRule.LECTURE_TL
+    if is_extra is None:
+        is_extra = _is_extra_lecture_slot(dept, d, batch, ts)
+    if is_extra:
+        return DrEffectiveLoadRule.LECTURE_ETL
+    adj = LectureAdjustment.objects.filter(date=d, batch=batch, time_slot=ts).first()
+    return DrEffectiveLoadRule.LECTURE_PTL if adj else DrEffectiveLoadRule.LECTURE_TL
+
+
+def _dr_extra_lecture_present_tier_effective_and_display(present_count):
+    """
+    Extra lecture (ETL slot): DR effective load and lecture-type label from present headcount.
+    ≤23 → ELAB / 0.5; 24–48 → ETL / 0.75; >48 → ELEC / 1.0.
+    """
     try:
         p = int(present_count)
     except (TypeError, ValueError):
         p = 0
-    if is_extra_lecture and p < 24:
-        return 0.5
+    if p <= 23:
+        return 0.5, 'ELAB'
+    if p <= 48:
+        return 0.75, 'ETL'
+    return 1.0, 'ELEC'
+
+
+def _dr_slot_effective_load_legacy(is_extra_lecture, attendance_filled, present_count):
+    """DR fallback when no per-semester rules: 0 if not marked; else 0.75 for regular (TL/PTL). Extra tiers live in _dr_extra_lecture_present_tier_effective_and_display."""
+    if not attendance_filled:
+        return 0
+    try:
+        int(present_count)
+    except (TypeError, ValueError):
+        pass
     return 0.75
+
+
+def _dr_effective_load_merged(attendance_filled, present_count):
+    """DR effective load for merged-lecture (guest batch) rows: present ≤ 19 → 0, present > 19 → 0.75."""
+    if not attendance_filled:
+        return 0.0
+    try:
+        p = int(present_count)
+    except (TypeError, ValueError):
+        p = 0
+    return 0.75 if p > 19 else 0.0
+
+
+def _dr_match_effective_load_rule(institute_semester, base_lecture_type, batch_total):
+    """Rule where batch enrolled count lies in [min, max] inclusive (max blank = no upper cap)."""
+    if not institute_semester:
+        return None
+    if not DrEffectiveLoadRule.objects.filter(institute_semester=institute_semester).exists():
+        return None
+    qs = DrEffectiveLoadRule.objects.filter(
+        institute_semester=institute_semester,
+        lecture_type=base_lecture_type,
+        batch_strength_min__lte=batch_total,
+    ).filter(Q(batch_strength_max__isnull=True) | Q(batch_strength_max__gte=batch_total))
+    return qs.order_by('-batch_strength_min', 'pk').first()
+
+
+def _dr_effective_load_and_lecture_type_display(
+    institute_semester,
+    base_lecture_type,
+    batch_total,
+    attendance_filled,
+    is_extra_lecture,
+    present_count,
+):
+    """Returns (effective_load, text_for_daily_report_lecture_type_column). Uses batch total (enrolled) for rule bands."""
+    semester_has_rules = bool(
+        institute_semester
+        and DrEffectiveLoadRule.objects.filter(institute_semester=institute_semester).exists()
+    )
+    rule = (
+        _dr_match_effective_load_rule(institute_semester, base_lecture_type, batch_total)
+        if semester_has_rules
+        else None
+    )
+
+    if semester_has_rules and rule is not None:
+        raw_name = (rule.name_of_lecture or '').strip()
+        display = raw_name if raw_name else base_lecture_type
+    else:
+        display = base_lecture_type
+
+    if not attendance_filled:
+        return 0.0, display
+
+    # Business rule: when attendance is saved but nobody is present,
+    # treat it as Mass Bunk and do not count lecture effective load.
+    try:
+        p0 = int(present_count)
+    except (TypeError, ValueError):
+        return 0.0, display
+    if p0 <= 0:
+        return 0.0, display
+
+    # Extra lectures: present-count bands override per-semester ETL rules for both load and type column.
+    if is_extra_lecture:
+        eff_x, disp_x = _dr_extra_lecture_present_tier_effective_and_display(p0)
+        return float(eff_x), disp_x
+
+    if semester_has_rules and rule is not None:
+        return float(rule.effective_load), display
+
+    return float(_dr_slot_effective_load_legacy(False, True, present_count)), display
 
 
 def _add_batch_schedule_pairs_for_attendance(dept, batch, dates_iter, target_set, cancelled_set=None):
@@ -442,6 +775,8 @@ def faculty_portal_feature_allowed(request, url_name):
     if not d:
         if url_name in _exam_urls:
             return False
+        if url_name in {'faculty_project_solving', 'faculty_project_students_data'}:
+            return False
         return True
     mapping = {
         'faculty_attendance_entry': d.faculty_show_mark_attendance,
@@ -451,6 +786,8 @@ def faculty_portal_feature_allowed(request, url_name):
         'faculty_mentorship': d.faculty_show_mentorship,
         'faculty_doubt_solving': d.faculty_show_doubt_solving,
         'faculty_doubt_students_data': d.faculty_show_doubt_solving,
+        'faculty_project_solving': d.faculty_show_project_solving,
+        'faculty_project_students_data': d.faculty_show_project_solving,
         'faculty_dr_load': d.faculty_show_dr_weekly_load,
         'faculty_mark_analytics': d.faculty_show_mark_analytics,
         'faculty_mark_analytics_risk_excel': d.faculty_show_mark_analytics,
@@ -527,6 +864,13 @@ def admin_dashboard(request):
     from core.semester_scope import get_active_institute_semester
     from core.semester_scope import is_full_institute_super_admin, is_semester_super_admin
 
+    active_sem = get_active_institute_semester(request) if super_admin else None
+    admission_years_dashboard = []
+    if super_admin:
+        admission_years_dashboard = list(
+            AdmissionYear.objects.order_by('-is_active', '-sort_order', 'name')
+        )
+
     ctx = {
         'department': dept,
         'departments': list(departments_for_admin_request(request)) if super_admin else ([dept] if dept else []),
@@ -536,9 +880,79 @@ def admin_dashboard(request):
         'is_super_admin': super_admin,
         'is_full_institute_super_admin': is_full_institute_super_admin(request),
         'is_semester_super_admin': is_semester_super_admin(request),
-        'active_institute_semester': get_active_institute_semester(request) if super_admin else None,
+        'active_institute_semester': active_sem,
+        'admission_years_dashboard': admission_years_dashboard,
     }
     return render(request, 'core/admin/dashboard.html', ctx)
+
+
+@login_required
+def admin_admission_years(request):
+    """List and create standalone admission intakes + portal logins (no academic semester link)."""
+    if not user_can_admin(request) or not is_super_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('core:admin_dashboard')
+
+    if request.method == 'POST':
+        name = (request.POST.get('name') or '').strip()
+        portal_username = (request.POST.get('portal_username') or '').strip()
+        portal_password = (request.POST.get('portal_password') or '').strip()
+        is_act = request.POST.get('is_active') == 'on'
+        if not name:
+            messages.error(request, 'Intake name is required (e.g. Admission 2026 Regular).')
+            return redirect('core:admin_admission_years')
+        if not portal_username or not portal_password:
+            messages.error(
+                request,
+                'Portal username and password are required — each intake gets its own admission portal login.',
+            )
+            return redirect('core:admin_admission_years')
+        if User.objects.filter(username=portal_username).exists():
+            messages.error(request, 'That username is already taken. Choose a different login name.')
+            return redirect('core:admin_admission_years')
+        try:
+            with transaction.atomic():
+                ay = AdmissionYear.objects.create(
+                    name=name,
+                    is_active=is_act,
+                    sort_order=0,
+                )
+                user = User.objects.create_user(username=portal_username, password=portal_password)
+                UserRole.objects.create(
+                    user=user,
+                    role='admission',
+                    department_id=None,
+                    admission_year=ay,
+                    managed_institute_semester_id=None,
+                    admission_can_manage_users=True,
+                )
+        except Exception as exc:
+            messages.error(request, f'Could not create intake or login: {exc}')
+            return redirect('core:admin_admission_years')
+        messages.success(
+            request,
+            f'Admission intake “{name}” created. Portal login username: {portal_username}',
+        )
+        return redirect('core:admin_admission_years')
+
+    year_list = list(AdmissionYear.objects.order_by('-is_active', '-sort_order', 'name'))
+    year_pks = [y.pk for y in year_list]
+    portal_by_year = {}
+    for ur in (
+        UserRole.objects.filter(role='admission', admission_year_id__in=year_pks)
+        .select_related('user')
+        .order_by('-admission_can_manage_users', 'pk')
+    ):
+        portal_by_year.setdefault(ur.admission_year_id, ur.user.username)
+    admission_rows = [{'intake': y, 'portal_username': portal_by_year.get(y.pk)} for y in year_list]
+
+    return render(
+        request,
+        'core/admin/admission_years.html',
+        {
+            'admission_rows': admission_rows,
+        },
+    )
 
 
 @login_required
@@ -727,14 +1141,25 @@ def lecture_cancellation_delete(request):
     return redirect(url)
 
 
+# Shown for extra-lecture flows even when no timetable row uses this slot yet (faculty request + admin Add Extra Lecture).
+_EXTRA_LECTURE_SLOT_OPTIONS_ALWAYS = frozenset(
+    {
+        '14:45-15:45',
+    }
+)
+
+
 def _time_slots_for_department(dept):
-    """Distinct time_slot values from ScheduleSlot for this department."""
+    """Distinct time_slot values from ScheduleSlot for this department, plus configured extras."""
     if not dept:
         return []
-    return list(
-        ScheduleSlot.objects.filter(department=dept)
-        .values_list('time_slot', flat=True).distinct().order_by('time_slot')
-    )
+    from_db = {
+        str(x).strip()
+        for x in ScheduleSlot.objects.filter(department=dept).values_list('time_slot', flat=True).distinct()
+        if str(x or '').strip()
+    }
+    merged = from_db | {s.strip() for s in _EXTRA_LECTURE_SLOT_OPTIONS_ALWAYS if str(s or '').strip()}
+    return sorted(merged)
 
 
 @login_required
@@ -880,6 +1305,203 @@ def admin_performance_students(request):
     )
 
 
+def _student_data_export_rows_for_request(request):
+    """Rows for student-data export scoped to HOD / super admin / semester super admin."""
+    from core.semester_scope import departments_for_admin_request
+
+    if not _user_can_compiled_marksheet_excel(request):
+        return []
+
+    if is_hod(request):
+        dept = get_admin_department(request)
+        if not dept:
+            return []
+        depts = [dept]
+    else:
+        depts = list(departments_for_admin_request(request).order_by('name'))
+        if not depts:
+            return []
+
+    students = list(
+        Student.objects.filter(department__in=depts)
+        .select_related('batch', 'mentor', 'department')
+    )
+    students.sort(
+        key=lambda s: (
+            (s.department.name if s.department else ''),
+            (s.branch or ''),
+            (s.batch.name if s.batch else ''),
+            _roll_sort_key(s),
+        )
+    )
+    rows = []
+    for s in students:
+        rows.append(
+            {
+                'roll_no': (s.roll_no or '').strip(),
+                'name': (s.name or '').strip(),
+                'enrollment_no': (s.enrollment_no or '').strip(),
+                'branch': (s.branch or '').strip(),
+                'batch': (s.batch.name if s.batch else '').strip(),
+                'mentor': ((s.mentor.short_name if s.mentor else '') or '').strip(),
+                'student_phone': (s.student_phone_number or '').strip(),
+                'parents_contact': (s.parents_contact_number or '').strip(),
+            }
+        )
+    return rows
+
+
+def _write_student_data_excel_sheet(ws, rows):
+    headers = [
+        'Roll No',
+        'Name',
+        'Enrollment No',
+        'Branch',
+        'Batch',
+        'Mentor',
+        'Student Phone',
+        'Parents Contact',
+    ]
+    thin = Border(left=Side(style='thin'), right=Side(style='thin'), top=Side(style='thin'), bottom=Side(style='thin'))
+    hdr_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    hdr_font = Font(bold=True, color='FFFFFF')
+    for col_idx, title in enumerate(headers, start=1):
+        c = ws.cell(1, col_idx, title)
+        c.fill = hdr_fill
+        c.font = hdr_font
+        c.alignment = Alignment(horizontal='center', vertical='center')
+        c.border = thin
+
+    for row_idx, row in enumerate(rows, start=2):
+        values = [
+            row.get('roll_no', ''),
+            row.get('name', ''),
+            _student_data_numeric_like(row.get('enrollment_no', '')),
+            row.get('branch', ''),
+            row.get('batch', ''),
+            row.get('mentor', ''),
+            _student_data_numeric_like(row.get('student_phone', '')),
+            _student_data_numeric_like(row.get('parents_contact', '')),
+        ]
+        for col_idx, value in enumerate(values, start=1):
+            c = ws.cell(row_idx, col_idx, value)
+            c.border = thin
+
+    widths = [14, 30, 20, 14, 18, 14, 16, 18]
+    for idx, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(idx)].width = w
+    ws.freeze_panes = 'A2'
+
+
+def _student_data_export_sheet_title(base: str) -> str:
+    safe = re.sub(r'[\[\]\*:/\\?]+', '_', (base or '').strip())
+    safe = safe[:31].strip()
+    return safe or 'Sheet'
+
+
+def _student_data_numeric_like(value: str):
+    """Return int for digit-only values (for CSV/Excel numeric cells), else original trimmed text."""
+    s = (value or '').strip()
+    if not s:
+        return ''
+    digits = re.sub(r'\D+', '', s)
+    if digits and digits == s:
+        try:
+            return int(digits)
+        except Exception:
+            return s
+    return s
+
+
+@login_required
+def admin_export_student_data(request):
+    """Export hub (CSV + Excel) for HOD / super admin / semester super admin."""
+    if not user_can_admin(request) or not _user_can_compiled_marksheet_excel(request):
+        messages.error(request, 'Access denied.')
+        return redirect('core:admin_dashboard')
+    rows = _student_data_export_rows_for_request(request)
+    branches = sorted(
+        {
+            re.sub(r'\s+', ' ', (r.get('branch') or '').strip()).upper()
+            for r in rows
+            if (r.get('branch') or '').strip()
+        }
+    )
+    return render(
+        request,
+        'core/admin/export_student_data.html',
+        {
+            'branch_filters': branches,
+        },
+    )
+
+
+@login_required
+def admin_export_student_data_csv(request):
+    """Download scoped student data CSV."""
+    if not user_can_admin(request) or not _user_can_compiled_marksheet_excel(request):
+        return redirect('core:admin_dashboard')
+    rows = _student_data_export_rows_for_request(request)
+    branch_filter = re.sub(r'\s+', ' ', (request.GET.get('branch') or '').strip()).upper()
+    if branch_filter:
+        rows = [r for r in rows if re.sub(r'\s+', ' ', (r.get('branch') or '').strip()).upper() == branch_filter]
+    if not rows:
+        messages.error(request, 'No students found for your current scope.')
+        return redirect('core:admin_export_student_data')
+
+    resp = HttpResponse(content_type='text/csv; charset=utf-8')
+    filename = 'student_data_export.csv'
+    if branch_filter:
+        bf = re.sub(r'[^\w\-.]+', '_', branch_filter).strip('_') or 'branch'
+        filename = f'student_data_export_{bf}.csv'
+    resp['Content-Disposition'] = f'attachment; filename="{filename}"'
+    writer = csv.writer(resp)
+    writer.writerow(['Roll No', 'Name', 'Enrollment No', 'Branch', 'Batch', 'Mentor', 'Student Phone', 'Parents Contact'])
+    for r in rows:
+        writer.writerow(
+            [
+                r.get('roll_no', ''),
+                r.get('name', ''),
+                _student_data_numeric_like(r.get('enrollment_no', '')),
+                r.get('branch', ''),
+                r.get('batch', ''),
+                r.get('mentor', ''),
+                _student_data_numeric_like(r.get('student_phone', '')),
+                _student_data_numeric_like(r.get('parents_contact', '')),
+            ]
+        )
+    return resp
+
+
+@login_required
+def admin_export_student_data_excel(request):
+    """Download scoped student data Excel: combined first sheet + branch-wise sheets."""
+    if not user_can_admin(request) or not _user_can_compiled_marksheet_excel(request):
+        return redirect('core:admin_dashboard')
+    rows = _student_data_export_rows_for_request(request)
+    if not rows:
+        messages.error(request, 'No students found for your current scope.')
+        return redirect('core:admin_export_student_data')
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'All Students'
+    _write_student_data_excel_sheet(ws, rows)
+
+    by_branch = defaultdict(list)
+    for row in rows:
+        bname = re.sub(r'\s+', ' ', (row.get('branch') or '').strip()).upper() or 'UNSPECIFIED'
+        by_branch[bname].append(row)
+    for bname in sorted(by_branch.keys()):
+        bws = wb.create_sheet(_student_data_export_sheet_title(f'Branch-{bname}'))
+        _write_student_data_excel_sheet(bws, by_branch[bname])
+
+    resp = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    resp['Content-Disposition'] = 'attachment; filename="student_data_export.xlsx"'
+    wb.save(resp)
+    return resp
+
+
 @login_required
 def admin_exam_management(request):
     """Super admin hub: exam section, DR facilities, paper duties, and credit reports."""
@@ -968,6 +1590,7 @@ def admin_faculty_portal_management(request):
         'faculty_show_extra_lecture_requests',
         'faculty_show_mentorship',
         'faculty_show_doubt_solving',
+        'faculty_show_project_solving',
         'faculty_show_dr_weekly_load',
         'faculty_show_mark_analytics',
         'faculty_show_marks_report',
@@ -990,16 +1613,23 @@ def admin_faculty_portal_management(request):
         dept.faculty_portal_enabled = request.POST.get('faculty_portal_enabled') == 'on'
         update_fields = list(toggle_fields) + ['faculty_portal_enabled']
         dept.save(update_fields=update_fields)
+        sem = dept.institute_semester
+        if sem is not None:
+            sem.faculty_sif_enabled = request.POST.get('faculty_sif_enabled') == 'on'
+            sem.save(update_fields=['faculty_sif_enabled'])
         messages.success(
             request,
             f'Faculty portal options for "{dept.name}" saved.',
         )
-        return redirect('core:admin_faculty_portal_management')
+        return redirect(f'{reverse("core:admin_faculty_portal_management")}?department_id={dept.pk}')
+    sem = dept.institute_semester
     return render(
         request,
         'core/admin/faculty_portal_management.html',
         {
             'department': dept,
+            'institute_semester': sem,
+            'faculty_sif_enabled': bool(getattr(sem, 'faculty_sif_enabled', True)) if sem else True,
             'management_department_choices': management_department_choices,
             'show_management_department_selector': len(management_department_choices) > 0,
             'show_pick_department_only': False,
@@ -1659,6 +2289,144 @@ def admin_institute_semester_list(request):
     )
 
 
+def _admin_can_edit_dr_effective_load_rules(request, institute_semester):
+    from core.semester_scope import get_managed_institute_semester, is_full_institute_super_admin
+
+    if not user_can_admin(request) or not is_super_admin(request):
+        return False
+    if is_full_institute_super_admin(request):
+        return True
+    managed = get_managed_institute_semester(request)
+    return managed is not None and managed.pk == institute_semester.pk
+
+
+def _parse_dr_effective_load_rule_post(request):
+    """Parse add/update form. Returns (ok, payload_or_none, error_message_or_none)."""
+    lt = (request.POST.get('lecture_type') or '').strip().upper()
+    try:
+        eff = float(request.POST.get('effective_load') or '')
+    except (TypeError, ValueError):
+        eff = None
+    try:
+        bmin = int(request.POST.get('batch_strength_min') or 0)
+    except (TypeError, ValueError):
+        bmin = None
+    raw_max = (request.POST.get('batch_strength_max') or '').strip()
+    bmax = None
+    if raw_max:
+        try:
+            bmax = int(raw_max)
+        except (TypeError, ValueError):
+            bmax = -1
+    valid_lt = {c[0] for c in DrEffectiveLoadRule.LECTURE_TYPE_CHOICES}
+    if lt not in valid_lt or eff is None or bmin is None or bmin < 0:
+        return False, None, 'Invalid lecture type, effective load, or student range.'
+    if bmax == -1 or (bmax is not None and bmax < bmin):
+        return False, None, 'Max students must be blank or greater than or equal to min.'
+    name_lecture = (request.POST.get('name_of_lecture') or '').strip()[:120]
+    return True, {
+        'lecture_type': lt,
+        'batch_strength_min': bmin,
+        'batch_strength_max': bmax,
+        'effective_load': eff,
+        'name_of_lecture': name_lecture,
+    }, None
+
+
+@login_required
+def admin_dr_effective_load_rules(request, semester_pk):
+    """Per academic semester: DR weekly effective load by lecture type and batch strength (enrolled total)."""
+    sem = get_object_or_404(InstituteSemester, pk=semester_pk)
+    if not _admin_can_edit_dr_effective_load_rules(request, sem):
+        messages.error(request, 'You do not have permission to edit DR effective load rules for this semester.')
+        return redirect('core:admin_dashboard')
+
+    if request.method == 'POST':
+        if request.POST.get('update_rule'):
+            try:
+                rid = int(request.POST.get('rule_id') or 0)
+            except (TypeError, ValueError):
+                rid = 0
+            rule = DrEffectiveLoadRule.objects.filter(pk=rid, institute_semester=sem).first()
+            ok, payload, err = _parse_dr_effective_load_rule_post(request)
+            if not rule:
+                messages.error(request, 'Rule not found.')
+            elif not ok:
+                messages.error(request, err)
+                return redirect(
+                    f"{reverse('core:admin_dr_effective_load_rules', kwargs={'semester_pk': sem.pk})}?edit={rid}"
+                )
+            else:
+                rule.lecture_type = payload['lecture_type']
+                rule.batch_strength_min = payload['batch_strength_min']
+                rule.batch_strength_max = payload['batch_strength_max']
+                rule.effective_load = payload['effective_load']
+                rule.name_of_lecture = payload['name_of_lecture']
+                rule.save()
+                _invalidate_dr_combine_cache_for_institute_semester(sem)
+                messages.success(
+                    request,
+                    'Rule updated. Weekly DR load will update when someone opens the weekly load report or saves attendance.',
+                )
+            return redirect('core:admin_dr_effective_load_rules', semester_pk=sem.pk)
+        if request.POST.get('add_rule'):
+            ok, payload, err = _parse_dr_effective_load_rule_post(request)
+            if not ok:
+                messages.error(request, err)
+            else:
+                DrEffectiveLoadRule.objects.create(
+                    institute_semester=sem,
+                    lecture_type=payload['lecture_type'],
+                    batch_strength_min=payload['batch_strength_min'],
+                    batch_strength_max=payload['batch_strength_max'],
+                    effective_load=payload['effective_load'],
+                    name_of_lecture=payload['name_of_lecture'],
+                )
+                _invalidate_dr_combine_cache_for_institute_semester(sem)
+                messages.success(
+                    request,
+                    'Rule saved. Weekly DR load will update when someone opens the weekly load report or saves attendance.',
+                )
+            return redirect('core:admin_dr_effective_load_rules', semester_pk=sem.pk)
+        if request.POST.get('delete_rule'):
+            try:
+                rid = int(request.POST.get('rule_id') or 0)
+            except (TypeError, ValueError):
+                rid = 0
+            rule = DrEffectiveLoadRule.objects.filter(pk=rid, institute_semester=sem).first()
+            if rule:
+                rule.delete()
+                _invalidate_dr_combine_cache_for_institute_semester(sem)
+                messages.success(
+                    request,
+                    'Rule removed. Weekly DR load will refresh on the next report view or attendance save.',
+                )
+            else:
+                messages.error(request, 'Rule not found.')
+            return redirect('core:admin_dr_effective_load_rules', semester_pk=sem.pk)
+
+    edit_rule = None
+    raw_edit = (request.GET.get('edit') or '').strip()
+    if raw_edit:
+        try:
+            eid = int(raw_edit)
+            edit_rule = DrEffectiveLoadRule.objects.filter(pk=eid, institute_semester=sem).first()
+        except (TypeError, ValueError):
+            edit_rule = None
+
+    rules = DrEffectiveLoadRule.objects.filter(institute_semester=sem).order_by('lecture_type', 'batch_strength_min', 'pk')
+    return render(
+        request,
+        'core/admin/dr_effective_load_rules.html',
+        {
+            'institute_semester': sem,
+            'rules': rules,
+            'lecture_type_choices': DrEffectiveLoadRule.LECTURE_TYPE_CHOICES,
+            'edit_rule': edit_rule,
+        },
+    )
+
+
 @login_required
 def departmental_admin_list(request):
     """List departmental admins (admin users with a department). Super admin only."""
@@ -2101,10 +2869,23 @@ def faculty_add(request):
         full_name = request.POST.get('full_name', '').strip()
         short_name = request.POST.get('short_name', '').strip()
         email = request.POST.get('email', '').strip()
+        mobile_no = request.POST.get('mobile_no', '').strip()[: Faculty._meta.get_field('mobile_no').max_length]
+        raw_doj = request.POST.get('date_of_joining', '').strip()
+        date_of_joining = None
+        if raw_doj:
+            try:
+                date_of_joining = datetime.strptime(raw_doj, '%Y-%m-%d').date()
+            except ValueError:
+                messages.warning(request, 'Date of joining was ignored (invalid date).')
         if full_name and short_name:
             Faculty.objects.get_or_create(
                 department=dept, short_name=short_name,
-                defaults={'full_name': full_name, 'email': email}
+                defaults={
+                    'full_name': full_name,
+                    'email': email,
+                    'mobile_no': mobile_no,
+                    'date_of_joining': date_of_joining,
+                },
             )
             messages.success(request, 'Faculty added.')
             return redirect('core:faculty_list')
@@ -2146,6 +2927,15 @@ def faculty_edit(request, pk):
         obj.full_name = request.POST.get('full_name', '').strip() or obj.full_name
         obj.short_name = request.POST.get('short_name', '').strip() or obj.short_name
         obj.email = request.POST.get('email', '').strip()
+        obj.mobile_no = request.POST.get('mobile_no', '').strip()[: Faculty._meta.get_field('mobile_no').max_length]
+        raw_doj = request.POST.get('date_of_joining', '').strip()
+        if raw_doj:
+            try:
+                obj.date_of_joining = datetime.strptime(raw_doj, '%Y-%m-%d').date()
+            except ValueError:
+                messages.warning(request, 'Date of joining was not updated (invalid date).')
+        else:
+            obj.date_of_joining = None
         if is_super_admin(request):
             if obj.user_id:
                 obj.portal_canonical = None
@@ -2209,20 +2999,167 @@ def _faculty_excel_normalize_header(val):
     return str(val).strip().lower().replace(' ', '_').replace('-', '_')
 
 
+def _sanitize_faculty_import_doj_text(s):
+    """Strip labels like 'DOJ :' / 'Date of joining -' before parsing."""
+    t = str(s).strip()
+    if not t:
+        return ''
+    t = re.sub(
+        r'^(?:doj|date\s*of\s*joining|joining\s*date|join\s*date)\s*[:.\-–—]?\s*',
+        '',
+        t,
+        flags=re.I,
+    ).strip()
+    return t
+
+
+def _parse_faculty_d_month_y_string(s):
+    """Parse '1-Jul-2024', '14-Jul-2010', '01/Jul/2019' (1- or 2-digit day; 3-letter or full month)."""
+    m = re.match(r'^(\d{1,2})[-/]([A-Za-z]+)[-/](\d{4})$', (s or '').strip(), re.I)
+    if not m:
+        return None
+    day, mon_word, yr = int(m.group(1)), m.group(2).strip(), m.group(3)
+    day_p = f'{day:02d}'
+    mw = mon_word
+    candidates = []
+    if len(mw) >= 3:
+        candidates.append(mw[:3].title())
+    candidates.append(mw.title())
+    seen = set()
+    for mon in candidates:
+        if mon in seen:
+            continue
+        seen.add(mon)
+        for fmt in ('%d-%b-%Y', '%d-%B-%Y'):
+            try:
+                return datetime.strptime(f'{day_p}-{mon}-{yr}', fmt).date()
+            except ValueError:
+                continue
+    return None
+
+
+def _parse_faculty_doj_cell(value):
+    """Parse date-of-joining from Excel/CSV cell (date, datetime, serial, or string)."""
+    if value is None or value == '':
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            dt = openpyxl_from_excel(float(value))
+            return dt.date() if isinstance(dt, datetime) else dt
+        except Exception:
+            pass
+    s = _sanitize_faculty_import_doj_text(str(value).strip())
+    if not s:
+        return None
+    parsed_my = _parse_faculty_d_month_y_string(s)
+    if parsed_my:
+        return parsed_my
+    for fmt in ('%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y', '%m/%d/%Y', '%Y/%m/%d', '%d-%b-%Y', '%d-%B-%Y'):
+        try:
+            return datetime.strptime(s[:48].strip(), fmt).date()
+        except ValueError:
+            continue
+    try:
+        return _parse_faculty_doj_cell(float(s.replace(',', '.')))
+    except (ValueError, TypeError):
+        return None
+
+
+def _sanitize_faculty_import_mobile(raw, max_len=20):
+    """Extract digits from cells like 'Mb. : 9408754787' or '+91 98765 43210'."""
+    if raw is None:
+        return ''
+    s = str(raw).strip()
+    if not s:
+        return ''
+    s = re.sub(
+        r'^(?:mb\.?|mob\.?|mobile|phone|cell|contact|tel)\s*[:.\-–—]?\s*',
+        '',
+        s,
+        flags=re.I,
+    ).strip()
+    digits = re.sub(r'\D', '', s)
+    if not digits:
+        return ''
+    if len(digits) >= 10:
+        digits = digits[-10:]
+    return digits[:max_len]
+
+
+def _faculty_upload_load_matrix(uploaded_file):
+    """
+    Read first worksheet / CSV into a list of rows (each row is a tuple).
+    Supports .xlsx, .xlsm, .xls, and .csv.
+    """
+    name = (uploaded_file.name or '').lower()
+    raw = uploaded_file.read()
+    if name.endswith('.csv'):
+        text = raw.decode('utf-8-sig', errors='replace')
+        reader = csv.reader(StringIO(text))
+        return [tuple(row) for row in reader]
+    if name.endswith('.xlsx') or name.endswith('.xlsm'):
+        wb = openpyxl.load_workbook(BytesIO(raw), read_only=True, data_only=True)
+        try:
+            ws = wb.active
+            return [tuple(r) for r in ws.iter_rows(values_only=True)]
+        finally:
+            wb.close()
+    if name.endswith('.xls'):
+        import xlrd
+
+        book = xlrd.open_workbook(file_contents=raw)
+        sheet = book.sheet_by_index(0)
+        rows = []
+        for ri in range(sheet.nrows):
+            row = []
+            for ci in range(sheet.ncols):
+                cell = sheet.cell(ri, ci)
+                if cell.ctype == xlrd.XL_CELL_DATE:
+                    try:
+                        from xlrd.xldate import xldate_as_datetime
+
+                        row.append(xldate_as_datetime(cell.value, book.datemode).date())
+                    except Exception:
+                        row.append(cell.value)
+                else:
+                    row.append(cell.value)
+            rows.append(tuple(row))
+        return rows
+    raise ValueError('Use a .xlsx, .xlsm, .xls, or .csv file.')
+
+
 def _faculty_excel_column_indices(header_row):
-    """Map Excel header row to (i_full_name, i_short_name, i_email). Required: full + short."""
+    """Map header row to column indices. Required: full + short."""
     headers = [_faculty_excel_normalize_header(c) for c in (header_row or [])]
-    i_full = i_short = i_email = None
+    i_full = i_short = i_email = i_mobile = i_doj = None
     for i, h in enumerate(headers):
         if h in ('short_name', 'shortname', 'initials', 'faculty_short', 'initial', 'code'):
             i_short = i
         elif h in ('email', 'e_mail', 'email_id', 'mail'):
             i_email = i
+        elif h in (
+            'mobile',
+            'mobile_no',
+            'mobile_number',
+            'phone',
+            'phone_no',
+            'phone_number',
+            'contact',
+            'cell',
+            'contact_no',
+        ):
+            i_mobile = i
+        elif h in ('doj', 'date_of_joining', 'joining_date', 'date_of_join', 'join_date'):
+            i_doj = i
         elif h in ('full_name', 'fullname', 'faculty_name', 'name_of_faculty', 'professor_name'):
             i_full = i
         elif h == 'name' and i_full is None:
             i_full = i
-    return i_full, i_short, i_email
+    return i_full, i_short, i_email, i_mobile, i_doj
 
 
 @login_required
@@ -2236,8 +3173,8 @@ def faculty_upload_excel_template(request):
     wb = Workbook()
     ws = wb.active
     ws.title = 'Faculties'
-    ws.append(['full_name', 'short_name', 'email'])
-    ws.append(['Example: Dr. A. B. Sample', 'ABS', ''])
+    ws.append(['full_name', 'short_name', 'email', 'mobile_no', 'doj'])
+    ws.append(['Example: Dr. A. B. Sample', 'ABS', '', '9876543210', '2020-07-01'])
     buf = BytesIO()
     wb.save(buf)
     buf.seek(0)
@@ -2251,7 +3188,7 @@ def faculty_upload_excel_template(request):
 
 @login_required
 def faculty_upload_excel(request):
-    """Bulk create or update faculty rows for the current admin department from .xlsx."""
+    """Bulk create or update faculty rows for the current admin department from .xlsx, .xlsm, .xls, or .csv."""
     if not user_can_admin(request):
         return redirect('accounts:role_redirect')
     dept = get_admin_department(request)
@@ -2262,36 +3199,47 @@ def faculty_upload_excel(request):
     if request.method == 'POST':
         uploaded = request.FILES.get('excel_file')
         if not uploaded:
-            messages.error(request, 'Select an Excel file.')
+            messages.error(request, 'Select a file.')
             return redirect('core:faculty_upload_excel')
-        if not uploaded.name.lower().endswith('.xlsx'):
-            messages.error(request, 'Upload an Excel file in .xlsx format.')
+        name_l = (uploaded.name or '').lower()
+        if not (
+            name_l.endswith('.xlsx')
+            or name_l.endswith('.xlsm')
+            or name_l.endswith('.xls')
+            or name_l.endswith('.csv')
+        ):
+            messages.error(request, 'Upload a .xlsx, .xlsm, .xls, or .csv file.')
             return redirect('core:faculty_upload_excel')
         try:
-            wb = openpyxl.load_workbook(uploaded, read_only=True, data_only=True)
-            ws = wb.active
-            rows_iter = ws.iter_rows(values_only=True)
-            header = next(rows_iter, None)
-            i_full, i_short, i_email = _faculty_excel_column_indices(header)
-            if i_short is None:
-                messages.error(
-                    request,
-                    'Missing a short-name column. Use a header such as: short_name, initials, or code.',
-                )
-                wb.close()
-                return redirect('core:faculty_upload_excel')
-            if i_full is None:
-                messages.error(
-                    request,
-                    'Missing a full-name column. Use: full_name, faculty_name, or name.',
-                )
-                wb.close()
-                return redirect('core:faculty_upload_excel')
+            matrix = _faculty_upload_load_matrix(uploaded)
+        except Exception as e:
+            messages.error(request, f'Could not read the file: {e}')
+            return redirect('core:faculty_upload_excel')
+        if not matrix:
+            messages.error(request, 'The file has no rows.')
+            return redirect('core:faculty_upload_excel')
+        header = matrix[0]
+        rows_iter = matrix[1:]
+        i_full, i_short, i_email, i_mobile, i_doj = _faculty_excel_column_indices(header)
+        if i_short is None:
+            messages.error(
+                request,
+                'Missing a short-name column. Use a header such as: short_name, initials, or code.',
+            )
+            return redirect('core:faculty_upload_excel')
+        if i_full is None:
+            messages.error(
+                request,
+                'Missing a full-name column. Use: full_name, faculty_name, or name.',
+            )
+            return redirect('core:faculty_upload_excel')
 
+        try:
             created = updated = skipped = 0
             row_messages = []
             sn_max = Faculty._meta.get_field('short_name').max_length
             fn_max = Faculty._meta.get_field('full_name').max_length
+            mob_max = Faculty._meta.get_field('mobile_no').max_length
 
             def cell(row, idx):
                 if idx is None or idx >= len(row):
@@ -2326,25 +3274,53 @@ def faculty_upload_excel(request):
                         except ValidationError:
                             row_messages.append(f'Row {row_num}: invalid email for "{sn}", left unchanged.')
 
+                    mobile_val = ''
+                    if i_mobile is not None:
+                        raw_m = row[i_mobile] if i_mobile < len(row) else None
+                        mobile_val = _sanitize_faculty_import_mobile(raw_m, mob_max)
+
+                    doj_parsed = None
+                    doj_from_file = False
+                    if i_doj is not None:
+                        raw_doj_cell = row[i_doj] if i_doj < len(row) else None
+                        if raw_doj_cell is not None:
+                            if isinstance(raw_doj_cell, str) and raw_doj_cell.strip() == '':
+                                raw_doj_cell = None
+                        if raw_doj_cell is not None:
+                            doj_from_file = True
+                            doj_parsed = _parse_faculty_doj_cell(raw_doj_cell)
+                            if doj_parsed is None:
+                                row_messages.append(f'Row {row_num}: could not parse DOJ for "{sn}", left unchanged.')
+
                     obj, is_new = Faculty.objects.get_or_create(
                         department=dept,
                         short_name=sn,
-                        defaults={'full_name': fn, 'email': email_val},
+                        defaults={
+                            'full_name': fn,
+                            'email': email_val,
+                            'mobile_no': mobile_val,
+                            'date_of_joining': doj_parsed if (doj_from_file and doj_parsed is not None) else None,
+                        },
                     )
                     if is_new:
                         created += 1
                     else:
-                        changed = False
+                        u_fields = []
                         if fn and obj.full_name != fn:
                             obj.full_name = fn
-                            changed = True
+                            u_fields.append('full_name')
                         if email_val and obj.email != email_val:
                             obj.email = email_val
-                            changed = True
-                        if changed:
-                            obj.save(update_fields=['full_name', 'email'])
+                            u_fields.append('email')
+                        if i_mobile is not None and mobile_val != obj.mobile_no:
+                            obj.mobile_no = mobile_val
+                            u_fields.append('mobile_no')
+                        if doj_from_file and doj_parsed is not None and obj.date_of_joining != doj_parsed:
+                            obj.date_of_joining = doj_parsed
+                            u_fields.append('date_of_joining')
+                        if u_fields:
+                            obj.save(update_fields=u_fields)
                             updated += 1
-            wb.close()
             msg = f'Import finished: {created} added, {updated} updated.'
             if skipped:
                 msg += f' {skipped} row(s) skipped.'
@@ -2357,7 +3333,7 @@ def faculty_upload_excel(request):
                     f'…and {len(row_messages) - 12} more row messages (see recent warnings).',
                 )
         except Exception as e:
-            messages.error(request, f'Could not read the Excel file: {e}')
+            messages.error(request, f'Could not import the file: {e}')
         return redirect('core:faculty_list')
 
     return render(request, 'core/admin/faculty_upload_excel.html', {'department': dept})
@@ -2880,6 +3856,7 @@ def student_list(request):
             Q(roll_no__icontains=q)
             | Q(name__icontains=q)
             | Q(enrollment_no__icontains=q)
+            | Q(merit_number__icontains=q)
             | Q(branch__icontains=q)
         )
     students = students.select_related('batch', 'mentor').annotate(
@@ -2944,6 +3921,15 @@ def student_upload(request):
                 mentor_val = get_col(row, 'mentor')
                 student_phone = get_col(row, 'student_phone_number', 'student phone number', 'student_phone')
                 parents_contact = get_col(row, 'parents_contact_number', 'parents contact number', 'parents_contact')
+                merit = get_col(
+                    row,
+                    'merit_number',
+                    'merit_no',
+                    'merit no',
+                    'merit',
+                    'acpc_merit',
+                    'acpc merit',
+                )
                 mentor = None
                 if mentor_val:
                     for f in faculties:
@@ -2955,6 +3941,7 @@ def student_upload(request):
                         'roll_no': rn,
                         'name': nm,
                         'enrollment_no': en,
+                        'merit_number': (merit or '')[:64],
                         'branch': (br or '')[:80],
                         'mentor': mentor,
                         'student_phone_number': student_phone,
@@ -2963,17 +3950,39 @@ def student_upload(request):
             if not rows:
                 messages.error(request, 'No valid rows (need roll_no, name).')
                 return redirect('core:student_upload')
+            from core.admission_views import copy_admission_draft_to_student, find_admission_draft
+            from core.sif_enrollment_transfer import migrate_sif_by_enrollment_to_new_student
+
             Student.objects.filter(department=dept, batch=batch).delete()
+            n_prefill = 0
+            n_sif_carry = 0
             for r in rows:
-                Student.objects.create(
-                    department=dept, batch=batch,
-                    roll_no=r['roll_no'], name=r['name'], enrollment_no=r.get('enrollment_no', ''),
+                st = Student.objects.create(
+                    department=dept,
+                    batch=batch,
+                    roll_no=r['roll_no'],
+                    name=r['name'],
+                    enrollment_no=r.get('enrollment_no', ''),
+                    merit_number=r.get('merit_number') or '',
                     branch=r.get('branch', ''),
                     mentor=r.get('mentor'),
                     student_phone_number=r.get('student_phone_number', ''),
                     parents_contact_number=r.get('parents_contact_number', ''),
                 )
-            messages.success(request, f'{len(rows)} students uploaded for {batch.name}.')
+                draft = find_admission_draft(dept, r.get('merit_number', ''))
+                if draft and copy_admission_draft_to_student(st, draft):
+                    n_prefill += 1
+                moved, _donor = migrate_sif_by_enrollment_to_new_student(st)
+                if moved:
+                    n_sif_carry += 1
+            extra = f' · {n_prefill} student(s) pre-filled from admission SIF (merit match).' if n_prefill else ''
+            extra += (
+                f' · {n_sif_carry} student(s): SIF copied from another department by same enrollment '
+                f'(removed from old student rows).'
+                if n_sif_carry
+                else ''
+            )
+            messages.success(request, f'{len(rows)} students uploaded for {batch.name}.{extra}')
             return redirect('core:student_list')
         except Exception as e:
             messages.error(request, str(e))
@@ -2996,6 +4005,7 @@ def student_add(request):
         name = request.POST.get('name', '').strip()
         batch_id = request.POST.get('batch_id', '').strip()
         enrollment_no = request.POST.get('enrollment_no', '').strip()
+        merit_number = (request.POST.get('merit_number') or '').strip()[:64]
         mentor_id = request.POST.get('mentor_id', '').strip()
         student_phone = request.POST.get('student_phone_number', '').strip()
         parents_contact = request.POST.get('parents_contact_number', '').strip()
@@ -3011,13 +4021,30 @@ def student_add(request):
             messages.error(request, f'Student with roll no {roll_no} already exists in batch {batch.name}.')
             return redirect('core:student_add')
         mentor = Faculty.objects.filter(pk=mentor_id, department=dept).first() if mentor_id else None
-        Student.objects.create(
-            department=dept, batch=batch,
-            roll_no=roll_no, name=name, enrollment_no=enrollment_no, branch=branch,
+        st = Student.objects.create(
+            department=dept,
+            batch=batch,
+            roll_no=roll_no,
+            name=name,
+            enrollment_no=enrollment_no,
+            merit_number=merit_number,
+            branch=branch,
             mentor=mentor,
-            student_phone_number=student_phone, parents_contact_number=parents_contact,
+            student_phone_number=student_phone,
+            parents_contact_number=parents_contact,
         )
-        messages.success(request, f'Student {name} added.')
+        from core.admission_views import copy_admission_draft_to_student, find_admission_draft
+        from core.sif_enrollment_transfer import migrate_sif_by_enrollment_to_new_student
+
+        d = find_admission_draft(dept, merit_number)
+        if d and copy_admission_draft_to_student(st, d):
+            msg = f'Student {name} added. First SIF pages filled from admission draft (merit match).'
+        else:
+            msg = f'Student {name} added.'
+        moved, donor = migrate_sif_by_enrollment_to_new_student(st)
+        if moved and donor:
+            msg += f' SIF: {moved} section(s) moved from {donor.department.name} (same enrollment; cleared there).'
+        messages.success(request, msg)
         return redirect('core:student_list')
     ctx = {'batches': batches, 'faculties': faculties, 'department': dept}
     return render(request, 'core/admin/student_form.html', {'form_type': 'add', **ctx})
@@ -3039,6 +4066,7 @@ def student_edit(request, pk):
         name = request.POST.get('name', '').strip()
         batch_id = request.POST.get('batch_id', '').strip()
         enrollment_no = request.POST.get('enrollment_no', '').strip()
+        merit_number = (request.POST.get('merit_number') or '').strip()[:64]
         mentor_id = request.POST.get('mentor_id', '').strip()
         student_phone = request.POST.get('student_phone_number', '').strip()
         parents_contact = request.POST.get('parents_contact_number', '').strip()
@@ -3057,6 +4085,7 @@ def student_edit(request, pk):
         mentor = Faculty.objects.filter(pk=mentor_id, department=obj.department).first() if mentor_id else None
         obj.roll_no = roll_no
         obj.name = name
+        obj.merit_number = merit_number
         obj.batch = batch
         obj.enrollment_no = enrollment_no
         obj.branch = branch
@@ -3064,7 +4093,18 @@ def student_edit(request, pk):
         obj.student_phone_number = student_phone
         obj.parents_contact_number = parents_contact
         obj.save()
-        messages.success(request, 'Student updated.')
+        from core.admission_views import copy_admission_draft_to_student, find_admission_draft
+        from core.sif_enrollment_transfer import migrate_sif_by_enrollment_to_new_student
+
+        d = find_admission_draft(obj.department, merit_number)
+        if d and copy_admission_draft_to_student(obj, d):
+            msg = 'Student updated. First SIF pages refreshed from admission draft (merit match).'
+        else:
+            msg = 'Student updated.'
+        moved, donor = migrate_sif_by_enrollment_to_new_student(obj)
+        if moved and donor:
+            msg += f' SIF: {moved} section(s) moved from {donor.department.name} (same enrollment; cleared there).'
+        messages.success(request, msg)
         return redirect('core:student_list')
     ctx = {'obj': obj, 'batches': batches, 'faculties': faculties, 'department': obj.department}
     return render(request, 'core/admin/student_form.html', {'form_type': 'edit', **ctx})
@@ -3236,6 +4276,8 @@ def lecture_adjustment(request):
     # Pending changes in session: list of {time_slot, new_subject_id, new_faculty_id, ...}
     pending_key = 'lecture_adj_pending'
     pending = request.session.get(pending_key, [])
+    merge_pending_key = 'lecture_merge_pending'
+    merge_pending = request.session.get(merge_pending_key, [])
 
     if request.method == 'POST':
         action = request.POST.get('action')
@@ -3299,6 +4341,133 @@ def lecture_adjustment(request):
             request.session[pending_key] = []
             request.session.modified = True
             return redirect('core:lecture_adjustment')
+        if action == 'merge_add':
+            host_ts = request.POST.get('host_time_slot', '').strip()
+            guest_slot = request.POST.get('guest_slot', '')
+            guest_bid, guest_ts = '', ''
+            if '###' in (guest_slot or ''):
+                guest_bid, guest_ts = guest_slot.split('###', 1)
+                guest_bid = guest_bid.strip()
+                guest_ts = (guest_ts or '').strip()
+            if date_str and batch_id and host_ts and guest_bid and guest_ts:
+                merge_pending = [
+                    p
+                    for p in merge_pending
+                    if not (
+                        p.get('_date') == date_str
+                        and str(p.get('_host_batch_id')) == str(batch_id)
+                        and (p.get('host_time_slot') or '').strip() == host_ts
+                    )
+                ]
+                merge_pending.append(
+                    {
+                        '_date': date_str,
+                        '_host_batch_id': batch_id,
+                        'host_time_slot': host_ts,
+                        'guest_batch_id': guest_bid,
+                        'guest_time_slot': guest_ts,
+                    }
+                )
+                request.session[merge_pending_key] = merge_pending
+                request.session.modified = True
+                messages.success(request, 'Merged lecture added to pending. Click "Apply merge" to save.')
+            redir = reverse('core:lecture_adjustment')
+            if date_str and batch_id:
+                redir += f'?date={date_str}&batch={batch_id}'
+            return redirect(redir)
+        if action == 'merge_apply' and date_str and batch_id:
+            try:
+                merge_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+            except Exception:
+                messages.error(request, 'Invalid date.')
+                return redirect('core:lecture_adjustment')
+            host_batch = Batch.objects.filter(pk=batch_id, department=dept).first()
+            if not host_batch:
+                messages.error(request, 'Invalid batch.')
+                return redirect('core:lecture_adjustment')
+            cancelled_merge = get_cancelled_lectures_set(dept)
+            to_merge = [
+                p
+                for p in merge_pending
+                if p.get('_date') == date_str and str(p.get('_host_batch_id')) == str(batch_id)
+            ]
+            n_ok = 0
+            for p in to_merge:
+                host_ts = (p.get('host_time_slot') or '').strip()
+                guest_ts = (p.get('guest_time_slot') or '').strip()
+                if host_ts != guest_ts:
+                    messages.warning(request, 'Merged lectures require the same time slot for host and guest.')
+                    continue
+                guest_batch = Batch.objects.filter(pk=p.get('guest_batch_id'), department=dept).first()
+                if not guest_batch or guest_batch.pk == host_batch.pk:
+                    continue
+                if (merge_date, host_batch.pk, host_ts) in cancelled_merge or (
+                    merge_date, guest_batch.pk, guest_ts
+                ) in cancelled_merge:
+                    messages.warning(request, 'Cannot merge a cancelled lecture slot.')
+                    continue
+                if ExtraLecture.objects.filter(date=merge_date, batch=guest_batch, time_slot=guest_ts).exists():
+                    messages.warning(
+                        request,
+                        f'Cannot merge {guest_batch.name}: that slot is an extra lecture.',
+                    )
+                    continue
+                gf, gs = get_faculty_subject_for_slot(merge_date, guest_batch, guest_ts)
+                if not gf or not gs:
+                    messages.warning(
+                        request,
+                        f'Could not resolve scheduled lecture for guest batch {guest_batch.name}.',
+                    )
+                    continue
+                gfac_ids = list(faculty_ids_equivalent_for_portal(gf))
+                FacultyAttendance.objects.filter(
+                    date=merge_date,
+                    batch=guest_batch,
+                    lecture_slot=guest_ts,
+                    faculty_id__in=gfac_ids,
+                ).delete()
+                FacultyCombineDrCache.objects.filter(
+                    date=merge_date,
+                    batch=guest_batch,
+                    lecture_slot=guest_ts,
+                    faculty_id__in=gfac_ids,
+                ).delete()
+                LectureMerge.objects.update_or_create(
+                    date=merge_date,
+                    guest_batch=guest_batch,
+                    guest_time_slot=guest_ts,
+                    defaults={
+                        'host_batch': host_batch,
+                        'host_time_slot': host_ts,
+                        'guest_original_faculty': gf,
+                        'guest_original_subject': gs,
+                    },
+                )
+                n_ok += 1
+            merge_pending = [
+                p
+                for p in merge_pending
+                if not (p.get('_date') == date_str and str(p.get('_host_batch_id')) == str(batch_id))
+            ]
+            request.session[merge_pending_key] = merge_pending
+            request.session.modified = True
+            messages.success(
+                request,
+                f'Applied {n_ok} merged lecture(s). Host faculty marks attendance for the guest batch; DR shows a Merged row.',
+            )
+            redir = reverse('core:lecture_adjustment') + f'?date={date_str}&batch={batch_id}'
+            return redirect(redir)
+        if action == 'merge_clear_pending':
+            request.session[merge_pending_key] = [
+                p
+                for p in merge_pending
+                if not (p.get('_date') == date_str and str(p.get('_host_batch_id')) == str(batch_id))
+            ]
+            request.session.modified = True
+            redir = reverse('core:lecture_adjustment')
+            if date_str and batch_id:
+                redir += f'?date={date_str}&batch={batch_id}'
+            return redirect(redir)
 
     selected_date = None
     selected_batch = None
@@ -3330,6 +4499,48 @@ def lecture_adjustment(request):
                     'is_adjusted': slot.time_slot in existing_adj,
                 })
 
+    merge_pending = request.session.get(merge_pending_key, [])
+    guest_slot_options = []
+    merged_guest_keys = set()
+    if selected_date:
+        merged_guest_keys = {
+            (m.guest_batch_id, (m.guest_time_slot or '').strip())
+            for m in LectureMerge.objects.filter(
+                date=selected_date, guest_batch__department=dept
+            ).only('guest_batch_id', 'guest_time_slot')
+        }
+    if selected_date and selected_batch:
+        weekday = selected_date.strftime('%A')
+        pending_guest_keys = {
+            (str(p.get('guest_batch_id') or '').strip(), (p.get('guest_time_slot') or '').strip())
+            for p in merge_pending
+            if p.get('_date') == date_str and str(p.get('_host_batch_id')) == str(batch_id)
+        }
+        for gb in batches:
+            if gb.id == selected_batch.id:
+                continue
+            slots_g = [
+                s
+                for s in _effective_slots_for_date(dept, selected_date, extra_filters={'batch': gb})
+                if s.day == weekday
+            ]
+            for j, s in enumerate(sorted(slots_g, key=lambda x: x.time_slot or ''), 1):
+                gts = (s.time_slot or '').strip()
+                if (gb.id, gts) in merged_guest_keys:
+                    continue
+                if (str(gb.pk), gts) in pending_guest_keys:
+                    continue
+                subjn = s.subject.name if s.subject else '—'
+                facn = s.faculty.short_name if s.faculty else '—'
+                guest_slot_options.append(
+                    {
+                        'guest_batch_id': gb.id,
+                        'guest_batch_name': gb.name,
+                        'time_slot': s.time_slot,
+                        'label': f'{gb.name} — L{j} — {s.time_slot} ({subjn}, {facn})',
+                    }
+                )
+
     # Pending for this page's date/batch
     pending_for_page = [p for p in pending if p.get('_date') == date_str and str(p.get('_batch_id')) == str(batch_id)] if date_str and batch_id else []
     for p in pending_for_page:
@@ -3338,11 +4549,30 @@ def lecture_adjustment(request):
         p['new_faculty_name'] = new_f.short_name if new_f else '—'
         p['new_subject_name'] = new_s.name if new_s else '—'
 
+    merge_pending_for_page = (
+        [p for p in merge_pending if p.get('_date') == date_str and str(p.get('_host_batch_id')) == str(batch_id)]
+        if date_str and batch_id
+        else []
+    )
+    for p in merge_pending_for_page:
+        gb = Batch.objects.filter(pk=p.get('guest_batch_id')).first()
+        p['guest_batch_name'] = gb.name if gb else '—'
+
     # History: recent adjustments (for this dept)
     batch_ids = list(batches.values_list('pk', flat=True))
     history = LectureAdjustment.objects.filter(
         batch_id__in=batch_ids
     ).select_related('batch', 'new_faculty', 'new_subject', 'original_faculty', 'original_subject').order_by('-date', '-created_at')[:50]
+    merge_history = (
+        LectureMerge.objects.filter(Q(host_batch_id__in=batch_ids) | Q(guest_batch_id__in=batch_ids))
+        .select_related(
+            'host_batch',
+            'guest_batch',
+            'guest_original_faculty',
+            'guest_original_subject',
+        )
+        .order_by('-date', '-created_at')[:50]
+    )
 
     ctx = {
         'department': dept,
@@ -3356,6 +4586,9 @@ def lecture_adjustment(request):
         'day_slots': day_slots,
         'pending': pending_for_page,
         'history': history,
+        'guest_slot_options': guest_slot_options,
+        'merge_pending': merge_pending_for_page,
+        'merge_history': merge_history,
     }
     return render(request, 'core/admin/lecture_adjustment.html', ctx)
 
@@ -3486,10 +4719,12 @@ def _user_can_daily_report(request):
 
 
 def _user_can_compiled_marksheet_excel(request):
-    """Compiled marksheet downloads: HOD or institute super admin only (not departmental admin)."""
+    """Compiled marksheet/download exports: HOD, institute super admin, or semester super admin."""
+    from core.semester_scope import is_semester_super_admin
+
     if not request.user.is_authenticated:
         return False
-    return is_hod(request) or is_super_admin(request)
+    return is_hod(request) or is_super_admin(request) or is_semester_super_admin(request)
 
 
 # Roman numerals for Daily Report semester (user-selected on export form).
@@ -3528,13 +4763,41 @@ def _dr_faculty_display_name(faculty):
     return (faculty.full_name or '').strip()
 
 
-def _dr_slots_for_batch_on_date(dept, batch, d):
+def _dr_faculty_name_cell_text(faculty, *, include_initials_line: bool = True):
+    """
+    Multi-line text for DR 'Name of Faculty' cells: full name, optional initials line,
+    then DOJ and mobile when stored on Faculty.
+    """
+    if not faculty:
+        return ''
+    fn = (getattr(faculty, 'full_name', None) or '').strip()
+    sn = (getattr(faculty, 'short_name', None) or '').strip()
+    line1 = fn if fn else sn
+    if not line1:
+        return ''
+    lines = [line1]
+    if include_initials_line and sn and (not fn or sn != fn):
+        lines.append(sn)
+    dj = getattr(faculty, 'date_of_joining', None)
+    if dj:
+        lines.append(f'DOJ : {dj.strftime("%d-%b-%Y")}')
+    mob = (getattr(faculty, 'mobile_no', None) or '').strip()
+    if mob:
+        lines.append(f'Mb. : {mob}')
+    return '\n'.join(lines)
+
+
+def _dr_slots_for_batch_on_date(dept, batch, d, *, extras_by_batch_id=None):
     """Schedule + extra lectures for this batch/date, sorted by time_slot; excludes cancellations."""
     cancelled = get_cancelled_lectures_set(dept)
     weekday = d.strftime('%A')
     slots = [s for s in _effective_slots_for_date(dept, d, extra_filters={'batch': batch}) if s.day == weekday]
     seen = {(s.time_slot or '').strip() for s in slots if s.time_slot}
-    for ex in ExtraLecture.objects.filter(date=d, batch=batch):
+    if extras_by_batch_id is not None:
+        ex_iter = extras_by_batch_id.get(batch.id, [])
+    else:
+        ex_iter = ExtraLecture.objects.filter(date=d, batch=batch)
+    for ex in ex_iter:
         ts = (ex.time_slot or '').strip()
         if not ts or ts in seen:
             continue
@@ -3563,32 +4826,61 @@ def _dr_lec_no_from_label(lec_label):
 DR_FIXED_LECTURE_ROWS = 5
 
 
-def _dr_expand_fixed_rows_per_faculty(sorted_rows):
+def _dr_vacated_timetable_lec_nums_by_faculty(dept, d, pref):
+    """Faculty ids whose timetable slot in this dept/date is taught elsewhere (adjustment or guest-merge)."""
+    from collections import defaultdict
+
+    out = defaultdict(set)
+    if not dept or not d or not pref:
+        return out
+    for adj in pref.get('adj_by_batch_ts', {}).values():
+        of = adj.original_faculty
+        if not of or not getattr(adj, 'batch_id', None):
+            continue
+        if adj.batch.department_id != dept.id:
+            continue
+        ln = _lecture_display_number(dept, adj.batch, d, adj.time_slot)
+        if 1 <= ln <= DR_FIXED_LECTURE_ROWS:
+            out[of.id].add(ln)
+    for m in pref.get('merges_guest_vacate') or ():
+        gf = m.guest_original_faculty
+        if not gf:
+            continue
+        ln = _lecture_display_number(dept, m.guest_batch, d, m.guest_time_slot)
+        if 1 <= ln <= DR_FIXED_LECTURE_ROWS:
+            out[gf.id].add(ln)
+    return out
+
+
+def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
     """
-    Exactly DR_FIXED_LECTURE_ROWS rows per faculty (Lec. 1–5). Places each real lecture in the
-    row matching its timetable lecture number when possible; conflicts use the next free row.
+    Exactly DR_FIXED_LECTURE_ROWS numbered rows per faculty (Lec. 1–5), then any merged-lecture
+    rows immediately after their host lecture row (same displayed lec. no.).
     """
     from itertools import groupby
     if not sorted_rows:
         return []
     out = []
     dr = DR_FIXED_LECTURE_ROWS
+    vac_by_fac = _dr_vacated_timetable_lec_nums_by_faculty(dept, d, pref)
     for _fac_id, group in groupby(sorted_rows, key=lambda r: r['faculty'].id):
         group = list(group)
         fac = group[0]['faculty']
         sem = group[0].get('sem') or '—'
         dept_label = group[0].get('dept') or ''
+        merged_only = [r for r in group if r.get('is_merged_lecture')]
+        main_group = [r for r in group if not r.get('is_merged_lecture')]
         by_slot = []
         no_num = []
-        for r in group:
-            ln = int(r.get('lec_no') or 0)
+        for r in main_group:
+            ln = int(r.get('dr_timetable_lec_no') or r.get('lec_no') or 0)
             if 1 <= ln <= dr:
                 by_slot.append((ln, r))
             elif ln > dr:
                 by_slot.append((dr, r))
             else:
                 no_num.append(r)
-        by_slot.sort(key=lambda x: (x[0], x[1]['batch'].name))
+        by_slot.sort(key=lambda x: (x[0], (x[1]['batch'].name if x[1].get('batch') else '')))
         placed = {}
         for ln, r in by_slot:
             slot = ln
@@ -3602,20 +4894,46 @@ def _dr_expand_fixed_rows_per_faculty(sorted_rows):
                     placed[dr] = r
             else:
                 placed[slot] = r
-        for r in sorted(no_num, key=lambda x: x['batch'].name):
+        for r in sorted(no_num, key=lambda x: (x['batch'].name if x.get('batch') else '')):
             free = next((i for i in range(1, dr + 1) if i not in placed), None)
             if free is not None:
                 placed[free] = r
             else:
                 placed[dr] = r
+        attached_merge_ids = set()
         for i in range(1, dr + 1):
             if i in placed:
                 row = dict(placed[i])
+                anchor = row.get('dr_timetable_lec_no')
+                if anchor is None or int(anchor or 0) == 0:
+                    anchor = row.get('lec_no')
+                try:
+                    anchor = int(anchor)
+                except (TypeError, ValueError):
+                    anchor = 0
                 row['lec_no'] = i
                 row['lec_label'] = f'Lec {i}'
-                row['is_blank'] = False
+                src = placed[i]
+                if src.get('is_blank'):
+                    row['is_blank'] = True
+                    row['is_blank_reassigned'] = i in vac_by_fac.get(fac.id, set())
+                else:
+                    row['is_blank'] = False
+                    row.pop('is_blank_reassigned', None)
                 out.append(row)
+                attached = [
+                    m for m in merged_only
+                    if id(m) not in attached_merge_ids and int(m.get('merge_anchor_lec_no') or 0) == anchor
+                ]
+                attached.sort(key=lambda x: (x['batch'].name if x.get('batch') else ''))
+                for mrow in attached:
+                    attached_merge_ids.add(id(mrow))
+                    mr = dict(mrow)
+                    mr['lec_no'] = i
+                    mr['lec_label'] = f'Lec {i}'
+                    out.append(mr)
             else:
+                vac = vac_by_fac.get(fac.id, set())
                 out.append({
                     'faculty': fac,
                     'batch': None,
@@ -3629,6 +4947,7 @@ def _dr_expand_fixed_rows_per_faculty(sorted_rows):
                     'div': '',
                     'sub_name': '',
                     'lecture_type': '',
+                    'dr_base_lecture_code': '',
                     'proxy': '',
                     'present': '',
                     'total': '',
@@ -3636,83 +4955,360 @@ def _dr_expand_fixed_rows_per_faculty(sorted_rows):
                     'attendance_filled': False,
                     'is_extra_lecture': False,
                     'is_blank': True,
+                    'is_blank_reassigned': i in vac,
                 })
+        leftovers = [m for m in merged_only if id(m) not in attached_merge_ids]
+        for mrow in sorted(leftovers, key=lambda x: (int(x.get('merge_anchor_lec_no') or 99), x['batch'].name if x.get('batch') else '')):
+            anchor = int(mrow.get('merge_anchor_lec_no') or 0)
+            disp = anchor if 1 <= anchor <= dr else dr
+            mr = dict(mrow)
+            mr['lec_no'] = disp
+            mr['lec_label'] = f'Lec {disp}'
+            out.append(mr)
     return out
 
 
+def _dr_norm_slot_ts(ts):
+    return (ts or '').strip()
+
+
+def _dr_build_prefetch_for_collect_rows(dept, d):
+    """Batch-load rows and maps used by _dr_collect_rows_for_date (cuts per-slot SQL)."""
+    weekday = d.strftime('%A')
+    strength = dict(
+        Student.objects.filter(batch__department=dept)
+        .values('batch_id')
+        .annotate(c=Count('id'))
+        .values_list('batch_id', 'c')
+    )
+    att_fac = {}
+    att_any = {}
+    for att in (
+        FacultyAttendance.objects.filter(date=d, batch__department=dept)
+        .select_related('batch', 'faculty')
+        .order_by('pk')
+    ):
+        bid = att.batch_id
+        ts = _dr_norm_slot_ts(att.lecture_slot)
+        fid = att.faculty_id
+        att_fac[(bid, ts, fid)] = att
+        k2 = (bid, ts)
+        if k2 not in att_any:
+            att_any[k2] = att
+    adj_by_batch_ts = {}
+    for adj in (
+        LectureAdjustment.objects.filter(date=d, batch__department=dept)
+        .select_related('original_faculty', 'new_faculty', 'batch')
+        .order_by('pk')
+    ):
+        bid = adj.batch_id
+        tsn = _dr_norm_slot_ts(adj.time_slot)
+        k = (bid, tsn)
+        if k not in adj_by_batch_ts:
+            adj_by_batch_ts[k] = adj
+    extra_by_batch_ts = {}
+    extras_by_batch_id = defaultdict(list)
+    for ex in ExtraLecture.objects.filter(date=d, batch__department=dept).select_related(
+        'faculty', 'subject', 'batch'
+    ).order_by('pk'):
+        tsn = _dr_norm_slot_ts(ex.time_slot)
+        k = (ex.batch_id, tsn)
+        if k not in extra_by_batch_ts:
+            extra_by_batch_ts[k] = ex
+        extras_by_batch_id[ex.batch_id].append(ex)
+    extra_linked_info = {}
+    lg_groups = defaultdict(list)
+    for ex in ExtraLecture.objects.filter(
+        date=d, batch__department=dept, linked_group_id__isnull=False
+    ).select_related('batch'):
+        tsn = _dr_norm_slot_ts(ex.time_slot)
+        lg_groups[(ex.linked_group_id, tsn)].append(ex.batch_id)
+    for (_lg, tsn), bids in lg_groups.items():
+        bids_u = sorted(set(bids))
+        if len(bids_u) < 2:
+            continue
+        info = {'canon': bids_u[0], 'members': bids_u}
+        for b in bids_u:
+            extra_linked_info[(b, tsn)] = info
+    slot_by_batch_ts = {}
+    for sl in (
+        ScheduleSlot.objects.filter(
+            batch__department=dept,
+            day=weekday,
+            effective_from__lte=d,
+        )
+        .select_related('faculty', 'subject', 'batch')
+        .order_by('batch_id', 'time_slot', '-effective_from')
+    ):
+        bid = sl.batch_id
+        tsn = _dr_norm_slot_ts(sl.time_slot)
+        k = (bid, tsn)
+        if k not in slot_by_batch_ts:
+            slot_by_batch_ts[k] = sl
+    merge_guest_keys = set()
+    merge_by_host = defaultdict(list)
+    lm_guest = {}
+    merges_guest_vacate = []
+    for m in (
+        LectureMerge.objects.filter(
+            Q(host_batch__department=dept) | Q(guest_batch__department=dept)
+        )
+        .filter(date=d)
+        .select_related('host_batch', 'guest_batch', 'guest_original_faculty', 'guest_original_subject')
+        .order_by('pk')
+    ):
+        ht = _dr_norm_slot_ts(m.host_time_slot)
+        gt = _dr_norm_slot_ts(m.guest_time_slot)
+        merge_by_host[(m.host_batch_id, ht)].append(m)
+        merge_guest_keys.add((m.guest_batch_id, gt))
+        gk = (m.guest_batch_id, gt)
+        if gk not in lm_guest:
+            lm_guest[gk] = m
+        if m.guest_batch_id and m.guest_batch.department_id == dept.id:
+            merges_guest_vacate.append(m)
+    return {
+        'strength': strength,
+        'att_fac': att_fac,
+        'att_any': att_any,
+        'adj_by_batch_ts': adj_by_batch_ts,
+        'extra_by_batch_ts': extra_by_batch_ts,
+        'extras_by_batch_id': extras_by_batch_id,
+        'slot_by_batch_ts': slot_by_batch_ts,
+        'lm_guest': lm_guest,
+        'merge_guest_keys': merge_guest_keys,
+        'merge_by_host': merge_by_host,
+        'merges_guest_vacate': merges_guest_vacate,
+        'extra_linked_info': extra_linked_info,
+    }
+
+
+def _dr_pick_attendance_prefetch(pref, batch_id, ts, fac_eq):
+    ts = _dr_norm_slot_ts(ts)
+    if fac_eq:
+        for fid in sorted(fac_eq):
+            att = pref['att_fac'].get((batch_id, ts, fid))
+            if att:
+                return att
+    return pref['att_any'].get((batch_id, ts))
+
+
+def _dr_get_faculty_subject_slot_prefetch(date, batch, time_slot, pref, depth=0):
+    """Resolve faculty/subject like get_faculty_subject_for_slot using prefetch maps (ORMD fallback)."""
+    if depth > 12:
+        return get_faculty_subject_for_slot(date, batch, time_slot)
+    ts = _dr_norm_slot_ts(time_slot)
+    k = (batch.id, ts)
+    if k in pref['extra_by_batch_ts']:
+        ex = pref['extra_by_batch_ts'][k]
+        return ex.faculty, ex.subject
+    lm = pref['lm_guest'].get(k)
+    if lm:
+        host_ts = _dr_norm_slot_ts(lm.host_time_slot)
+        hf, _hs = _dr_get_faculty_subject_slot_prefetch(date, lm.host_batch, host_ts, pref, depth + 1)
+        if hf:
+            return hf, lm.guest_original_subject
+        return None, None
+    adj = pref['adj_by_batch_ts'].get(k)
+    if adj:
+        return adj.new_faculty, adj.new_subject
+    sl = pref['slot_by_batch_ts'].get(k)
+    if sl:
+        return sl.faculty, sl.subject
+    return get_faculty_subject_for_slot(date, batch, time_slot)
+
+
 def _dr_collect_rows_for_date(dept, d):
-    """Teaching rows for date, then expanded to exactly 5 rows per faculty (Lec. 1–5); blanks fill gaps."""
+    """Teaching rows for date, then expanded to 5 numbered rows per faculty plus merged-lecture follow-ups."""
     sem = _dr_semester_for_department(dept)
     dept_label = (dept.name or '')[:80]
-    batch_ids = list(Batch.objects.filter(department=dept).values_list('id', flat=True))
-    strength = {}
-    for bid in batch_ids:
-        strength[bid] = Student.objects.filter(batch_id=bid).count()
+    pref = _dr_build_prefetch_for_collect_rows(dept, d)
+    strength = pref['strength']
+    merge_guest_keys = pref['merge_guest_keys']
+    merge_by_host = pref['merge_by_host']
+    extras_by_batch_id = pref['extras_by_batch_id']
     rows = []
     for batch in Batch.objects.filter(department=dept).order_by('name'):
         labels = _batch_date_lecture_labels(dept, batch, d)
-        for slot in _dr_slots_for_batch_on_date(dept, batch, d):
-            ts = (slot.time_slot or '').strip()
+        for slot in _dr_slots_for_batch_on_date(dept, batch, d, extras_by_batch_id=extras_by_batch_id):
+            ts = _dr_norm_slot_ts(slot.time_slot)
             if not ts:
                 continue
-            fac, subj = get_faculty_subject_for_slot(d, batch, ts)
+            if (batch.id, ts) in merge_guest_keys:
+                continue
+            fac, subj = _dr_get_faculty_subject_slot_prefetch(d, batch, ts, pref)
             if not fac or not subj:
                 continue
             lec_label = labels.get(ts) or _lecture_label_for_slot(dept, batch, d, ts)
             lec_no = _dr_lec_no_from_label(lec_label)
-            is_extra = _is_extra_lecture_slot(dept, d, batch, ts)
-            adj = None
+            is_extra = (batch.id, ts) in pref['extra_by_batch_ts']
+            link = pref.get('extra_linked_info', {}).get((batch.id, ts))
+            if is_extra and link and batch.id != link['canon']:
+                continue
+            adj = pref['adj_by_batch_ts'].get((batch.id, ts))
             if is_extra:
                 proxy = ''
-                lecture_type = 'ETL'
             else:
-                adj = LectureAdjustment.objects.filter(
-                    date=d, batch=batch, time_slot=slot.time_slot
-                ).select_related('original_faculty', 'new_faculty').first()
-                proxy = adj.original_faculty.short_name if adj else ''
-                lecture_type = 'PTL' if adj else 'TL'
-            tot = strength.get(batch.id, 0)
+                proxy = adj.original_faculty.short_name if adj and adj.original_faculty else ''
+            assigned_faculty = adj.original_faculty if adj and adj.original_faculty else fac
+            if is_extra:
+                base_lt = DrEffectiveLoadRule.LECTURE_ETL
+            elif (batch.id, ts) in pref['adj_by_batch_ts']:
+                base_lt = DrEffectiveLoadRule.LECTURE_PTL
+            else:
+                base_lt = DrEffectiveLoadRule.LECTURE_TL
             fac_eq = faculty_ids_equivalent_for_portal(fac)
-            att = (
-                FacultyAttendance.objects.filter(
-                    date=d, batch=batch, lecture_slot=ts, faculty_id__in=fac_eq
-                ).first()
-                if fac_eq
-                else None
-            )
-            if not att:
-                att = FacultyAttendance.objects.filter(date=d, batch=batch, lecture_slot=ts).first()
-            attendance_filled = att is not None
-            if attendance_filled:
-                absent_n = len([x for x in (att.absent_roll_numbers or '').split(',') if x.strip()])
-                present = tot - absent_n
-                eff = _dr_slot_effective_load(is_extra, True, present)
+            if is_extra and link:
+                batch_ids = link['members']
+                tot = sum(strength.get(bid, 0) for bid in batch_ids)
+                name_map = dict(
+                    Batch.objects.filter(pk__in=batch_ids, department=dept).order_by('name').values_list('id', 'name')
+                )
+                div_label = ' + '.join(name_map[bid] for bid in sorted(batch_ids, key=lambda x: name_map.get(x, '')))
+                present_n = 0
+                attendance_filled = True
+                for bid in batch_ids:
+                    att_b = _dr_pick_attendance_prefetch(pref, bid, ts, fac_eq)
+                    if not att_b:
+                        attendance_filled = False
+                        break
+                    tot_b = strength.get(bid, 0)
+                    absent_nb = len([x for x in (att_b.absent_roll_numbers or '').split(',') if x.strip()])
+                    present_n += tot_b - absent_nb
+                if attendance_filled:
+                    present_disp = 'Mass Bunk' if present_n <= 0 else present_n
+                    present = present_disp
+                else:
+                    present = '—'
+                    present_n = 0
+                    present_disp = present
             else:
-                present = '—'
-                eff = 0
+                tot = strength.get(batch.id, 0)
+                att = _dr_pick_attendance_prefetch(pref, batch.id, ts, fac_eq)
+                attendance_filled = att is not None
+                if attendance_filled:
+                    absent_n = len([x for x in (att.absent_roll_numbers or '').split(',') if x.strip()])
+                    present = tot - absent_n
+                    present_n = present
+                    present_disp = 'Mass Bunk' if present_n <= 0 else present
+                else:
+                    present = '—'
+                    present_n = 0
+                    present_disp = present
+                div_label = batch.name
+            eff, lec_type_display = _dr_effective_load_and_lecture_type_display(
+                dept.institute_semester, base_lt, tot, attendance_filled, is_extra, present_n
+            )
             rows.append({
                 'faculty': fac,
+                'assigned_faculty': assigned_faculty,
                 'batch': batch,
                 'subject': subj,
                 'lec_no': lec_no,
+                'dr_timetable_lec_no': lec_no,
                 'lec_label': lec_label,
                 'initials': fac.short_name,
                 'course': 'UG',
                 'dept': dept_label,
                 'sem': sem,
-                'div': batch.name,
+                'div': div_label,
                 'sub_name': subj.name,
-                'lecture_type': lecture_type,
+                'lecture_type': lec_type_display,
+                'dr_base_lecture_code': base_lt,
                 'proxy': proxy,
-                'present': present,
+                'present': present_disp,
+                'present_count_num': present_n,
                 'total': tot,
                 'eff': eff,
                 'attendance_filled': attendance_filled,
                 'is_extra_lecture': is_extra,
                 'is_blank': False,
+                'is_merged_lecture': False,
             })
-    rows.sort(key=lambda r: (r['faculty'].full_name.lower(), r['lec_no'], r['batch'].name))
-    return _dr_expand_fixed_rows_per_faculty(rows)
+            for m in merge_by_host.get((batch.id, ts), []):
+                guest_ts = _dr_norm_slot_ts(m.guest_time_slot)
+                guest_tot = strength.get(m.guest_batch_id, 0)
+                att_m = _dr_pick_attendance_prefetch(pref, m.guest_batch_id, guest_ts, fac_eq)
+                attendance_filled_m = att_m is not None
+                if attendance_filled_m:
+                    absent_m = len([x for x in (att_m.absent_roll_numbers or '').split(',') if x.strip()])
+                    present_m = guest_tot - absent_m
+                    present_m_n = present_m
+                    present_m_disp = 'Mass Bunk' if present_m_n <= 0 else present_m
+                else:
+                    present_m = '—'
+                    present_m_n = 0
+                    present_m_disp = present_m
+                eff_m = _dr_effective_load_merged(attendance_filled_m, present_m_n)
+                rows.append({
+                    'faculty': fac,
+                    'assigned_faculty': m.guest_original_faculty if m.guest_original_faculty else fac,
+                    'batch': m.guest_batch,
+                    # Merged rows follow host lecture accounting, so display host subject in DR.
+                    'subject': subj,
+                    'lec_no': lec_no,
+                    'dr_timetable_lec_no': lec_no,
+                    'lec_label': lec_label,
+                    'initials': fac.short_name,
+                    'course': 'UG',
+                    'dept': dept_label,
+                    'sem': sem,
+                    'div': m.guest_batch.name,
+                    'sub_name': (subj.name if subj else (m.guest_original_subject.name if m.guest_original_subject else '')),
+                    'lecture_type': 'Merged',
+                    'dr_base_lecture_code': 'MERGED',
+                    'proxy': m.guest_original_faculty.short_name,
+                    'present': present_m_disp,
+                    'present_count_num': present_m_n,
+                    'total': guest_tot,
+                    'eff': eff_m,
+                    'attendance_filled': attendance_filled_m,
+                    'is_extra_lecture': False,
+                    'is_blank': False,
+                    'is_merged_lecture': True,
+                    'merge_anchor_lec_no': lec_no,
+                })
+    # Every department faculty appears on the DR, even with zero teaching rows that day
+    # (e.g. timetable slot adjusted away and no other classes).
+    fac_ids_present = {r['faculty'].id for r in rows if r.get('faculty')}
+    for fac in Faculty.objects.filter(department=dept).order_by('full_name', 'pk'):
+        if fac.id in fac_ids_present:
+            continue
+        for i in range(1, DR_FIXED_LECTURE_ROWS + 1):
+            rows.append({
+                'faculty': fac,
+                'assigned_faculty': fac,
+                'batch': None,
+                'subject': None,
+                'lec_no': i,
+                'dr_timetable_lec_no': i,
+                'lec_label': f'Lec {i}',
+                'initials': fac.short_name,
+                'course': '',
+                'dept': dept_label,
+                'sem': sem,
+                'div': '',
+                'sub_name': '',
+                'lecture_type': '',
+                'dr_base_lecture_code': '',
+                'proxy': '',
+                'present': '',
+                'present_count_num': 0,
+                'total': '',
+                'eff': 0,
+                'attendance_filled': False,
+                'is_extra_lecture': False,
+                'is_blank': True,
+                'is_merged_lecture': False,
+            })
+    rows.sort(
+        key=lambda r: (
+            r['faculty'].full_name.lower(),
+            int(r.get('dr_timetable_lec_no') or r.get('lec_no') or 0) or 999,
+            1 if r.get('is_merged_lecture') else 0,
+            (r['batch'].name if r.get('batch') else ''),
+        )
+    )
+    return _dr_expand_fixed_rows_per_faculty(rows, dept, d, pref)
 
 
 def _dr_doubt_timing_and_hours_for_day(dept, d, faculty):
@@ -3741,6 +5337,36 @@ def _dr_doubt_timing_and_hours_for_day(dept, d, faculty):
     return {'timing': '; '.join(times), 'hours': round(hours, 2)}
 
 
+def _dr_iso_week_keys_from_dates(dates):
+    keys = set()
+    for d in (dates or []):
+        if not d:
+            continue
+        iso = d.isocalendar()
+        keys.add((iso.year, iso.week))
+    return keys
+
+
+def _dr_filter_qs_for_same_iso_weeks(qs, dates):
+    """Filter queryset rows so entries on non-lecture days in same ISO week are included."""
+    dates_list = [d for d in (dates or []) if d]
+    week_keys = _dr_iso_week_keys_from_dates(dates_list)
+    if not week_keys:
+        return []
+    q = qs
+    if dates_list:
+        q = q.filter(
+            date__gte=min(dates_list) - timedelta(days=6),
+            date__lte=max(dates_list) + timedelta(days=6),
+        )
+    out = []
+    for obj in q:
+        iso = obj.date.isocalendar()
+        if (iso.year, iso.week) in week_keys:
+            out.append(obj)
+    return out
+
+
 def _dr_doubt_hours_for_faculty_on_dates(dept, faculty, dates):
     """Sum nominal DS hours (HOD-accepted) for faculty across dates."""
     if not dept or not faculty or not dates:
@@ -3749,13 +5375,180 @@ def _dr_doubt_hours_for_faculty_on_dates(dept, faculty, dates):
     if not fac_ids:
         fac_ids = [faculty.pk]
     s = 0.0
-    for dr in FacultyDoubtRequest.objects.filter(
+    dr_qs = FacultyDoubtRequest.objects.filter(
         department=dept,
-        date__in=dates,
         status=FacultyDoubtRequest.STATUS_ACCEPTED,
         faculty_id__in=fac_ids,
-    ):
+    )
+    for dr in _dr_filter_qs_for_same_iso_weeks(dr_qs, dates):
         s += float(dr.nominal_ds_hours())
+    return round(s, 4)
+
+
+def _dr_doubt_hours_for_faculty_on_dates_departments(departments, faculty, dates):
+    """Sum HOD-accepted doubt hours for faculty across departments and dates."""
+    if not departments or not faculty or not dates:
+        return 0.0
+    fac_ids = list(faculty_ids_equivalent_for_portal(faculty))
+    if not fac_ids:
+        fac_ids = [faculty.pk]
+    dept_pks = [d.pk for d in departments if d]
+    if not dept_pks:
+        return 0.0
+    s = 0.0
+    dr_qs = FacultyDoubtRequest.objects.filter(
+        department_id__in=dept_pks,
+        status=FacultyDoubtRequest.STATUS_ACCEPTED,
+        faculty_id__in=fac_ids,
+    )
+    for dr in _dr_filter_qs_for_same_iso_weeks(dr_qs, dates):
+        s += float(dr.nominal_ds_hours())
+    return round(s, 4)
+
+
+def _dr_doubt_hours_for_faculty_group_departments(departments, faculty_id_set: set[int], fac_objs: dict, dates):
+    """Sum HOD-accepted doubt hours for merged faculty (same short form / portal-linked PKs)."""
+    if not departments or not faculty_id_set or not dates:
+        return 0.0
+    dept_pks = [d.pk for d in departments if d]
+    if not dept_pks:
+        return 0.0
+    expanded: set[int] = set()
+    for fid in faculty_id_set:
+        expanded.add(fid)
+        f = fac_objs.get(fid)
+        if f:
+            expanded |= faculty_ids_equivalent_for_portal(f)
+    if not expanded:
+        return 0.0
+    seen: set[int] = set()
+    s = 0.0
+    dr_qs = FacultyDoubtRequest.objects.filter(
+        department_id__in=dept_pks,
+        status=FacultyDoubtRequest.STATUS_ACCEPTED,
+        faculty_id__in=list(expanded),
+    )
+    for dr in _dr_filter_qs_for_same_iso_weeks(dr_qs, dates):
+        if dr.pk in seen:
+            continue
+        seen.add(dr.pk)
+        s += float(dr.nominal_ds_hours())
+    return round(s, 4)
+
+
+def _dr_doubt_hours_for_faculty_group_prefetched(drs, faculty_id_set: set[int], fac_objs: dict):
+    """Like _dr_doubt_hours_for_faculty_group_departments but uses pre-fetched DR rows (no SQL per group)."""
+    if not drs or not faculty_id_set:
+        return 0.0
+    expanded: set[int] = set()
+    for fid in faculty_id_set:
+        expanded.add(fid)
+        f = fac_objs.get(fid)
+        if f:
+            expanded |= faculty_ids_equivalent_for_portal(f)
+    if not expanded:
+        return 0.0
+    seen: set[int] = set()
+    s = 0.0
+    for dr in drs:
+        if dr.faculty_id in expanded and dr.pk not in seen:
+            seen.add(dr.pk)
+            s += float(dr.nominal_ds_hours())
+    return round(s, 4)
+
+
+def _dr_project_timing_and_hours_for_day(dept, d, faculty):
+    """HOD-accepted project sessions for this department/date (portal faculty equivalents)."""
+    if not dept or not faculty or not d:
+        return {'timing': '', 'hours': 0.0}
+    fac_ids = list(faculty_ids_equivalent_for_portal(faculty))
+    if not fac_ids:
+        fac_ids = [faculty.pk]
+    qs = (
+        FacultyProjectRequest.objects.filter(
+            department=dept,
+            date=d,
+            status=FacultyProjectRequest.STATUS_ACCEPTED,
+            faculty_id__in=fac_ids,
+        )
+        .order_by('start_time', 'pk')
+    )
+    times = []
+    hours = 0.0
+    for pr in qs:
+        st = pr.start_time.strftime('%H:%M') if pr.start_time else ''
+        et = pr.end_time.strftime('%H:%M') if pr.end_time else ''
+        times.append(f'{st}–{et}')
+        hours += float(pr.nominal_project_hours())
+    return {'timing': '; '.join(times), 'hours': round(hours, 2)}
+
+
+def _dr_project_hours_for_faculty_on_dates(dept, faculty, dates):
+    """Sum project hours (HOD-accepted) for faculty across dates."""
+    if not dept or not faculty or not dates:
+        return 0.0
+    fac_ids = list(faculty_ids_equivalent_for_portal(faculty))
+    if not fac_ids:
+        fac_ids = [faculty.pk]
+    s = 0.0
+    pr_qs = FacultyProjectRequest.objects.filter(
+        department=dept,
+        status=FacultyProjectRequest.STATUS_ACCEPTED,
+        faculty_id__in=fac_ids,
+    )
+    for pr in _dr_filter_qs_for_same_iso_weeks(pr_qs, dates):
+        s += float(pr.nominal_project_hours())
+    return round(s, 4)
+
+
+def _dr_project_hours_for_faculty_group_departments(departments, faculty_id_set: set[int], fac_objs: dict, dates):
+    """Sum HOD-accepted project hours for merged faculty (same short form / portal-linked PKs)."""
+    if not departments or not faculty_id_set or not dates:
+        return 0.0
+    dept_pks = [d.pk for d in departments if d]
+    if not dept_pks:
+        return 0.0
+    expanded: set[int] = set()
+    for fid in faculty_id_set:
+        expanded.add(fid)
+        f = fac_objs.get(fid)
+        if f:
+            expanded |= faculty_ids_equivalent_for_portal(f)
+    if not expanded:
+        return 0.0
+    seen: set[int] = set()
+    s = 0.0
+    pr_qs = FacultyProjectRequest.objects.filter(
+        department_id__in=dept_pks,
+        status=FacultyProjectRequest.STATUS_ACCEPTED,
+        faculty_id__in=list(expanded),
+    )
+    for pr in _dr_filter_qs_for_same_iso_weeks(pr_qs, dates):
+        if pr.pk in seen:
+            continue
+        seen.add(pr.pk)
+        s += float(pr.nominal_project_hours())
+    return round(s, 4)
+
+
+def _dr_project_hours_for_faculty_group_prefetched(prs, faculty_id_set: set[int], fac_objs: dict):
+    """Like _dr_project_hours_for_faculty_group_departments but uses pre-fetched rows (no SQL per group)."""
+    if not prs or not faculty_id_set:
+        return 0.0
+    expanded: set[int] = set()
+    for fid in faculty_id_set:
+        expanded.add(fid)
+        f = fac_objs.get(fid)
+        if f:
+            expanded |= faculty_ids_equivalent_for_portal(f)
+    if not expanded:
+        return 0.0
+    seen: set[int] = set()
+    s = 0.0
+    for pr in prs:
+        if pr.faculty_id in expanded and pr.pk not in seen:
+            seen.add(pr.pk)
+            s += float(pr.nominal_project_hours())
     return round(s, 4)
 
 
@@ -3771,62 +5564,86 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
         PatternFill(start_color='F7F9FC', end_color='F7F9FC', fill_type='solid'),
         PatternFill(start_color='E8EDF5', end_color='E8EDF5', fill_type='solid'),
     ]
-    etl_row_fill = PatternFill(start_color='1F497D', end_color='1F497D', fill_type='solid')
-    etl_data_font = Font(name='Calibri', size=10, color='FFFFFF')
-    etl_num_font = Font(name='Calibri', size=10, color='FFFFFF', bold=True)
+    # Extra-lecture rows: darker navy (was 1F497D) so they read clearly vs alternating band rows.
+    etl_row_fill = PatternFill(start_color='082F6B', end_color='082F6B', fill_type='solid')
+    etl_data_font = Font(name='Calibri', size=12, color='FFFFFF')
+    etl_num_font = Font(name='Calibri', size=12, color='FFFFFF', bold=True)
     ptl_row_fill = PatternFill(start_color='C6EFCE', end_color='C6EFCE', fill_type='solid')
-    ptl_data_font = Font(name='Calibri', size=10, color='006100', bold=True)
-    ptl_num_font = Font(name='Calibri', size=10, color='006100', bold=True)
+    ptl_data_font = Font(name='Calibri', size=12, color='006100', bold=True)
+    ptl_num_font = Font(name='Calibri', size=12, color='006100', bold=True)
+    mass_bunk_row_fill = PatternFill(start_color='FFCDD2', end_color='FFCDD2', fill_type='solid')
+    mass_bunk_data_font = Font(name='Calibri', size=12, color='7F1D1D')
+    mass_bunk_num_font = Font(name='Calibri', size=12, color='7F1D1D', bold=True)
+    reassigned_blank_row_fill = PatternFill(start_color='DC2626', end_color='DC2626', fill_type='solid')
+    reassigned_blank_font = Font(name='Calibri', size=12, color='FFFFFF', bold=True)
     title_font = Font(name='Calibri', size=14, bold=True)
     subtitle_font = Font(name='Calibri', size=11, bold=True)
-    hdr_font = Font(name='Calibri', size=10, bold=True)
-    data_font = Font(name='Calibri', size=10)
-    num_font = Font(name='Calibri', size=10)
-    present_missing_font = Font(name='Calibri', size=10, bold=True, color='CC0000')
+    hdr_font = Font(name='Calibri', size=12, bold=True)
+    data_font = Font(name='Calibri', size=12)
+    num_font = Font(name='Calibri', size=12)
+    present_missing_font = Font(name='Calibri', size=12, bold=True, color='CC0000')
+    faculty_name_cell_font = Font(name='Calibri', size=12, bold=True)
+    dr_cell_align = Alignment(horizontal='center', vertical='center', wrap_text=True)
     ds_fill = PatternFill(start_color='C6EFCE', end_color='C6EFCE', fill_type='solid')
-    rows = _dr_collect_rows_for_date(dept, d)
-    if not rows:
-        doubt_ids = (
-            FacultyDoubtRequest.objects.filter(
-                department=dept,
-                date=d,
-                status=FacultyDoubtRequest.STATUS_ACCEPTED,
-            )
-            .values_list('faculty_id', flat=True)
-            .distinct()
+    term_phase_dates = _dr_term_phase_dates_set(dept)
+    rows = _dr_collect_rows_for_date(dept, d) if d in term_phase_dates else []
+
+    doubt_ids = set(
+        FacultyDoubtRequest.objects.filter(
+            department=dept,
+            date=d,
+            status=FacultyDoubtRequest.STATUS_ACCEPTED,
         )
-        if doubt_ids:
-            sem = _dr_semester_for_department(dept)
-            dept_label = (dept.name or '')[:80]
-            syn = []
-            for fid in sorted(set(doubt_ids)):
-                fac = Faculty.objects.filter(pk=fid).first()
-                if not fac:
-                    continue
-                for i in range(1, 6):
-                    syn.append({
-                        'faculty': fac,
-                        'batch': None,
-                        'subject': None,
-                        'lec_no': i,
-                        'lec_label': f'Lec {i}',
-                        'initials': fac.short_name,
-                        'course': '',
-                        'dept': dept_label,
-                        'sem': sem,
-                        'div': '',
-                        'sub_name': '',
-                        'lecture_type': '',
-                        'proxy': '',
-                        'present': '',
-                        'total': '',
-                        'eff': 0,
-                        'attendance_filled': False,
-                        'is_extra_lecture': False,
-                        'is_blank': True,
-                    })
-            rows = syn
-    ncols = 18
+        .values_list('faculty_id', flat=True)
+        .distinct()
+    )
+    project_ids = set(
+        FacultyProjectRequest.objects.filter(
+            department=dept,
+            date=d,
+            status=FacultyProjectRequest.STATUS_ACCEPTED,
+        )
+        .values_list('faculty_id', flat=True)
+        .distinct()
+    )
+    support_ids = sorted(doubt_ids | project_ids)
+    if support_ids:
+        sem = _dr_semester_for_department(dept)
+        dept_label = (dept.name or '')[:80]
+        existing_faculty_ids = {r['faculty'].id for r in rows if r.get('faculty')}
+        missing_support_ids = [fid for fid in support_ids if fid not in existing_faculty_ids]
+        fac_map = Faculty.objects.in_bulk(missing_support_ids)
+        support_only_rows = []
+        for fid in missing_support_ids:
+            fac = fac_map.get(fid)
+            if not fac:
+                continue
+            for i in range(1, 6):
+                support_only_rows.append({
+                    'faculty': fac,
+                    'batch': None,
+                    'subject': None,
+                    'lec_no': i,
+                    'lec_label': f'Lec {i}',
+                    'initials': fac.short_name,
+                    'course': '',
+                    'dept': dept_label,
+                    'sem': sem,
+                    'div': '',
+                    'sub_name': '',
+                    'lecture_type': '',
+                    'dr_base_lecture_code': '',
+                    'proxy': '',
+                    'present': '',
+                    'total': '',
+                    'eff': 0,
+                    'attendance_filled': False,
+                    'is_extra_lecture': False,
+                    'is_blank': True,
+                })
+        if support_only_rows:
+            rows.extend(support_only_rows)
+    ncols = 20
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
     c = ws.cell(1, 1, value=f'COLLEGE NAME : {college_name}')
     c.font = title_font
@@ -3851,62 +5668,98 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
         'Course (UG/PG)', 'Dept', 'SEM (Roman)', 'Div', 'Batch', 'Sub.', 'Lecture type', 'Faculty Initials for Proxy',
         'No. of Students Present', 'Total Students',
         'Doubt solving timing', 'Doubt solving eff. (h)',
+        'Project solving timing', 'Project solving eff. (h)',
         'Effective Load', "Today's Eff. Load Alloted",
     ]
     for col, h in enumerate(hdrs, start=1):
         cell = ws.cell(4, col, value=h)
         cell.font = hdr_font
         cell.border = thin
-        cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        cell.alignment = dr_cell_align
         if col >= 12 and col <= 13:
             cell.fill = present_fill
-        elif col in (15, 16):
+        elif col in (15, 16, 17, 18):
             cell.fill = ds_fill
-        elif col in (17, 18):
+        elif col in (19, 20):
             cell.fill = eff_fill
 
     if not rows:
-        msg = ws.cell(5, 1, value='No scheduled lectures for this date.')
+        msg = ws.cell(
+            5, 1,
+            value='No faculty in this department, or no teaching-phase data for this date.',
+        )
         msg.font = data_font
+        msg.alignment = dr_cell_align
         for col_letter, w in zip(
-            'ABCDEFGHIJKLMNOPQR',
-            (6, 32, 8, 10, 8, 12, 8, 10, 8, 22, 8, 12, 12, 10, 20, 12, 10, 12),
+            'ABCDEFGHIJKLMNOPQRST',
+            (6, 38, 8, 10, 8, 12, 8, 10, 8, 22, 8, 12, 12, 10, 18, 11, 18, 11, 10, 12),
         ):
             ws.column_dimensions[col_letter].width = w
         return
+
+    rows.sort(
+        key=lambda r: (
+            r['faculty'].full_name.lower(),
+            int(r.get('dr_timetable_lec_no') or r.get('lec_no') or 0) or 999,
+            1 if r.get('is_merged_lecture') else 0,
+            (r['batch'].name if r.get('batch') else ''),
+        )
+    )
 
     from itertools import groupby
     data_row = 5
     sr_fac = 0
     group_idx = 0
+    grand_lecture_rows = 0
+    grand_eff = 0.0
+    grand_doubt_h = 0.0
+    grand_project_h = 0.0
+    grand_allotted = 0.0
     for fac_id, group in groupby(rows, key=lambda r: r['faculty'].id):
         group = list(group)
         sr_fac += 1
         band_fill = band_fills[group_idx % len(band_fills)]
         group_idx += 1
         ds_info = _dr_doubt_timing_and_hours_for_day(dept, d, group[0]['faculty'])
+        ps_info = _dr_project_timing_and_hours_for_day(dept, d, group[0]['faculty'])
         lec_eff_sum = sum(r['eff'] for r in group if not r.get('is_blank'))
-        day_total = lec_eff_sum + float(ds_info['hours'] or 0)
+        day_total = lec_eff_sum + float(ds_info['hours'] or 0) + float(ps_info['hours'] or 0)
+        grand_eff += float(lec_eff_sum)
+        grand_doubt_h += float(ds_info['hours'] or 0)
+        grand_project_h += float(ps_info['hours'] or 0)
+        grand_allotted += float(day_total)
+        for _r in group:
+            if not _r.get('is_blank'):
+                grand_lecture_rows += 1
         first_r = data_row
         for r in group:
             is_blank = r.get('is_blank')
             lt_raw = r.get('lecture_type')
+            base_code = (r.get('dr_base_lecture_code') or lt_raw or 'TL') if not is_blank else ''
+            is_mass_bunk = False
+            if not is_blank and r.get('attendance_filled'):
+                try:
+                    is_mass_bunk = int(r.get('present_count_num') or 0) <= 0
+                except (TypeError, ValueError):
+                    is_mass_bunk = False
             if is_blank:
                 lt_disp = ''
                 is_ex = is_ptl = False
-                row_fill = band_fill
+                row_fill = reassigned_blank_row_fill if r.get('is_blank_reassigned') else band_fill
             else:
                 lt_disp = lt_raw or 'TL'
-                is_ex = lt_disp == 'ETL'
-                is_ptl = lt_disp == 'PTL'
-                if is_ex:
+                is_ex = bool(r.get('is_extra_lecture'))
+                is_ptl = base_code == 'PTL'
+                if is_mass_bunk:
+                    row_fill = mass_bunk_row_fill
+                elif is_ex:
                     row_fill = etl_row_fill
                 elif is_ptl:
                     row_fill = ptl_row_fill
                 else:
                     row_fill = band_fill
             ws.cell(data_row, 1, value=sr_fac)
-            ws.cell(data_row, 2, value=_dr_faculty_display_name(r['faculty']))
+            ws.cell(data_row, 2, value=_dr_faculty_name_cell_text(r['faculty'], include_initials_line=True))
             ws.cell(data_row, 3, value=r['lec_no'] if r['lec_no'] else r['lec_label'])
             ws.cell(data_row, 4, value=r['initials'])
             ws.cell(data_row, 5, value='' if is_blank else r['course'])
@@ -3919,17 +5772,22 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
             ws.cell(data_row, 12, value='' if is_blank else r['proxy'])
             ws.cell(data_row, 13, value='' if is_blank else r['present'])
             ws.cell(data_row, 14, value='' if is_blank else r['total'])
-            ws.cell(data_row, 17, value='' if is_blank else r['eff'])
+            ws.cell(data_row, 19, value='' if is_blank else r['eff'])
             for col in range(1, ncols + 1):
-                if col in (15, 16, 18) and data_row > first_r:
+                if col in (15, 16, 17, 18, 20) and data_row > first_r:
                     continue
                 cell = ws.cell(data_row, col)
                 cell.border = thin
                 if is_blank:
-                    cell.font = data_font
+                    if col == 2:
+                        cell.font = reassigned_blank_font if r.get('is_blank_reassigned') else faculty_name_cell_font
+                    else:
+                        cell.font = reassigned_blank_font if r.get('is_blank_reassigned') else data_font
                 elif col == 13:
                     if r.get('attendance_filled'):
-                        if is_ex:
+                        if is_mass_bunk:
+                            cell.font = mass_bunk_num_font
+                        elif is_ex:
                             cell.font = etl_num_font
                         elif is_ptl:
                             cell.font = ptl_num_font
@@ -3937,22 +5795,37 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
                             cell.font = num_font
                     else:
                         cell.font = present_missing_font
-                elif col in (1, 3, 14, 17, 18):
-                    if is_ex:
+                elif col == 2:
+                    if is_blank:
+                        cell.font = reassigned_blank_font if r.get('is_blank_reassigned') else faculty_name_cell_font
+                    elif is_mass_bunk:
+                        cell.font = Font(name='Calibri', size=12, bold=True, color='7F1D1D')
+                    elif is_ex:
+                        cell.font = Font(name='Calibri', size=12, bold=True, color='FFFFFF')
+                    elif is_ptl:
+                        cell.font = Font(name='Calibri', size=12, bold=True, color='006100')
+                    else:
+                        cell.font = faculty_name_cell_font
+                elif col in (1, 3, 14, 19, 20):
+                    if is_mass_bunk:
+                        cell.font = mass_bunk_num_font
+                    elif is_ex:
                         cell.font = etl_num_font
                     elif is_ptl:
                         cell.font = ptl_num_font
                     else:
                         cell.font = num_font
                 else:
-                    if is_ex:
+                    if is_mass_bunk:
+                        cell.font = mass_bunk_data_font
+                    elif is_ex:
                         cell.font = etl_data_font
                     elif is_ptl:
                         cell.font = ptl_data_font
                     else:
                         cell.font = data_font
                 cell.fill = row_fill
-                cell.alignment = Alignment(vertical='center', wrap_text=True)
+                cell.alignment = dr_cell_align
             data_row += 1
         last_r = data_row - 1
         if last_r > first_r:
@@ -3960,20 +5833,31 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
             ws.merge_cells(start_row=first_r, start_column=2, end_row=last_r, end_column=2)
             ws.merge_cells(start_row=first_r, start_column=15, end_row=last_r, end_column=15)
             ws.merge_cells(start_row=first_r, start_column=16, end_row=last_r, end_column=16)
+            ws.merge_cells(start_row=first_r, start_column=17, end_row=last_r, end_column=17)
             ws.merge_cells(start_row=first_r, start_column=18, end_row=last_r, end_column=18)
+            ws.merge_cells(start_row=first_r, start_column=20, end_row=last_r, end_column=20)
         ws.cell(first_r, 15, value=ds_info['timing'] or '—').fill = ds_fill
-        ws.cell(first_r, 15).font = Font(name='Calibri', size=10, bold=True)
-        ws.cell(first_r, 15).alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
-        ds_h_cell = ws.cell(first_r, 16, value=ds_info['hours'] if ds_info['hours'] else '')
+        ws.cell(first_r, 15).font = Font(name='Calibri', size=12, bold=True)
+        ws.cell(first_r, 15).alignment = dr_cell_align
+        ds_h_val = round(float(ds_info.get('hours') or 0), 2)
+        ds_h_cell = ws.cell(first_r, 16, value=ds_h_val)
         ds_h_cell.fill = ds_fill
-        ds_h_cell.font = Font(name='Calibri', size=10, bold=True)
-        ds_h_cell.alignment = Alignment(horizontal='center', vertical='center')
-        tot_cell = ws.cell(first_r, 18, value=round(day_total, 2))
+        ds_h_cell.font = Font(name='Calibri', size=12, bold=True)
+        ds_h_cell.alignment = dr_cell_align
+        ws.cell(first_r, 17, value=ps_info['timing'] or '—').fill = ds_fill
+        ws.cell(first_r, 17).font = Font(name='Calibri', size=12, bold=True)
+        ws.cell(first_r, 17).alignment = dr_cell_align
+        ps_h_val = round(float(ps_info.get('hours') or 0), 2)
+        ps_h_cell = ws.cell(first_r, 18, value=ps_h_val)
+        ps_h_cell.fill = ds_fill
+        ps_h_cell.font = Font(name='Calibri', size=12, bold=True)
+        ps_h_cell.alignment = dr_cell_align
+        tot_cell = ws.cell(first_r, 20, value=round(day_total, 2))
         tot_cell.fill = eff_fill
-        tot_cell.font = Font(name='Calibri', size=10, bold=True)
-        tot_cell.alignment = Alignment(horizontal='center', vertical='center')
-        ws.cell(first_r, 1).alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
-        ws.cell(first_r, 2).alignment = Alignment(horizontal='left', vertical='center', wrap_text=True)
+        tot_cell.font = Font(name='Calibri', size=12, bold=True)
+        tot_cell.alignment = dr_cell_align
+        ws.cell(first_r, 1).alignment = dr_cell_align
+        ws.cell(first_r, 2).alignment = dr_cell_align
         for rr in range(first_r, last_r + 1):
             for cc in range(1, ncols + 1):
                 b_kw = {'left': thin.left, 'right': thin.right, 'top': thin.top, 'bottom': thin.bottom}
@@ -3989,17 +5873,201 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
                     b_kw['right'] = block_side
                 ws.cell(rr, cc).border = Border(**b_kw)
 
+    tot_r = data_row
+    ws.row_dimensions[tot_r].height = 26
+    grand_top = Side(style='double', color='1E3A8A')
+    grand_bottom = Side(style='thick', color='1E3A8A')
+    grand_side = Side(style='medium', color='1E3A8A')
+
+    total_lbl_fill = PatternFill(start_color='1E40AF', end_color='1E40AF', fill_type='solid')
+    total_lbl_font = Font(name='Calibri', size=12, bold=True, color='FFFFFF')
+    total_mid_fill = PatternFill(start_color='FEF3C7', end_color='FEF3C7', fill_type='solid')
+    total_mid_font = Font(name='Calibri', size=12, bold=True, color='78350F')
+    total_lec_fill = PatternFill(start_color='FBBF24', end_color='FBBF24', fill_type='solid')
+    total_lec_font = Font(name='Calibri', size=12, bold=True, color='451A03')
+    total_ds_fill = PatternFill(start_color='34D399', end_color='34D399', fill_type='solid')
+    total_ds_font = Font(name='Calibri', size=12, bold=True, color='064E3B')
+    total_ps_fill = PatternFill(start_color='2DD4BF', end_color='2DD4BF', fill_type='solid')
+    total_ps_font = Font(name='Calibri', size=12, bold=True, color='134E4A')
+    total_eff_fill = PatternFill(start_color='A78BFA', end_color='A78BFA', fill_type='solid')
+    total_eff_font = Font(name='Calibri', size=12, bold=True, color='312E81')
+    total_allot_fill = PatternFill(start_color='F59E0B', end_color='F59E0B', fill_type='solid')
+    total_allot_font = Font(name='Calibri', size=12, bold=True, color='78350F')
+
+    ws.merge_cells(start_row=tot_r, start_column=1, end_row=tot_r, end_column=10)
+    ctot = ws.cell(tot_r, 1, value='Grand total')
+    ctot.font = total_lbl_font
+    ctot.fill = total_lbl_fill
+    ctot.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    ctot.border = Border(top=grand_top, left=grand_side, bottom=grand_bottom, right=thin.right)
+
+    c11 = ws.cell(tot_r, 11, value=f'{grand_lecture_rows} lecture row(s)')
+    c11.font = total_lec_font
+    c11.fill = total_lec_fill
+    c11.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    c11.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=thin.right)
+
+    for col in (12, 13, 14, 15, 17):
+        cell = ws.cell(tot_r, col, value='')
+        cell.fill = total_mid_fill
+        cell.font = total_mid_font
+        cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        cell.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=thin.right)
+
+    ds_tot = ws.cell(tot_r, 16, value=round(float(grand_doubt_h), 2))
+    ds_tot.font = total_ds_font
+    ds_tot.fill = total_ds_fill
+    ds_tot.alignment = Alignment(horizontal='center', vertical='center')
+    ds_tot.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=thin.right)
+
+    ps_tot = ws.cell(tot_r, 18, value=round(float(grand_project_h), 2))
+    ps_tot.font = total_ps_font
+    ps_tot.fill = total_ps_fill
+    ps_tot.alignment = Alignment(horizontal='center', vertical='center')
+    ps_tot.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=thin.right)
+
+    eff_tot = ws.cell(tot_r, 19, value=round(grand_eff, 2))
+    eff_tot.font = total_eff_font
+    eff_tot.fill = total_eff_fill
+    eff_tot.alignment = Alignment(horizontal='center', vertical='center')
+    eff_tot.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=thin.right)
+
+    allot_tot = ws.cell(tot_r, 20, value=round(grand_allotted, 2))
+    allot_tot.font = total_allot_font
+    allot_tot.fill = total_allot_fill
+    allot_tot.alignment = Alignment(horizontal='center', vertical='center')
+    allot_tot.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=grand_side)
+
     for col_letter, w in zip(
-        'ABCDEFGHIJKLMNOPQR',
-        (6, 32, 8, 10, 8, 12, 8, 10, 8, 22, 8, 12, 12, 10, 20, 12, 10, 12),
+        'ABCDEFGHIJKLMNOPQRST',
+        (6, 38, 8, 10, 8, 12, 8, 10, 8, 22, 8, 12, 12, 10, 18, 11, 18, 11, 10, 12),
     ):
         ws.column_dimensions[col_letter].width = w
+
+
+def _dr_term_phase_dates_set(dept):
+    """All lecture-calendar dates that belong to configured teaching phases T1..T4."""
+    out = set()
+    if not dept:
+        return out
+    for ph in ('T1', 'T2', 'T3', 'T4'):
+        for week in _compile_phase_weeks_date_objects(dept, ph):
+            out.update(week)
+    return out
+
+
+def _dr_assigned_effective_for_row(row, institute_semester):
+    """
+    Assigned effective load for a scheduled row (independent of attendance save).
+    Uses configured DR effective-load rules with full batch strength as present.
+    """
+    if not row or row.get('is_blank'):
+        return 0.0
+    total = int(row.get('total') or 0)
+    if row.get('is_merged_lecture'):
+        return float(_dr_effective_load_merged(True, total))
+    base_lt = row.get('dr_base_lecture_code') or DrEffectiveLoadRule.LECTURE_TL
+    is_extra = bool(row.get('is_extra_lecture'))
+    eff, _ = _dr_effective_load_and_lecture_type_display(
+        institute_semester, base_lt, total, True, is_extra, total
+    )
+    return float(eff)
+
+
+def _dr_assigned_taken_metrics_by_faculty(departments, dates):
+    """
+    Returns faculty-wise DR metrics for summary export.
+    across selected cumulative dates.
+    """
+    out = defaultdict(lambda: {
+        'assigned_original_lectures': 0,
+        'cancelled_tt_lectures': 0,
+        'taken_lectures': 0,
+        'taken_original_lectures': 0,
+        'taken_adjusted_lectures': 0,
+        'taken_extra_lectures': 0,
+        'taken_merged_lectures': 0,
+        'mass_bunk_lectures': 0,
+        'assigned_effective': 0.0,
+        'taken_effective': 0.0,
+    })
+    if not departments or not dates:
+        return out
+    dates_sorted = sorted(set(dates))
+    for dept in [d for d in departments if d]:
+        term_dates = _dr_term_phase_dates_set(dept)
+        if not term_dates:
+            continue
+        for d in dates_sorted:
+            if d not in term_dates:
+                continue
+            pref_cancel = _dr_build_prefetch_for_collect_rows(dept, d)
+            merge_guest_keys = pref_cancel['merge_guest_keys']
+            extra_by_batch_ts = pref_cancel['extra_by_batch_ts']
+            adj_by_batch_ts = pref_cancel['adj_by_batch_ts']
+            for lc in LectureCancellation.objects.filter(batch__department=dept, date=d).select_related('batch'):
+                batch = lc.batch
+                ts = _dr_norm_slot_ts(lc.time_slot)
+                if not batch or not ts:
+                    continue
+                if (batch.id, ts) in merge_guest_keys:
+                    continue
+                if (batch.id, ts) in extra_by_batch_ts:
+                    continue
+                fac, subj = _dr_get_faculty_subject_slot_prefetch(d, batch, ts, pref_cancel)
+                if not fac or not subj:
+                    continue
+                adj = adj_by_batch_ts.get((batch.id, ts))
+                assigned_faculty = adj.original_faculty if adj and adj.original_faculty else fac
+                if not assigned_faculty:
+                    continue
+                out[assigned_faculty.id]['cancelled_tt_lectures'] += 1
+            for r in _dr_collect_rows_for_date(dept, d):
+                if r.get('is_blank'):
+                    continue
+                fac_taken = r.get('faculty')
+                fac_assigned = r.get('assigned_faculty') or fac_taken
+                if not fac_taken or not fac_assigned:
+                    continue
+                is_merged = bool(r.get('is_merged_lecture'))
+                is_extra = bool(r.get('is_extra_lecture'))
+                base_code = (r.get('dr_base_lecture_code') or '').strip().upper()
+                is_adjusted = (base_code == DrEffectiveLoadRule.LECTURE_PTL) and (not is_merged) and (not is_extra)
+                is_original = (not is_merged) and (not is_extra) and (not is_adjusted)
+                # Assigned (TT) should stay with original timetable faculty for all
+                # scheduled timetable lectures (both normal + adjusted proxy cases).
+                is_tt_assigned_slot = (not is_merged) and (not is_extra)
+                if is_tt_assigned_slot:
+                    out[fac_assigned.id]['assigned_original_lectures'] += 1
+                    out[fac_assigned.id]['assigned_effective'] += _dr_assigned_effective_for_row(
+                        r, dept.institute_semester
+                    )
+                if r.get('attendance_filled'):
+                    out[fac_taken.id]['taken_lectures'] += 1
+                    out[fac_taken.id]['taken_effective'] += float(r.get('eff') or 0.0)
+                    if is_merged:
+                        out[fac_taken.id]['taken_merged_lectures'] += 1
+                    elif is_extra:
+                        out[fac_taken.id]['taken_extra_lectures'] += 1
+                    elif is_adjusted:
+                        out[fac_taken.id]['taken_adjusted_lectures'] += 1
+                    else:
+                        out[fac_taken.id]['taken_original_lectures'] += 1
+                    try:
+                        if int(r.get('present_count_num') or 0) <= 0:
+                            out[fac_taken.id]['mass_bunk_lectures'] += 1
+                    except (TypeError, ValueError):
+                        pass
+    return out
 
 
 def _dr_aggregate_week(dept, week_dates):
     """(fac_id, batch_id, subj_id) -> {'n': lecture count, 'eff': sum effective load} (attendance marked only)."""
     agg = defaultdict(lambda: {'n': 0, 'eff': 0.0})
+    term_phase_dates = _dr_term_phase_dates_set(dept)
     for d in week_dates:
+        if d not in term_phase_dates:
+            continue
         for r in _dr_collect_rows_for_date(dept, d):
             if r.get('is_blank') or not r.get('attendance_filled'):
                 continue
@@ -4010,6 +6078,95 @@ def _dr_aggregate_week(dept, week_dates):
             agg[key]['n'] += 1
             agg[key]['eff'] += float(r.get('eff') or 0)
     return agg
+
+
+def _dr_aggregate_week_departments(departments, week_dates):
+    """Merge _dr_aggregate_week across departments (same keys: fac_id, batch_id, subj_id)."""
+    agg = defaultdict(lambda: {'n': 0, 'eff': 0.0})
+    if not departments or not week_dates:
+        return agg
+    for dept in departments:
+        for k, v in _dr_aggregate_week(dept, week_dates).items():
+            agg[k]['n'] += int(v['n'])
+            agg[k]['eff'] += float(v['eff'])
+    return agg
+
+
+def _dr_daily_teaching_agg_for_date(dept, d):
+    """Single-day slice of _dr_aggregate_week (attendance marked only)."""
+    term_phase_dates = _dr_term_phase_dates_set(dept)
+    if d not in term_phase_dates:
+        return {}
+    agg = {}
+    for r in _dr_collect_rows_for_date(dept, d):
+        if r.get('is_blank') or not r.get('attendance_filled'):
+            continue
+        b, s = r.get('batch'), r.get('subject')
+        if b is None or s is None:
+            continue
+        key = (r['faculty'].id, b.id, s.id)
+        if key not in agg:
+            agg[key] = {'n': 0, 'eff': 0.0}
+        agg[key]['n'] += 1
+        agg[key]['eff'] += float(r.get('eff') or 0)
+    return agg
+
+
+def _dr_build_daily_teaching_agg_cache(departments, dates):
+    """(department_id, date) -> partial teaching agg. Call _dr_collect_rows_for_date once per dept-day."""
+    cache = {}
+    dept_list = [d for d in (departments or []) if d]
+    for d in sorted(set(dates or [])):
+        for dept in dept_list:
+            cache[(dept.pk, d)] = _dr_daily_teaching_agg_for_date(dept, d)
+    return cache
+
+
+def _dr_aggregate_week_departments_from_daily_cache(departments, week_dates, daily_cache):
+    """Sum cached daily aggs — avoids re-running _dr_collect_rows_for_date for each export sheet."""
+    agg = defaultdict(lambda: {'n': 0, 'eff': 0.0})
+    if not departments or not week_dates or not daily_cache:
+        return agg
+    for dept in departments:
+        if not dept:
+            continue
+        for d in week_dates:
+            part = daily_cache.get((dept.pk, d))
+            if not part:
+                continue
+            for k, v in part.items():
+                agg[k]['n'] += int(v['n'])
+                agg[k]['eff'] += float(v['eff'])
+    return agg
+
+
+def _iter_dr_global_week_specs_upto(calendar_dept, end_phase, end_week_1based):
+    """Yield (phase, week_index_0based, week_dates, global_week_num) from T1 W1 through cutoff."""
+    week_map = _dr_phase_weeks_map_with_after_phases(calendar_dept)
+    phases = list(week_map.keys())
+    if not phases:
+        return
+    if end_phase not in phases:
+        end_phase = phases[0]
+    end_idx = phases.index(end_phase)
+    try:
+        end_week_1based = max(1, int(end_week_1based))
+    except (TypeError, ValueError):
+        end_week_1based = 1
+    phase_week_offsets = _get_phase_week_offsets(week_map)
+    for pi, phase in enumerate(phases):
+        if pi > end_idx:
+            break
+        weeks = week_map.get(phase, [])
+        if not weeks:
+            continue
+        if pi < end_idx:
+            wi_range = range(len(weeks))
+        else:
+            wi_range = range(min(end_week_1based, len(weeks)))
+        for wi in wi_range:
+            gwn = phase_week_offsets.get(phase, 0) + wi + 1
+            yield phase, wi, weeks[wi], gwn
 
 
 def _dr_write_combine_sheet(
@@ -4030,15 +6187,19 @@ def _dr_write_combine_sheet(
     block_side = Side(style='medium', color='5C6B7A')
     thick_sep = Side(style='thick', color='1F2937')
     hdr_fill = PatternFill(start_color='1F4E79', end_color='1F4E79', fill_type='solid')
-    hdr_font = Font(name='Calibri', size=10, bold=True, color='FFFFFF')
+    hdr_font = Font(name='Calibri', size=12, bold=True, color='FFFFFF')
     title_font = Font(name='Calibri', size=14, bold=True)
     subtitle_font = Font(name='Calibri', size=11, bold=True)
-    data_font = Font(name='Calibri', size=10)
-    num_font = Font(name='Calibri', size=10)
+    data_font = Font(name='Calibri', size=12)
+    num_font = Font(name='Calibri', size=12)
     band_fills = [
         PatternFill(start_color='F7F9FC', end_color='F7F9FC', fill_type='solid'),
         PatternFill(start_color='E8EDF5', end_color='E8EDF5', fill_type='solid'),
     ]
+    total_label_fill = PatternFill(start_color='1F2937', end_color='1F2937', fill_type='solid')
+    total_value_fill = PatternFill(start_color='FEF3C7', end_color='FEF3C7', fill_type='solid')
+    total_label_font = Font(name='Calibri', size=12, bold=True, color='FFFFFF')
+    total_value_font = Font(name='Calibri', size=12, bold=True, color='7C2D12')
     agg = counts_override if counts_override is not None else _dr_aggregate_week(dept, week_dates)
     fac_objs = {f.id: f for f in Faculty.objects.filter(department=dept)}
     batch_objs = {b.id: b for b in Batch.objects.filter(department=dept)}
@@ -4054,14 +6215,32 @@ def _dr_write_combine_sheet(
             sub_objs[k[2]].name.lower() if k[2] in sub_objs else '',
         ),
     )
-    doubt_fac_ids = set(
-        FacultyDoubtRequest.objects.filter(
-            department=dept,
-            date__in=week_dates,
-            status=FacultyDoubtRequest.STATUS_ACCEPTED,
-        ).values_list('faculty_id', flat=True)
-    )
+    doubt_fac_ids = {
+        dr.faculty_id
+        for dr in _dr_filter_qs_for_same_iso_weeks(
+            FacultyDoubtRequest.objects.filter(
+                department=dept,
+                status=FacultyDoubtRequest.STATUS_ACCEPTED,
+            ),
+            week_dates,
+        )
+    }
+    project_fac_ids = {
+        pr.faculty_id
+        for pr in _dr_filter_qs_for_same_iso_weeks(
+            FacultyProjectRequest.objects.filter(
+                department=dept,
+                status=FacultyProjectRequest.STATUS_ACCEPTED,
+            ),
+            week_dates,
+        )
+    }
     for fid in doubt_fac_ids:
+        if fid not in fac_objs:
+            fo = Faculty.objects.filter(pk=fid).select_related('department').first()
+            if fo:
+                fac_objs[fid] = fo
+    for fid in project_fac_ids:
         if fid not in fac_objs:
             fo = Faculty.objects.filter(pk=fid).select_related('department').first()
             if fo:
@@ -4070,9 +6249,9 @@ def _dr_write_combine_sheet(
     if title_line1 is None:
         title_line1 = 'WEEKLY REPORT — COMBINE'
     if subtitle_line3 is None:
-        subtitle_line3 = f'{phase} — Week {global_week_num} — Sem {sem} ({len(week_dates)} lecture day(s))'
+        subtitle_line3 = f'{_dr_phase_label(phase)} — Week {global_week_num} — Sem {sem} ({len(week_dates)} lecture day(s))'
 
-    ncols = 12
+    ncols = 13
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
     ws.cell(1, 1, value=title_line1).font = title_font
     ws.cell(1, 1).alignment = Alignment(horizontal='center', vertical='center')
@@ -4087,21 +6266,21 @@ def _dr_write_combine_sheet(
 
     hdrs = [
         'Sr No', 'Name of Faculty', 'Short Form', 'Course', 'DEPT', 'SEM', 'DIV', 'SUBJECT',
-        hdr_lectures, 'Total effective load (0.75×)', 'Doubt solving (h)', hdr_overall,
+        hdr_lectures, 'Total effective load (0.75×)', 'Doubt solving (h)', 'Project solving (h)', hdr_overall,
     ]
     for col, h in enumerate(hdrs, start=1):
         cell = ws.cell(4, col, value=h)
         cell.font = hdr_font
         cell.fill = hdr_fill
         cell.border = thin
-        cell.alignment = Alignment(wrap_text=True, vertical='center')
+        cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
 
-    if not keys_sorted and not doubt_fac_ids:
+    if not keys_sorted and not doubt_fac_ids and not project_fac_ids:
         ws.cell(5, 1, value='No data for this week.').font = data_font
         return
 
     fac_ids_order = sorted(
-        set(k[0] for k in keys_sorted) | set(doubt_fac_ids),
+        set(k[0] for k in keys_sorted) | set(doubt_fac_ids) | set(project_fac_ids),
         key=lambda fid: (
             fac_objs[fid].full_name.lower() if fid in fac_objs else '',
             (fac_objs[fid].short_name or '') if fid in fac_objs else '',
@@ -4111,6 +6290,10 @@ def _dr_write_combine_sheet(
     row = 5
     sr = 0
     group_idx = 0
+    grand_lectures = 0.0
+    grand_eff = 0.0
+    grand_ds = 0.0
+    grand_ps = 0.0
     for fac_id in fac_ids_order:
         fac_keys = sorted(
             [k for k in keys_sorted if k[0] == fac_id],
@@ -4121,31 +6304,36 @@ def _dr_write_combine_sheet(
         )
         fac = fac_objs.get(fac_id)
         ds_w = round(float(_dr_doubt_hours_for_faculty_on_dates(dept, fac, week_dates) if fac else 0.0), 2)
+        ps_w = round(float(_dr_project_hours_for_faculty_on_dates(dept, fac, week_dates) if fac else 0.0), 2)
         week_sum = sum(agg[k]['eff'] for k in fac_keys)
-        if not fac_keys and ds_w <= 0:
+        if not fac_keys and ds_w <= 0 and ps_w <= 0:
             continue
         sr += 1
+        grand_lectures += sum(agg[k]['n'] for k in fac_keys)
+        grand_eff += float(week_sum)
+        grand_ds += float(ds_w)
+        grand_ps += float(ps_w)
         band_fill = band_fills[group_idx % len(band_fills)]
         group_idx += 1
         first_r = row
 
         if not fac_keys:
             ws.cell(row, 1, value=sr)
-            ws.cell(row, 2, value=_dr_faculty_display_name(fac) if fac else '')
+            ws.cell(row, 2, value=_dr_faculty_name_cell_text(fac, include_initials_line=False) if fac else '')
             ws.cell(row, 3, value=fac.short_name if fac else '')
             ws.cell(row, 4, value='UG')
             ws.cell(row, 5, value=dept_label)
             ws.cell(row, 6, value=sem)
             ws.cell(row, 7, value='—')
-            ws.cell(row, 8, value='Doubt solving')
+            ws.cell(row, 8, value='Doubt/Project solving')
             ws.cell(row, 9, value=0)
             ws.cell(row, 10, value=0.0)
             for col in range(1, ncols + 1):
                 cell = ws.cell(row, col)
                 cell.border = thin
                 cell.fill = band_fill
-                cell.font = num_font if col in (1, 9, 10, 11, 12) else data_font
-                cell.alignment = Alignment(vertical='center', wrap_text=True)
+                cell.font = num_font if col in (1, 9, 10, 11, 12, 13) else data_font
+                cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
             row += 1
         else:
             for (fid, bid, sid) in fac_keys:
@@ -4155,7 +6343,7 @@ def _dr_write_combine_sheet(
                 b = batch_objs.get(bid)
                 su = sub_objs.get(sid)
                 ws.cell(row, 1, value=sr)
-                ws.cell(row, 2, value=_dr_faculty_display_name(fac) if fac else '')
+                ws.cell(row, 2, value=_dr_faculty_name_cell_text(fac, include_initials_line=False) if fac else '')
                 ws.cell(row, 3, value=fac.short_name if fac else '')
                 ws.cell(row, 4, value='UG')
                 ws.cell(row, 5, value=dept_label)
@@ -4168,25 +6356,29 @@ def _dr_write_combine_sheet(
                     cell = ws.cell(row, col)
                     cell.border = thin
                     cell.fill = band_fill
-                    cell.font = num_font if col in (1, 9, 10, 11, 12) else data_font
-                    cell.alignment = Alignment(vertical='center', wrap_text=True)
+                    cell.font = num_font if col in (1, 9, 10, 11, 12, 13) else data_font
+                    cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
                 row += 1
         last_r = row - 1
-        overall = round(week_sum + ds_w, 2)
+        overall = round(week_sum + ds_w + ps_w, 2)
         if last_r > first_r:
             ws.merge_cells(start_row=first_r, start_column=1, end_row=last_r, end_column=1)
             ws.merge_cells(start_row=first_r, start_column=2, end_row=last_r, end_column=2)
             ws.merge_cells(start_row=first_r, start_column=3, end_row=last_r, end_column=3)
             ws.merge_cells(start_row=first_r, start_column=11, end_row=last_r, end_column=11)
             ws.merge_cells(start_row=first_r, start_column=12, end_row=last_r, end_column=12)
+            ws.merge_cells(start_row=first_r, start_column=13, end_row=last_r, end_column=13)
         tot_ds = ws.cell(first_r, 11, value=ds_w)
-        tot_ds.font = Font(name='Calibri', size=10, bold=True)
+        tot_ds.font = Font(name='Calibri', size=12, bold=True)
         tot_ds.alignment = Alignment(horizontal='center', vertical='center')
-        tot = ws.cell(first_r, 12, value=overall)
-        tot.font = Font(name='Calibri', size=10, bold=True)
+        tot_ps = ws.cell(first_r, 12, value=ps_w)
+        tot_ps.font = Font(name='Calibri', size=12, bold=True)
+        tot_ps.alignment = Alignment(horizontal='center', vertical='center')
+        tot = ws.cell(first_r, 13, value=overall)
+        tot.font = Font(name='Calibri', size=12, bold=True)
         tot.alignment = Alignment(horizontal='center', vertical='center')
         ws.cell(first_r, 1).alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
-        ws.cell(first_r, 2).alignment = Alignment(horizontal='left', vertical='center', wrap_text=True)
+        ws.cell(first_r, 2).alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
         ws.cell(first_r, 3).alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
         for rr in range(first_r, last_r + 1):
             for cc in range(1, ncols + 1):
@@ -4203,9 +6395,424 @@ def _dr_write_combine_sheet(
                     b_kw['right'] = block_side
                 ws.cell(rr, cc).border = Border(**b_kw)
 
+    total_row = row + 1
+    ws.merge_cells(start_row=total_row, start_column=1, end_row=total_row, end_column=8)
+    t_lbl = ws.cell(total_row, 1, value='GRAND TOTAL')
+    t_lbl.fill = total_label_fill
+    t_lbl.font = total_label_font
+    t_lbl.alignment = Alignment(horizontal='center', vertical='center')
+    grand_overall = round(grand_eff + grand_ds + grand_ps, 2)
+    total_values = (
+        round(grand_lectures, 2),
+        round(grand_eff, 2),
+        round(grand_ds, 2),
+        round(grand_ps, 2),
+        grand_overall,
+    )
+    for col, val in zip((9, 10, 11, 12, 13), total_values):
+        tc = ws.cell(total_row, col, value=val)
+        tc.fill = total_value_fill
+        tc.font = total_value_font
+        tc.alignment = Alignment(horizontal='center', vertical='center')
+    for cc in range(1, ncols + 1):
+        cell = ws.cell(total_row, cc)
+        b_kw = {'left': thin.left, 'right': thin.right, 'top': thick_sep, 'bottom': block_side}
+        if cc == 1:
+            b_kw['left'] = block_side
+        if cc == ncols:
+            b_kw['right'] = block_side
+        cell.border = Border(**b_kw)
+    ws.row_dimensions[total_row].height = 24
+
     for col_letter, w in zip(
-        'ABCDEFGHIJKL',
-        (6, 32, 10, 8, 12, 8, 10, 26, 12, 14, 12, 14),
+        'ABCDEFGHIJKLM',
+        (6, 38, 10, 8, 12, 8, 10, 24, 12, 14, 12, 12, 14),
+    ):
+        ws.column_dimensions[col_letter].width = w
+
+
+def _dr_write_combine_sheet_departments(
+    ws,
+    departments,
+    week_dates,
+    phase,
+    global_week_num,
+    college_name,
+    *,
+    calendar_dept,
+    counts_override=None,
+    title_line1=None,
+    subtitle_line3=None,
+    hdr_lectures='Total lectures (week)',
+    hdr_overall='Weekly overall effective',
+    doubt_requests_prefetch=None,
+    project_requests_prefetch=None,
+):
+    """WEEKLY COMBINE layout: attendance rows merged across multiple departments (per-row DEPT/SEM from batch).
+
+    doubt_requests_prefetch/project_requests_prefetch: optional accepted rows for date__in week_dates
+    (same depts as export); avoids one SQL query per faculty block when exporting many sheets.
+    """
+    thin = Border(left=Side(style='thin'), right=Side(style='thin'), top=Side(style='thin'), bottom=Side(style='thin'))
+    block_side = Side(style='medium', color='4338CA')
+    thick_sep = Side(style='thick', color='1E293B')
+    title_fill = PatternFill(start_color='3730A3', end_color='3730A3', fill_type='solid')
+    title_font = Font(name='Calibri', size=16, bold=True, color='FFFFFF')
+    college_fill = PatternFill(start_color='0D9488', end_color='0D9488', fill_type='solid')
+    college_font = Font(name='Calibri', size=12, bold=True, color='FFFFFF')
+    meta_fill = PatternFill(start_color='FEF3C7', end_color='FEF3C7', fill_type='solid')
+    meta_font = Font(name='Calibri', size=11, bold=True, color='78350F')
+    hdr_fill_left = PatternFill(start_color='1E40AF', end_color='1E40AF', fill_type='solid')
+    hdr_fill_right = PatternFill(start_color='047857', end_color='047857', fill_type='solid')
+    hdr_font = Font(name='Calibri', size=12, bold=True, color='FFFFFF')
+    data_font = Font(name='Calibri', size=12, color='1F2937')
+    fac_font = Font(name='Calibri', size=12, bold=True, color='1E3A8A')
+    num_font = Font(name='Calibri', size=12, color='111827')
+    num_bold_font = Font(name='Calibri', size=12, bold=True, color='111827')
+    band_fills = [
+        PatternFill(start_color='EFF6FF', end_color='EFF6FF', fill_type='solid'),
+        PatternFill(start_color='ECFDF5', end_color='ECFDF5', fill_type='solid'),
+    ]
+    doubt_total_fill = PatternFill(start_color='D1FAE5', end_color='D1FAE5', fill_type='solid')
+    overall_fill = PatternFill(start_color='FDE047', end_color='FDE047', fill_type='solid')
+    doubt_total_font = Font(name='Calibri', size=12, bold=True, color='065F46')
+    overall_font = Font(name='Calibri', size=12, bold=True, color='854D0E')
+    total_label_fill = PatternFill(start_color='111827', end_color='111827', fill_type='solid')
+    total_value_fill = PatternFill(start_color='FDE68A', end_color='FDE68A', fill_type='solid')
+    total_label_font = Font(name='Calibri', size=12, bold=True, color='FFFFFF')
+    total_value_font = Font(name='Calibri', size=12, bold=True, color='7C2D12')
+    dept_list = [d for d in (departments or []) if d]
+    dept_pks = [d.pk for d in dept_list]
+    agg = (
+        counts_override
+        if counts_override is not None
+        else _dr_aggregate_week_departments(dept_list, week_dates)
+    )
+    fac_ids = {k[0] for k in agg.keys()}
+    batch_ids = {k[1] for k in agg.keys()}
+    subj_ids = {k[2] for k in agg.keys()}
+    fac_objs = {f.id: f for f in Faculty.objects.filter(pk__in=fac_ids).select_related('department')}
+    batch_objs = {b.id: b for b in Batch.objects.filter(pk__in=batch_ids).select_related('department')}
+    sub_objs = {s.id: s for s in Subject.objects.filter(pk__in=subj_ids).select_related('department')}
+    sem_calendar = _dr_semester_for_department(calendar_dept) if calendar_dept else ''
+
+    keys_sorted = sorted(
+        agg.keys(),
+        key=lambda k: (
+            fac_objs[k[0]].full_name.lower() if k[0] in fac_objs else '',
+            batch_objs[k[1]].name if k[1] in batch_objs else '',
+            sub_objs[k[2]].name.lower() if k[2] in sub_objs else '',
+        ),
+    )
+    week_iso_keys = _dr_iso_week_keys_from_dates(week_dates)
+    if doubt_requests_prefetch is not None:
+        doubt_rows_for_week = [
+            dr for dr in doubt_requests_prefetch
+            if dr.date and ((dr.date.isocalendar().year, dr.date.isocalendar().week) in week_iso_keys)
+        ]
+        doubt_fac_ids = {dr.faculty_id for dr in doubt_rows_for_week}
+    else:
+        doubt_rows_for_week = _dr_filter_qs_for_same_iso_weeks(
+            FacultyDoubtRequest.objects.filter(
+                department_id__in=dept_pks,
+                status=FacultyDoubtRequest.STATUS_ACCEPTED,
+            ),
+            week_dates,
+        )
+        doubt_fac_ids = {dr.faculty_id for dr in doubt_rows_for_week}
+    if project_requests_prefetch is not None:
+        project_rows_for_week = [
+            pr for pr in project_requests_prefetch
+            if pr.date and ((pr.date.isocalendar().year, pr.date.isocalendar().week) in week_iso_keys)
+        ]
+        project_fac_ids = {pr.faculty_id for pr in project_rows_for_week}
+    else:
+        project_rows_for_week = _dr_filter_qs_for_same_iso_weeks(
+            FacultyProjectRequest.objects.filter(
+                department_id__in=dept_pks,
+                status=FacultyProjectRequest.STATUS_ACCEPTED,
+            ),
+            week_dates,
+        )
+        project_fac_ids = {pr.faculty_id for pr in project_rows_for_week}
+    for fid in doubt_fac_ids:
+        if fid not in fac_objs:
+            fo = Faculty.objects.filter(pk=fid).select_related('department').first()
+            if fo:
+                fac_objs[fid] = fo
+    for fid in project_fac_ids:
+        if fid not in fac_objs:
+            fo = Faculty.objects.filter(pk=fid).select_related('department').first()
+            if fo:
+                fac_objs[fid] = fo
+
+    if title_line1 is None:
+        title_line1 = 'WEEKLY REPORT — COMBINE'
+    if subtitle_line3 is None:
+        subtitle_line3 = (
+            f'{_dr_phase_label(phase)} — Week {global_week_num} — Sem {sem_calendar} '
+            f'({len(week_dates)} lecture day(s))'
+        )
+
+    ncols = 13
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
+    _t1 = ws.cell(1, 1, value=title_line1)
+    _t1.font = title_font
+    _t1.fill = title_fill
+    _t1.alignment = Alignment(horizontal='center', vertical='center')
+
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ncols)
+    _t2 = ws.cell(2, 1, value=f'COLLEGE NAME : {college_name}')
+    _t2.font = college_font
+    _t2.fill = college_fill
+    _t2.alignment = Alignment(horizontal='center', vertical='center')
+
+    ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=ncols)
+    _t3 = ws.cell(3, 1, value=subtitle_line3)
+    _t3.font = meta_font
+    _t3.fill = meta_fill
+    _t3.alignment = Alignment(horizontal='center', vertical='center')
+
+    ws.row_dimensions[1].height = 34
+    ws.row_dimensions[2].height = 28
+    ws.row_dimensions[3].height = 26
+
+    hdrs = [
+        'Sr No', 'Name of Faculty', 'Short Form', 'Course', 'DEPT', 'SEM', 'DIV', 'SUBJECT',
+        hdr_lectures, 'Total effective load (0.75×)', 'Doubt solving (h)', 'Project solving (h)', hdr_overall,
+    ]
+    for col, h in enumerate(hdrs, start=1):
+        cell = ws.cell(4, col, value=h)
+        cell.font = hdr_font
+        cell.fill = hdr_fill_right if col >= 9 else hdr_fill_left
+        cell.border = thin
+        cell.alignment = Alignment(wrap_text=True, vertical='center', horizontal='center')
+    ws.row_dimensions[4].height = 32
+
+    if not keys_sorted and not doubt_fac_ids and not project_fac_ids:
+        _empty = ws.cell(5, 1, value='No data for this week.')
+        _empty.font = Font(name='Calibri', size=11, italic=True, color='64748B')
+        _empty.fill = PatternFill(start_color='F1F5F9', end_color='F1F5F9', fill_type='solid')
+        return
+
+    all_fac_ids = set(k[0] for k in keys_sorted) | set(doubt_fac_ids) | set(project_fac_ids)
+    merge_groups: dict[str, set[int]] = defaultdict(set)
+    for fid in all_fac_ids:
+        fac_m = fac_objs.get(fid)
+        if not fac_m:
+            merge_groups[f'#{fid}'].add(fid)
+        else:
+            merge_groups[_dr_faculty_short_merge_key(fac_m)].add(fid)
+
+    def _group_sort_key(mk: str) -> tuple:
+        fids_g = merge_groups[mk]
+        names = [
+            (fac_objs[gf].full_name or '').lower()
+            for gf in fids_g
+            if fac_objs.get(gf)
+        ]
+        shorts = [
+            (fac_objs[gf].short_name or '').upper()
+            for gf in fids_g
+            if fac_objs.get(gf)
+        ]
+        return (min(names) if names else '', min(shorts) if shorts else mk, mk)
+
+    group_keys_order = sorted(merge_groups.keys(), key=_group_sort_key)
+
+    def _rep_faculty_combine(group_fids: set[int]) -> Faculty | None:
+        facs = [fac_objs[fid] for fid in group_fids if fac_objs.get(fid)]
+        if not facs:
+            return None
+        return min(facs, key=lambda f: ((f.full_name or '').lower(), f.pk))
+
+    row = 5
+    sr = 0
+    group_idx = 0
+    fallback_dept = (dept_list[0].name or '')[:80] if dept_list else ''
+    grand_lectures = 0.0
+    grand_eff = 0.0
+    grand_ds = 0.0
+    grand_ps = 0.0
+
+    for mk in group_keys_order:
+        ids_in_group = merge_groups[mk]
+        fac_keys = sorted(
+            [k for k in keys_sorted if k[0] in ids_in_group],
+            key=lambda k: (
+                batch_objs[k[1]].name if k[1] in batch_objs else '',
+                sub_objs[k[2]].name.lower() if k[2] in sub_objs else '',
+            ),
+        )
+        fac = _rep_faculty_combine(ids_in_group)
+        if doubt_requests_prefetch is not None:
+            ds_w = round(
+                float(_dr_doubt_hours_for_faculty_group_prefetched(doubt_rows_for_week, ids_in_group, fac_objs)),
+                2,
+            )
+        else:
+            ds_w = round(
+                float(_dr_doubt_hours_for_faculty_group_departments(dept_list, ids_in_group, fac_objs, week_dates)),
+                2,
+            )
+        if project_requests_prefetch is not None:
+            ps_w = round(
+                float(_dr_project_hours_for_faculty_group_prefetched(project_rows_for_week, ids_in_group, fac_objs)),
+                2,
+            )
+        else:
+            ps_w = round(
+                float(_dr_project_hours_for_faculty_group_departments(dept_list, ids_in_group, fac_objs, week_dates)),
+                2,
+            )
+        week_sum = sum(agg[k]['eff'] for k in fac_keys)
+        if not fac_keys and ds_w <= 0 and ps_w <= 0:
+            continue
+        sr += 1
+        grand_lectures += sum(agg[k]['n'] for k in fac_keys)
+        grand_eff += float(week_sum)
+        grand_ds += float(ds_w)
+        grand_ps += float(ps_w)
+        band_fill = band_fills[group_idx % len(band_fills)]
+        group_idx += 1
+        first_r = row
+
+        if not fac_keys:
+            dname = (fac.department.name if fac and fac.department else fallback_dept)
+            sname = (
+                _dr_semester_for_department(fac.department)
+                if fac and fac.department
+                else sem_calendar
+            )
+            ws.cell(row, 1, value=sr)
+            ws.cell(row, 2, value=_dr_faculty_name_cell_text(fac, include_initials_line=False) if fac else '')
+            ws.cell(row, 3, value=fac.short_name if fac else '')
+            ws.cell(row, 4, value='UG')
+            ws.cell(row, 5, value=dname)
+            ws.cell(row, 6, value=sname)
+            ws.cell(row, 7, value='—')
+            ws.cell(row, 8, value='Doubt/Project solving')
+            ws.cell(row, 9, value=0)
+            ws.cell(row, 10, value=0.0)
+            for col in range(1, ncols + 1):
+                cell = ws.cell(row, col)
+                cell.border = thin
+                cell.fill = band_fill
+                if col in (2, 3):
+                    cell.font = fac_font
+                elif col == 1 or col in (9, 10):
+                    cell.font = num_bold_font
+                elif col in (11, 12, 13):
+                    cell.font = num_bold_font
+                else:
+                    cell.font = data_font
+                cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+            row += 1
+        else:
+            for (fid, bid, sid) in fac_keys:
+                cell_agg = agg[(fid, bid, sid)]
+                nlec = cell_agg['n']
+                row_eff = cell_agg['eff']
+                b = batch_objs.get(bid)
+                su = sub_objs.get(sid)
+                bd = b.department if b else None
+                dname = (bd.name if bd else fallback_dept)[:80]
+                sname = _dr_semester_for_department(bd) if bd else sem_calendar
+                ws.cell(row, 1, value=sr)
+                ws.cell(row, 2, value=_dr_faculty_name_cell_text(fac, include_initials_line=False) if fac else '')
+                ws.cell(row, 3, value=fac.short_name if fac else '')
+                ws.cell(row, 4, value='UG')
+                ws.cell(row, 5, value=dname)
+                ws.cell(row, 6, value=sname)
+                ws.cell(row, 7, value=b.name if b else '')
+                ws.cell(row, 8, value=su.name if su else '')
+                ws.cell(row, 9, value=nlec)
+                ws.cell(row, 10, value=round(row_eff, 2))
+                for col in range(1, ncols + 1):
+                    cell = ws.cell(row, col)
+                    cell.border = thin
+                    cell.fill = band_fill
+                    if col in (2, 3):
+                        cell.font = fac_font
+                    elif col == 1 or col in (9, 10):
+                        cell.font = num_bold_font
+                    elif col in (11, 12, 13):
+                        cell.font = num_bold_font
+                    else:
+                        cell.font = data_font
+                    cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+                row += 1
+        last_r = row - 1
+        overall = round(week_sum + ds_w + ps_w, 2)
+        if last_r > first_r:
+            ws.merge_cells(start_row=first_r, start_column=1, end_row=last_r, end_column=1)
+            ws.merge_cells(start_row=first_r, start_column=2, end_row=last_r, end_column=2)
+            ws.merge_cells(start_row=first_r, start_column=3, end_row=last_r, end_column=3)
+            ws.merge_cells(start_row=first_r, start_column=11, end_row=last_r, end_column=11)
+            ws.merge_cells(start_row=first_r, start_column=12, end_row=last_r, end_column=12)
+            ws.merge_cells(start_row=first_r, start_column=13, end_row=last_r, end_column=13)
+        tot_ds = ws.cell(first_r, 11, value=ds_w)
+        tot_ds.font = doubt_total_font
+        tot_ds.fill = doubt_total_fill
+        tot_ds.alignment = Alignment(horizontal='center', vertical='center')
+        tot_ps = ws.cell(first_r, 12, value=ps_w)
+        tot_ps.font = doubt_total_font
+        tot_ps.fill = doubt_total_fill
+        tot_ps.alignment = Alignment(horizontal='center', vertical='center')
+        tot = ws.cell(first_r, 13, value=overall)
+        tot.font = overall_font
+        tot.fill = overall_fill
+        tot.alignment = Alignment(horizontal='center', vertical='center')
+        ws.cell(first_r, 1).alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        ws.cell(first_r, 2).alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        ws.cell(first_r, 3).alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        for rr in range(first_r, last_r + 1):
+            for cc in range(1, ncols + 1):
+                b_kw = {'left': thin.left, 'right': thin.right, 'top': thin.top, 'bottom': thin.bottom}
+                if rr == first_r:
+                    b_kw['top'] = block_side
+                if rr == last_r:
+                    b_kw['bottom'] = thick_sep
+                elif rr < last_r:
+                    b_kw['bottom'] = thin.bottom
+                if cc == 1:
+                    b_kw['left'] = block_side
+                if cc == ncols:
+                    b_kw['right'] = block_side
+                ws.cell(rr, cc).border = Border(**b_kw)
+
+    total_row = row + 1
+    ws.merge_cells(start_row=total_row, start_column=1, end_row=total_row, end_column=8)
+    t_lbl = ws.cell(total_row, 1, value='GRAND TOTAL')
+    t_lbl.fill = total_label_fill
+    t_lbl.font = total_label_font
+    t_lbl.alignment = Alignment(horizontal='center', vertical='center')
+    grand_overall = round(grand_eff + grand_ds + grand_ps, 2)
+    total_values = (
+        round(grand_lectures, 2),
+        round(grand_eff, 2),
+        round(grand_ds, 2),
+        round(grand_ps, 2),
+        grand_overall,
+    )
+    for col, val in zip((9, 10, 11, 12, 13), total_values):
+        tc = ws.cell(total_row, col, value=val)
+        tc.fill = total_value_fill
+        tc.font = total_value_font
+        tc.alignment = Alignment(horizontal='center', vertical='center')
+    for cc in range(1, ncols + 1):
+        cell = ws.cell(total_row, cc)
+        b_kw = {'left': thin.left, 'right': thin.right, 'top': thick_sep, 'bottom': block_side}
+        if cc == 1:
+            b_kw['left'] = block_side
+        if cc == ncols:
+            b_kw['right'] = block_side
+        cell.border = Border(**b_kw)
+    ws.row_dimensions[total_row].height = 24
+
+    for col_letter, w in zip(
+        'ABCDEFGHIJKLM',
+        (6, 38, 10, 8, 12, 8, 10, 24, 12, 14, 12, 12, 14),
     ):
         ws.column_dimensions[col_letter].width = w
 
@@ -4213,8 +6820,7 @@ def _dr_write_combine_sheet(
 def _build_daily_report_phase_workbook(dept, phase):
     """One sheet per week in phase (weekly combine only) + final phase-wide combined sheet."""
     college_name = getattr(settings, 'COLLEGE_DISPLAY_NAME', 'L.J. INSTITUTE OF ENGINEERING AND TECHNOLOGY')
-    phases = ['T1', 'T2', 'T3', 'T4']
-    week_map = {p: _compile_phase_weeks_date_objects(dept, p) for p in phases}
+    week_map = _dr_phase_weeks_map_with_after_phases(dept)
     phase_week_offsets = _get_phase_week_offsets(week_map)
     weeks_in_phase = week_map.get(phase, [])
     wb = Workbook()
@@ -4223,7 +6829,7 @@ def _build_daily_report_phase_workbook(dept, phase):
     sem = _dr_semester_for_department(dept)
     for week_idx, week_dates in enumerate(weeks_in_phase):
         global_week_num = phase_week_offsets.get(phase, 0) + week_idx + 1
-        ws = wb.create_sheet(title=f'Week-{global_week_num}'[:31])
+        ws = wb.create_sheet(title=_dr_week_sheet_title(phase, week_idx))
         _dr_write_combine_sheet(
             ws,
             dept,
@@ -4233,7 +6839,7 @@ def _build_daily_report_phase_workbook(dept, phase):
             college_name,
             title_line1='WEEKLY COMBINE',
             subtitle_line3=(
-                f'{phase} — Week {global_week_num} — Sem {sem} '
+                f'{_dr_phase_label(phase)} — Week {global_week_num} — Sem {sem} '
                 f'({len(week_dates)} lecture day(s))'
             ),
         )
@@ -4251,7 +6857,7 @@ def _build_daily_report_phase_workbook(dept, phase):
         counts_override=counts_phase,
         title_line1='PHASE COMBINE — ALL WEEKS',
         subtitle_line3=(
-            f'{phase} — Full phase — Sem {sem} '
+            f'{_dr_phase_label(phase)} — Full phase — Sem {sem} '
             f'({len(all_phase_dates)} lecture day(s), {len(weeks_in_phase)} week(s))'
         ),
         hdr_lectures='Total lectures (phase)',
@@ -4263,18 +6869,17 @@ def _build_daily_report_phase_workbook(dept, phase):
 def _build_daily_report_phases_range_workbook(dept, phases_included):
     """One combine sheet per week (global Week-1…N) across consecutive phases, then one Combined for the full date range."""
     college_name = getattr(settings, 'COLLEGE_DISPLAY_NAME', 'L.J. INSTITUTE OF ENGINEERING AND TECHNOLOGY')
-    all_phases = ['T1', 'T2', 'T3', 'T4']
-    week_map = {p: _compile_phase_weeks_date_objects(dept, p) for p in all_phases}
+    week_map = _dr_phase_weeks_map_with_after_phases(dept)
     phase_week_offsets = _get_phase_week_offsets(week_map)
     wb = Workbook()
     wb.remove(wb.active)
     all_range_dates = []
     sem = _dr_semester_for_department(dept)
-    label_range = '+'.join(phases_included)
+    label_range = ' + '.join(_dr_phase_label(p) for p in phases_included)
     for phase in phases_included:
         for week_idx, week_dates in enumerate(week_map.get(phase, [])):
             global_week_num = phase_week_offsets.get(phase, 0) + week_idx + 1
-            ws = wb.create_sheet(title=f'Week-{global_week_num}'[:31])
+            ws = wb.create_sheet(title=_dr_week_sheet_title(phase, week_idx))
             _dr_write_combine_sheet(
                 ws,
                 dept,
@@ -4284,7 +6889,7 @@ def _build_daily_report_phases_range_workbook(dept, phases_included):
                 college_name,
                 title_line1='WEEKLY COMBINE',
                 subtitle_line3=(
-                    f'{phase} — Week {global_week_num} — Sem {sem} '
+                    f'{_dr_phase_label(phase)} — Week {global_week_num} — Sem {sem} '
                     f'({len(week_dates)} lecture day(s))'
                 ),
             )
@@ -4344,8 +6949,8 @@ def daily_report_export(request):
             alt = get_department_if_in_active_institute_semester(request, dept_override)
             if alt:
                 dept = alt
-    phases = ['T1', 'T2', 'T3', 'T4']
-    week_map = {p: _compile_phase_weeks_date_objects(dept, p) for p in phases}
+    week_map = _dr_phase_weeks_map_with_after_phases(dept)
+    phases = list(week_map.keys())
     phase_week_offsets = _get_phase_week_offsets(week_map)
     week_map_serial = {p: [[d.isoformat() for d in w] for w in week_map[p]] for p in phases}
     phase_weeks_list = []
@@ -4359,6 +6964,7 @@ def daily_report_export(request):
     ctx = {
         'department': dept,
         'phases': phases,
+        'phase_options': [{'value': p, 'label': _dr_phase_label(p)} for p in phases],
         'phase_weeks_list': phase_weeks_list,
         'week_map_json': json.dumps(week_map_serial),
         'phase_week_offsets_json': json.dumps(phase_week_offsets),
@@ -4384,15 +6990,16 @@ def daily_report_excel(request):
             if alt:
                 dept = alt
 
-    phases = ['T1', 'T2', 'T3', 'T4']
+    week_map_all = _dr_phase_weeks_map_with_after_phases(dept)
+    phases = list(week_map_all.keys())
     safe_dept = re.sub(r'[^\w\-]+', '_', (dept.name or 'dept')[:40])
     sem_tag = re.sub(r'[^\w\-]+', '', _dr_semester_for_department(dept)) or 'Sem'
     report_scope = (request.GET.get('report_scope') or 'week').lower().strip()
 
     range_scope_phases = {
-        'range_t1_t2': ['T1', 'T2'],
-        'range_t1_t2_t3': ['T1', 'T2', 'T3'],
-        'range_all': ['T1', 'T2', 'T3', 'T4'],
+        'range_t1_t2': ['T1', 'AFTER_T1', 'T2'],
+        'range_t1_t2_t3': ['T1', 'AFTER_T1', 'T2', 'AFTER_T2', 'T3'],
+        'range_all': ['T1', 'AFTER_T1', 'T2', 'AFTER_T2', 'T3', 'AFTER_T3', 'T4', 'AFTER_T4'],
     }
     range_fname_tag = {
         'range_t1_t2': 'T1plusT2',
@@ -4402,7 +7009,7 @@ def daily_report_excel(request):
 
     if report_scope in range_scope_phases:
         phases_subset = range_scope_phases[report_scope]
-        week_map_chk = {p: _compile_phase_weeks_date_objects(dept, p) for p in phases}
+        week_map_chk = week_map_all
         if sum(len(week_map_chk.get(p, [])) for p in phases_subset) == 0:
             messages.error(
                 request,
@@ -4418,7 +7025,7 @@ def daily_report_excel(request):
             return redirect('core:daily_report_export')
 
         if report_scope == 'phase':
-            week_map_chk = {p: _compile_phase_weeks_date_objects(dept, p) for p in phases}
+            week_map_chk = week_map_all
             if not week_map_chk.get(phase):
                 messages.error(request, 'No weeks in this phase. Set term phases and schedule.')
                 return redirect('core:daily_report_export')
@@ -4431,7 +7038,7 @@ def daily_report_excel(request):
             except (TypeError, ValueError):
                 messages.error(request, 'Select a week.')
                 return redirect('core:daily_report_export')
-            week_map = {p: _compile_phase_weeks_date_objects(dept, p) for p in phases}
+            week_map = week_map_all
             weeks = week_map.get(phase, [])
             if not weeks:
                 messages.error(request, 'No weeks in this phase. Set term phases and schedule.')
@@ -6311,6 +8918,8 @@ def admin_analytics_at_risk_excel(request):
 def _get_phase_week_offsets(week_map):
     """Return {phase: offset} so global week num = offset + week_idx + 1. T1=1,2,3; T2=4,5,6...; sequential across phases."""
     phases = ['T1', 'T2', 'T3', 'T4']
+    if not all(p in week_map for p in phases):
+        phases = list(week_map.keys())
     offsets = {}
     cum = 0
     for p in phases:
@@ -6367,6 +8976,115 @@ def _compile_phase_weeks_date_objects(dept, phase):
     if week:
         weeks.append(week)
     return weeks
+
+
+def _add_months(d: date, months: int) -> date:
+    """Add calendar months while clamping day to month end."""
+    m = d.month - 1 + int(months)
+    y = d.year + (m // 12)
+    m = (m % 12) + 1
+    day = min(d.day, calendar.monthrange(y, m)[1])
+    return date(y, m, day)
+
+
+def _dr_phase_label(phase: str) -> str:
+    labels = {
+        'AFTER_T1': 'After T1',
+        'AFTER_T2': 'After T2',
+        'AFTER_T3': 'After T3',
+        'AFTER_T4': 'After T4',
+    }
+    return labels.get(phase, phase)
+
+
+def _dr_week_sheet_title(phase: str, week_index_0based: int) -> str:
+    """
+    Excel tab title for DR week sheets.
+    Example: 'After T1 - Week 1'
+    """
+    try:
+        week_num = int(week_index_0based) + 1
+    except (TypeError, ValueError):
+        week_num = 1
+    return f'{_dr_phase_label(phase)} - Week {week_num}'[:31]
+
+
+def _dr_phase_weeks_map_with_after_phases(dept):
+    """
+    DR-only phase weeks:
+    T1, After T1, T2, After T2, T3, After T3, T4, After T4(+3 months).
+    """
+    tp = TermPhase.objects.filter(department=dept).first()
+    out = OrderedDict(
+        (k, []) for k in ('T1', 'AFTER_T1', 'T2', 'AFTER_T2', 'T3', 'AFTER_T3', 'T4', 'AFTER_T4')
+    )
+    if not tp:
+        return out
+
+    from core.schedule_utils import get_all_schedule_days
+
+    days_set = get_all_schedule_days(dept) or _effective_day_set_for_dept(dept, datetime.now().date())
+    days_set = {d.lower() for d in days_set if d}
+    if not days_set:
+        return out
+    holidays = get_all_holiday_dates(dept)
+
+    def _collect_weeks(start_d, end_d, *, combine_as_single=False):
+        if not start_d or not end_d or end_d < start_d:
+            return []
+        dates = []
+        cur = start_d
+        while cur <= end_d:
+            if cur not in holidays and cur.strftime('%A').lower() in days_set:
+                dates.append(cur)
+            cur += timedelta(days=1)
+        dates = sorted(dates)
+        if combine_as_single:
+            return [dates] if dates else []
+        weeks = []
+        week = []
+        last_w = None
+        for d0 in dates:
+            w = d0.isocalendar()[1]
+            if last_w is not None and w != last_w and week:
+                weeks.append(week)
+                week = []
+            week.append(d0)
+            last_w = w
+        if week:
+            weeks.append(week)
+        return weeks
+
+    t1s, t1e = tp.t1_start, tp.t1_end
+    t2s, t2e = tp.t2_start, tp.t2_end
+    t3s, t3e = tp.t3_start, tp.t3_end
+    t4s, t4e = tp.t4_start, tp.t4_end
+
+    out['T1'] = _collect_weeks(t1s, t1e)
+    out['AFTER_T1'] = _collect_weeks(
+        t1e + timedelta(days=1) if t1e else None,
+        t2s - timedelta(days=1) if t2s else None,
+        combine_as_single=True,
+    )
+    out['T2'] = _collect_weeks(t2s, t2e)
+    out['AFTER_T2'] = _collect_weeks(
+        t2e + timedelta(days=1) if t2e else None,
+        t3s - timedelta(days=1) if t3s else None,
+        combine_as_single=True,
+    )
+    out['T3'] = _collect_weeks(t3s, t3e)
+    out['AFTER_T3'] = _collect_weeks(
+        t3e + timedelta(days=1) if t3e else None,
+        t4s - timedelta(days=1) if t4s else None,
+        combine_as_single=True,
+    )
+    out['T4'] = _collect_weeks(t4s, t4e)
+    out['AFTER_T4'] = _collect_weeks(
+        t4e + timedelta(days=1) if t4e else None,
+        _add_months(t4e, 3) if t4e else None,
+        combine_as_single=True,
+    )
+    return out
 
 
 @login_required
@@ -6670,10 +9388,27 @@ def _build_slot_subject_cache(batch, cum_dates, batch_scheduled):
     adj_map = {(a['date'], a['time_slot']): (a['new_subject__name'] or 'N/A') for a in adj_list}
     extra_list = list(ExtraLecture.objects.filter(batch=batch, date__in=cum_dates).select_related('subject').values('date', 'time_slot', 'subject__name'))
     extra_map = {(a['date'], a['time_slot']): (a['subject__name'] or 'N/A') for a in extra_list}
+    merge_map = {}
+    merge_rows = list(
+        LectureMerge.objects.filter(
+            date__in=cum_dates,
+            guest_batch=batch,
+            guest_time_slot__in=all_slots,
+        ).select_related('host_batch', 'guest_original_subject')
+    )
+    for m in merge_rows:
+        host_ts = (m.host_time_slot or '').strip()
+        guest_ts = (m.guest_time_slot or '').strip()
+        _hf, host_subj = get_faculty_subject_for_slot(m.date, m.host_batch, host_ts)
+        merge_map[(m.date, guest_ts)] = (
+            host_subj.name if host_subj else (m.guest_original_subject.name if m.guest_original_subject else 'N/A')
+        )
     for (d, slot) in batch_scheduled:
         key = (d, slot)
         if key in extra_map:
             cache[key] = extra_map[key]
+        elif key in merge_map:
+            cache[key] = merge_map[key]
         elif key in adj_map:
             cache[key] = adj_map[key]
         else:
@@ -6814,13 +9549,23 @@ def student_analytics(request):
     else:
         return redirect('accounts:role_redirect')
     phases = ['T1', 'T2', 'T3', 'T4']
-    phase = request.GET.get('phase', 'T1')
+    phase = (request.GET.get('phase', 'T1') or 'T1').strip().upper()
+    if phase not in phases:
+        phase = 'T1'
     week_str = request.GET.get('week')
     batch_id = request.GET.get('batch_id')
     roll_search = request.GET.get('roll_search', '').strip()
-    week_map = {p: _compile_phase_weeks_date_objects(dept, p) for p in phases}
+    # Performance: compute only phases needed for current selection (T1..selected phase),
+    # instead of all four phases on every sidebar click.
+    phase_idx = phases.index(phase)
+    needed_phases = phases[: phase_idx + 1]
+    week_map = {p: _compile_phase_weeks_date_objects(dept, p) for p in needed_phases}
     weeks_list = week_map.get(phase, [])
-    phase_week_offsets = _get_phase_week_offsets(week_map)
+    phase_week_offsets = {}
+    _offset = 0
+    for p in phases:
+        phase_week_offsets[p] = _offset
+        _offset += len(week_map.get(p, []))
     week_idx = 0
     if week_str is not None:
         try:
@@ -6872,8 +9617,6 @@ def student_analytics(request):
         'week_idx': week_idx,
         'global_week_num': global_week_num,
         'week_range': week_range,
-        'week_map': week_map,
-        'phase_week_offsets': phase_week_offsets,
         'week_options': week_options,
         'batches': batches,
         'batches_from_all_depts': batches_from_all_depts,
@@ -8083,6 +10826,891 @@ def admin_marks_compile_subject_all_departments_excel(request):
     return _exam_admin_excel_response(bio, 'marks_subject_wise_all_departments.xlsx')
 
 
+def _is_practical_subject_name(name: str) -> bool:
+    t = (name or '').strip().upper()
+    return any(k in t for k in ('PRACT', 'LAB', 'VIVA'))
+
+
+def _marksheet_phase_slot_name(name: str) -> str:
+    t = (name or '').strip().upper()
+    if t == 'SEE':
+        return 'T4'
+    return t
+
+
+def _build_marksheet_batch_attendance_percent_map(dept, batch, students_in_batch, upto_phase='T4'):
+    """
+    Fast cumulative attendance map for marksheet report.
+    Returns: {roll_no_str: {NORM_SUBJECT: 'xx.xx', ...}, ...}
+    """
+    if not batch or not students_in_batch:
+        return {}
+    _, _, phase_dates = _student_phase_weeks_and_dates(dept, batch)
+    phase_chain = ['T1', 'T2', 'T3', 'T4']
+    upto = (upto_phase or 'T4').strip().upper()
+    if upto not in phase_chain:
+        upto = 'T4'
+    upto_idx = phase_chain.index(upto)
+    cum_dates = set()
+    for i in range(upto_idx + 1):
+        cum_dates.update(phase_dates.get(phase_chain[i], []))
+    if not cum_dates:
+        return {}
+
+    cancelled_set = get_cancelled_lectures_set(dept)
+    batch_scheduled = set()
+    _add_batch_schedule_pairs_for_attendance(
+        dept, batch, cum_dates, batch_scheduled, cancelled_set
+    )
+    slot_subj_cache = _build_slot_subject_cache(batch, cum_dates, batch_scheduled)
+
+    held_by_subj = defaultdict(int)
+    for d0, slot in batch_scheduled:
+        subj = (slot_subj_cache.get((d0, slot), '') or '').strip()
+        nsub = re.sub(r'\s+', ' ', subj).strip().upper()
+        if nsub:
+            held_by_subj[nsub] += 1
+    if not held_by_subj:
+        return {}
+
+    roll_set = {str(s.roll_no) for s in students_in_batch}
+    absent_counts = defaultdict(lambda: defaultdict(int))
+    for att in FacultyAttendance.objects.filter(
+        batch=batch, date__in=cum_dates
+    ).only('date', 'lecture_slot', 'absent_roll_numbers'):
+        key = (att.date, att.lecture_slot)
+        subj = (slot_subj_cache.get(key, '') or '').strip()
+        nsub = re.sub(r'\s+', ' ', subj).strip().upper()
+        if not nsub:
+            continue
+        for roll in (x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()):
+            if roll in roll_set:
+                absent_counts[roll][nsub] += 1
+
+    out = {}
+    for s in students_in_batch:
+        roll = str(s.roll_no)
+        per_subj = {}
+        abs_map = absent_counts.get(roll, {})
+        for nsub, held in held_by_subj.items():
+            held_i = int(held or 0)
+            abs_i = int(abs_map.get(nsub) or 0)
+            attd_i = max(0, held_i - abs_i)
+            pct = round((attd_i / held_i) * 100, 2) if held_i else 0.0
+            per_subj[nsub] = f'{pct:.2f}'
+        out[roll] = per_subj
+    return out
+
+
+def _read_marksheet_upload_blocks(ws):
+    def _txt(v):
+        return re.sub(r'\s+', ' ', str(v or '')).strip()
+
+    max_col = int(ws.max_column or 0)
+    fixed_labels = {
+        'NAME', 'ENROLLMENT', 'MENTOR NAME', 'BATCH',
+        'SPI', 'CPI', 'BONUS DIFF', 'EXTRA BONUS',
+        'ATTENDANCE BONUS (THEORY)', 'ATTENDANCE BONUS (PRACTICAL)',
+    }
+    def _norm_hdr(s: str) -> str:
+        s = (s or '').strip().upper()
+        s = s.replace('ATTDANCE', 'ATTENDANCE')
+        s = re.sub(r'\s+', ' ', s)
+        return s
+    fixed_col_by_name = {}
+    blocks = []
+    c = 1
+    while c <= max_col:
+        h1 = _txt(ws.cell(1, c).value)
+        h2 = _txt(ws.cell(2, c).value)
+        h1u = _norm_hdr(h1)
+        h2u = _norm_hdr(h2)
+        if h1u in fixed_labels or h2u in fixed_labels:
+            fixed_col_by_name[h1u if h1u in fixed_labels else h2u] = c
+            c += 1
+            continue
+        if h1 and h2u in {'T1', 'T2', 'T3', 'T4', 'T-1 CCE', 'T-2 CCE', 'T-3 CCE', 'T-4 SEE'}:
+            blocks.append({'subject': h1, 'kind': 'theory', 'start_col': c})
+            c += 7
+            continue
+        if h1 and ('-PRACTICAL' in h1u or 'PRACTICAL' in h1u) and ('TOTAL CCE' in h2u or 'TOTAL PRACTICAL' in h2u):
+            subj = re.sub(r'\s*-\s*PRACTICAL\s*$', '', h1, flags=re.IGNORECASE).strip()
+            blocks.append({'subject': subj, 'kind': 'practical', 'start_col': c})
+            c += 2
+            continue
+        c += 1
+    return fixed_col_by_name, blocks
+
+
+def _parse_marksheet_upload_worksheet(ws):
+    fixed_col_by_name, blocks = _read_marksheet_upload_blocks(ws)
+    by_enroll = OrderedDict()
+
+    def _cell(r, c):
+        return ws.cell(r, c).value if c else None
+
+    for r in range(3, int(ws.max_row or 0) + 1):
+        enrollment = normalize_enrollment(_cell(r, fixed_col_by_name.get('ENROLLMENT')))
+        name = str(_cell(r, fixed_col_by_name.get('NAME')) or '').strip()
+        if not enrollment and not name:
+            continue
+        if not enrollment:
+            continue
+        row_obj = {
+            'spi': _cell(r, fixed_col_by_name.get('SPI')),
+            'cpi': _cell(r, fixed_col_by_name.get('CPI')),
+            'bonus_diff': _cell(r, fixed_col_by_name.get('BONUS DIFF')),
+            'extra_bonus': _cell(r, fixed_col_by_name.get('EXTRA BONUS')),
+            'att_bonus_theory': _cell(r, fixed_col_by_name.get('ATTENDANCE BONUS (THEORY)')),
+            'att_bonus_practical': _cell(r, fixed_col_by_name.get('ATTENDANCE BONUS (PRACTICAL)')),
+            'subjects': OrderedDict(),
+        }
+        for b in blocks:
+            subj_norm = re.sub(r'\s+', ' ', (b['subject'] or '')).strip().upper()
+            if not subj_norm:
+                continue
+            start = int(b['start_col'])
+            if b['kind'] == 'theory':
+                row_obj['subjects'].setdefault(subj_norm, {})['theory'] = {
+                    'label': b['subject'],
+                    't1': _cell(r, start),
+                    't2': _cell(r, start + 1),
+                    't3': _cell(r, start + 2),
+                    't4': _cell(r, start + 3),
+                    'total': _cell(r, start + 4),
+                    'final_total': _cell(r, start + 5),
+                    'attendance': _cell(r, start + 6),
+                }
+            else:
+                row_obj['subjects'].setdefault(subj_norm, {})['practical'] = {
+                    'label': b['subject'],
+                    'total': _cell(r, start),
+                    'final_total': _cell(r, start + 1),
+                }
+        by_enroll[enrollment] = row_obj
+    return by_enroll
+
+
+def _sif_sem_marksheet_row_numbers(section_meta: dict):
+    editable = set(section_meta.get('editable_keys') or [])
+    rows = sorted(
+        {
+            int(m.group(1))
+            for k in editable
+            for m in [re.match(r'^R(\d+)C1$', k)]
+            if m and int(m.group(1)) >= 6
+        }
+    )
+    row_cells = {}
+    for row in section_meta.get('rows') or []:
+        rnum = int(row.get('r') or 0)
+        if not rnum:
+            continue
+        row_cells[rnum] = {
+            c.get('key'): (c.get('text') or '')
+            for c in (row.get('cells') or [])
+            if not c.get('skip')
+        }
+    theory_rows = []
+    practical_rows = []
+    for r in rows:
+        c1_txt = str((row_cells.get(r, {}).get(f'R{r}C1') or '')).lower()
+        c3_txt = str((row_cells.get(r, {}).get(f'R{r}C3') or '')).strip()
+        is_pr = ('- pr' in c1_txt) or ('-pr' in c1_txt) or (c3_txt in {'-', '–', '—', '―'})
+        (practical_rows if is_pr else theory_rows).append(r)
+    return theory_rows, practical_rows
+
+
+def _sif_apply_uploaded_semester_marksheet_row(student, section_meta, section_key, parsed_row):
+    editable = set(section_meta.get('editable_keys') or [])
+    rec = StudentSifRecord.objects.filter(student=student, section_key=section_key).first()
+    out = dict(rec.payload) if rec and isinstance(rec.payload, dict) else {}
+
+    def _fmt(v):
+        if v is None:
+            return ''
+        try:
+            dv = Decimal(str(v))
+            if dv == dv.to_integral():
+                return str(int(dv))
+            return format(dv.normalize(), 'f')
+        except Exception:
+            return str(v).strip()
+
+    def _set(k, v, allow_noneditable=False):
+        if k in editable or allow_noneditable:
+            out[k] = _fmt(v)
+
+    theory_rows, practical_rows = _sif_sem_marksheet_row_numbers(section_meta)
+    subject_items = list((parsed_row.get('subjects') or {}).items())
+    for i, (_nsub, sd) in enumerate(subject_items):
+        th = (sd or {}).get('theory') or {}
+        pr = (sd or {}).get('practical') or {}
+        label = (th.get('label') or pr.get('label') or _nsub).strip()
+        if i < len(theory_rows):
+            r = theory_rows[i]
+            _set(f'R{r}C1', label)
+            _set(f'R{r}C3', th.get('t1'))
+            _set(f'R{r}C4', th.get('t2'))
+            _set(f'R{r}C5', th.get('t3'))
+            _set(f'R{r}C6', th.get('t4'))
+            _set(f'R{r}C7', th.get('total'))
+            _set(f'R{r}C8', th.get('final_total'))
+            _set(f'R{r}C9', th.get('attendance'))
+        if i < len(practical_rows):
+            r = practical_rows[i]
+            _set(f'R{r}C1', f'{label} - Pr')
+            _set(f'R{r}C3', '-')
+            _set(f'R{r}C4', '-')
+            _set(f'R{r}C5', '-')
+            _set(f'R{r}C6', '-')
+            _set(f'R{r}C7', pr.get('total'))
+            _set(f'R{r}C8', pr.get('final_total'))
+
+    _set('R22C19', parsed_row.get('spi'))
+    _set('R23C19', parsed_row.get('cpi'))
+    th_bonus = _fmt(parsed_row.get('att_bonus_theory'))
+    pr_bonus = _fmt(parsed_row.get('att_bonus_practical'))
+    ex_bonus = _fmt(parsed_row.get('extra_bonus'))
+    bonus_diff = _fmt(parsed_row.get('bonus_diff'))
+    _set(
+        'R22C3',
+        'Total Theory Marks ( CCE + SEE ) + Attendance Bonus ( '
+        f'{th_bonus} Marks ) + HoD Bonus ( 0 / 1 / 2 Marks ) for students fail in one subject only + '
+        f'Extra {ex_bonus} Marks for students passing in all subjects - Bonus Deduction ({bonus_diff} Marks ) for shortfall in attendance',
+        allow_noneditable=True,
+    )
+    _set(
+        'R23C3',
+        'Total Practical Marks ( SEE ) + Attendance Bonus ( '
+        f'{pr_bonus} Marks ) + HoD Bonus ( 0 / 1 / 2 Marks ) for students fail in one subject only',
+        allow_noneditable=True,
+    )
+    return out
+
+
+@login_required
+def admin_marksheet_report_excel(request):
+    """HOD / super admin: wide marksheet report (subject blocks + phase columns) for the active department."""
+    if not user_can_admin(request):
+        return redirect('core:admin_dashboard')
+    if not _user_can_compiled_marksheet_excel(request):
+        messages.error(request, 'Only HOD or super admin can download compiled marksheets.')
+        return redirect('core:admin_performance_students')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'Select a department first.')
+        return redirect('core:admin_dashboard')
+
+    students = list(
+        Student.objects.filter(department=dept)
+        .select_related('batch', 'mentor')
+    )
+    students.sort(key=lambda s: (s.batch.name if s.batch else '', _roll_sort_key(s)))
+    students_by_batch = defaultdict(list)
+    for s in students:
+        if s.batch_id:
+            students_by_batch[s.batch_id].append(s)
+
+    phase_names = {p.name for p in sort_exam_phases(ExamPhase.objects.filter(department=dept))}
+    allowed_phase_names = [p for p in phase_names if _marksheet_phase_slot_name(p) in ('T1', 'T2', 'T3', 'T4')]
+    marks_qs = StudentMark.objects.filter(
+        student__in=students,
+        exam_phase__department=dept,
+        exam_phase__name__in=allowed_phase_names,
+    ).select_related('student', 'subject', 'exam_phase')
+
+    marks_map = defaultdict(lambda: defaultdict(dict))
+    subject_display_by_norm = {}
+    for mk in marks_qs:
+        phase_slot = _marksheet_phase_slot_name(mk.exam_phase.name)
+        if phase_slot not in ('T1', 'T2', 'T3', 'T4'):
+            continue
+        subj_label = (mk.subject.name or '').strip()
+        nsub = re.sub(r'\s+', ' ', subj_label).strip().upper()
+        if not nsub:
+            continue
+        subject_display_by_norm[nsub] = subj_label
+        marks_map[mk.student_id][nsub][phase_slot] = normalize_student_mark(mk.marks_obtained)
+
+    # Keep configured subject order first, then any extra that appeared only in marks.
+    ordered_norm_subjects = []
+    for eps in ExamPhaseSubject.objects.filter(exam_phase__department=dept).select_related('subject').order_by('subject__name'):
+        nsub = re.sub(r'\s+', ' ', (eps.subject.name or '')).strip().upper()
+        if nsub and nsub not in ordered_norm_subjects:
+            ordered_norm_subjects.append(nsub)
+            subject_display_by_norm.setdefault(nsub, eps.subject.name)
+    for nsub in sorted(subject_display_by_norm.keys()):
+        if nsub not in ordered_norm_subjects:
+            ordered_norm_subjects.append(nsub)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Marksheet Report'
+
+    thin = Border(left=Side(style='thin'), right=Side(style='thin'), top=Side(style='thin'), bottom=Side(style='thin'))
+    low_fill = PatternFill(start_color='FECACA', end_color='FECACA', fill_type='solid')
+    fixed_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    hdr_font = Font(bold=True, color='FFFFFF')
+    hdr_align = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    subject_color_palette = [
+        '4F46E5', '0EA5A4', '2563EB', '9333EA', 'DC2626', '0F766E', 'B45309', 'BE185D', '1D4ED8', '7C3AED'
+    ]
+
+    fixed_headers = [
+        'Name', 'Enrollment', 'Branch', 'MENTOR NAME', 'Batch',
+        'SPI', 'CPI', 'Bonus Diff', 'Extra Bonus', 'Attendance Bonus (Theory)', 'Attendance Bonus (Practical)',
+    ]
+
+    attendance_pct_by_roll = {}
+    for batch_id, batch_students in students_by_batch.items():
+        b = batch_students[0].batch if batch_students else None
+        attendance_pct_by_roll.update(
+            _build_marksheet_batch_attendance_percent_map(
+                dept,
+                b,
+                batch_students,
+                upto_phase='T4',
+            )
+        )
+
+    def _safe_sheet_title(name: str) -> str:
+        cleaned = re.sub(r'[\[\]\*\:/\\\?]', '_', (name or '').strip()) or 'Branch'
+        return cleaned[:31]
+
+    def _write_marksheet_sheet(target_ws, sheet_students):
+        col = 1
+        for h in fixed_headers:
+            target_ws.merge_cells(start_row=1, start_column=col, end_row=2, end_column=col)
+            c = target_ws.cell(1, col, h)
+            c.fill = fixed_fill
+            c.font = hdr_font
+            c.alignment = hdr_align
+            c.border = thin
+            target_ws.cell(2, col).border = thin
+            col += 1
+
+        subject_col_meta = []
+        for subj_idx, nsub in enumerate(ordered_norm_subjects):
+            label = subject_display_by_norm.get(nsub) or nsub
+            subj_fill = PatternFill(
+                start_color=subject_color_palette[subj_idx % len(subject_color_palette)],
+                end_color=subject_color_palette[subj_idx % len(subject_color_palette)],
+                fill_type='solid',
+            )
+
+            start_col = col
+            end_col = col + 6
+            target_ws.merge_cells(start_row=1, start_column=start_col, end_row=1, end_column=end_col)
+            c = target_ws.cell(1, start_col, label.upper())
+            c.fill = subj_fill
+            c.font = hdr_font
+            c.alignment = hdr_align
+            c.border = thin
+            headers = ['T1', 'T2', 'T3', 'T4', 'Total CCE (75) + [ SEE (50) / 2 ]', 'Final Total', 'Attendance']
+            for i, h in enumerate(headers):
+                hcell = target_ws.cell(2, start_col + i, h)
+                hcell.fill = subj_fill
+                hcell.font = hdr_font
+                hcell.alignment = hdr_align
+                hcell.border = thin
+            subject_col_meta.append({'nsub': nsub, 'kind': 'theory', 'start_col': start_col, 'end_col': end_col})
+            col = end_col + 1
+
+            p_start_col = col
+            p_end_col = col + 1
+            target_ws.merge_cells(start_row=1, start_column=p_start_col, end_row=1, end_column=p_end_col)
+            pc = target_ws.cell(1, p_start_col, f'{label.upper()}-PRACTICAL')
+            pc.fill = subj_fill
+            pc.font = hdr_font
+            pc.alignment = hdr_align
+            pc.border = thin
+            p_headers = ['Total CCE (75) + [ SEE (50) / 2 ]', 'Final Total']
+            for i, h in enumerate(p_headers):
+                hcell = target_ws.cell(2, p_start_col + i, h)
+                hcell.fill = subj_fill
+                hcell.font = hdr_font
+                hcell.alignment = hdr_align
+                hcell.border = thin
+            subject_col_meta.append({'nsub': nsub, 'kind': 'practical_companion', 'start_col': p_start_col, 'end_col': p_end_col})
+            col = p_end_col + 1
+
+        data_row = 3
+        for stu in sheet_students:
+            target_ws.cell(data_row, 1, (stu.name or '').upper())
+            target_ws.cell(data_row, 2, (stu.enrollment_no or '').upper())
+            target_ws.cell(data_row, 3, (stu.branch or '').upper())
+            target_ws.cell(data_row, 4, (stu.mentor.short_name if stu.mentor else '') or '')
+            target_ws.cell(data_row, 5, (stu.batch.name if stu.batch else '') or '')
+            att_map = attendance_pct_by_roll.get(str(stu.roll_no), {})
+            for cidx in range(1, len(fixed_headers) + 1):
+                target_ws.cell(data_row, cidx, target_ws.cell(data_row, cidx).value or '')
+                target_ws.cell(data_row, cidx).border = thin
+
+            for meta in subject_col_meta:
+                start_col = meta['start_col']
+                end_col = meta['end_col']
+                nsub = meta['nsub']
+                if meta['kind'] == 'practical_companion':
+                    for cidx in range(start_col, end_col + 1):
+                        target_ws.cell(data_row, cidx, '')
+                        target_ws.cell(data_row, cidx).border = thin
+                    continue
+
+                t1 = marks_map[stu.id][nsub].get('T1')
+                t2 = marks_map[stu.id][nsub].get('T2')
+                t3 = marks_map[stu.id][nsub].get('T3')
+                t4 = marks_map[stu.id][nsub].get('T4')
+                vals = [t1, t2, t3, t4]
+                for i, v in enumerate(vals):
+                    cobj = target_ws.cell(data_row, start_col + i, '' if v is None else float(v))
+                    cobj.border = thin
+                    if v is not None:
+                        try:
+                            fv = float(v)
+                            if i in (0, 1, 2) and fv < 9:
+                                cobj.fill = low_fill
+                            if i == 3 and fv < 18:
+                                cobj.fill = low_fill
+                        except Exception:
+                            pass
+                a_col = get_column_letter(start_col)
+                d_col = get_column_letter(start_col + 3)
+                total_cell = target_ws.cell(data_row, start_col + 4)
+                total_cell.value = f'=IF(COUNTA({a_col}{data_row}:{d_col}{data_row})=0,"",ROUND(SUM({a_col}{data_row}:{d_col}{data_row})/2,2))'
+                total_cell.border = thin
+                fcell = target_ws.cell(data_row, start_col + 5, '')
+                fcell.border = thin
+                acell = target_ws.cell(data_row, start_col + 6, att_map.get(nsub, ''))
+                acell.border = thin
+                try:
+                    av = float(att_map.get(nsub, '') or 0)
+                    if av < 80:
+                        acell.fill = low_fill
+                except Exception:
+                    pass
+            data_row += 1
+
+        target_ws.freeze_panes = None
+        target_ws.column_dimensions['A'].width = 26
+        target_ws.column_dimensions['B'].width = 16
+        target_ws.column_dimensions['C'].width = 14
+        target_ws.column_dimensions['D'].width = 16
+        target_ws.column_dimensions['E'].width = 10
+        target_ws.column_dimensions['F'].width = 10
+        target_ws.column_dimensions['G'].width = 10
+        target_ws.column_dimensions['H'].width = 12
+        target_ws.column_dimensions['I'].width = 12
+        target_ws.column_dimensions['J'].width = 19
+        target_ws.column_dimensions['K'].width = 21
+        for c in range(12, col + 1):
+            target_ws.column_dimensions[get_column_letter(c)].width = 11
+        target_ws.row_dimensions[1].height = 24
+        target_ws.row_dimensions[2].height = 32
+
+    _write_marksheet_sheet(ws, students)
+
+    students_by_branch = defaultdict(list)
+    for stu in students:
+        bname = re.sub(r'\s+', ' ', (stu.branch or '').strip()).upper() or 'UNSPECIFIED'
+        students_by_branch[bname].append(stu)
+    for bname in sorted(students_by_branch.keys()):
+        bws = wb.create_sheet(title=_safe_sheet_title(f'BRANCH-{bname}'))
+        _write_marksheet_sheet(bws, students_by_branch[bname])
+
+    resp = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    safe = re.sub(r'[^\w\-.]+', '_', (dept.name or 'dept'))[:50].strip('_') or 'dept'
+    resp['Content-Disposition'] = f'attachment; filename="marksheet_report_{safe}.xlsx"'
+    wb.save(resp)
+    return resp
+
+
+@login_required
+def admin_marksheet_report_all_departments_excel(request):
+    """Super admin / semester super admin: one combined marksheet report across all accessible departments."""
+    if not is_super_admin(request):
+        return redirect('core:admin_dashboard')
+    from core.semester_scope import departments_for_admin_request
+
+    depts = list(departments_for_admin_request(request).order_by('name'))
+    if not depts:
+        messages.error(request, 'No departments available in your current semester scope.')
+        return redirect('core:admin_performance_students')
+
+    students = list(
+        Student.objects.filter(department__in=depts)
+        .select_related('batch', 'mentor', 'department')
+    )
+    students.sort(
+        key=lambda s: (
+            (s.department.name if s.department else ''),
+            (s.batch.name if s.batch else ''),
+            _roll_sort_key(s),
+        )
+    )
+    students_by_batch = defaultdict(list)
+    for s in students:
+        if s.batch_id:
+            students_by_batch[s.batch_id].append(s)
+
+    phase_names = {
+        p.name for p in sort_exam_phases(ExamPhase.objects.filter(department__in=depts))
+    }
+    allowed_phase_names = [p for p in phase_names if _marksheet_phase_slot_name(p) in ('T1', 'T2', 'T3', 'T4')]
+    marks_qs = StudentMark.objects.filter(
+        student__in=students,
+        exam_phase__department__in=depts,
+        exam_phase__name__in=allowed_phase_names,
+    ).select_related('student', 'subject', 'exam_phase')
+
+    marks_map = defaultdict(lambda: defaultdict(dict))
+    subject_display_by_norm = {}
+    for mk in marks_qs:
+        phase_slot = _marksheet_phase_slot_name(mk.exam_phase.name)
+        if phase_slot not in ('T1', 'T2', 'T3', 'T4'):
+            continue
+        subj_label = (mk.subject.name or '').strip()
+        nsub = re.sub(r'\s+', ' ', subj_label).strip().upper()
+        if not nsub:
+            continue
+        subject_display_by_norm[nsub] = subj_label
+        marks_map[mk.student_id][nsub][phase_slot] = normalize_student_mark(mk.marks_obtained)
+
+    ordered_norm_subjects = []
+    for eps in (
+        ExamPhaseSubject.objects.filter(exam_phase__department__in=depts)
+        .select_related('subject')
+        .order_by('subject__name')
+    ):
+        nsub = re.sub(r'\s+', ' ', (eps.subject.name or '')).strip().upper()
+        if nsub and nsub not in ordered_norm_subjects:
+            ordered_norm_subjects.append(nsub)
+            subject_display_by_norm.setdefault(nsub, eps.subject.name)
+    for nsub in sorted(subject_display_by_norm.keys()):
+        if nsub not in ordered_norm_subjects:
+            ordered_norm_subjects.append(nsub)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Marksheet Report - All'
+
+    thin = Border(left=Side(style='thin'), right=Side(style='thin'), top=Side(style='thin'), bottom=Side(style='thin'))
+    low_fill = PatternFill(start_color='FECACA', end_color='FECACA', fill_type='solid')
+    fixed_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    hdr_font = Font(bold=True, color='FFFFFF')
+    hdr_align = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    subject_color_palette = [
+        '4F46E5', '0EA5A4', '2563EB', '9333EA', 'DC2626', '0F766E', 'B45309', 'BE185D', '1D4ED8', '7C3AED'
+    ]
+
+    fixed_headers = [
+        'Department', 'Name', 'Enrollment', 'Branch', 'MENTOR NAME', 'Batch',
+        'SPI', 'CPI', 'Bonus Diff', 'Extra Bonus', 'Attendance Bonus (Theory)', 'Attendance Bonus (Practical)',
+    ]
+    col = 1
+    for h in fixed_headers:
+        ws.merge_cells(start_row=1, start_column=col, end_row=2, end_column=col)
+        c = ws.cell(1, col, h)
+        c.fill = fixed_fill
+        c.font = hdr_font
+        c.alignment = hdr_align
+        c.border = thin
+        ws.cell(2, col).border = thin
+        col += 1
+
+    subject_col_meta = []
+    for subj_idx, nsub in enumerate(ordered_norm_subjects):
+        label = subject_display_by_norm.get(nsub) or nsub
+        subj_fill = PatternFill(
+            start_color=subject_color_palette[subj_idx % len(subject_color_palette)],
+            end_color=subject_color_palette[subj_idx % len(subject_color_palette)],
+            fill_type='solid',
+        )
+
+        start_col = col
+        end_col = col + 6
+        ws.merge_cells(start_row=1, start_column=start_col, end_row=1, end_column=end_col)
+        c = ws.cell(1, start_col, label.upper())
+        c.fill = subj_fill
+        c.font = hdr_font
+        c.alignment = hdr_align
+        c.border = thin
+        headers = ['T1', 'T2', 'T3', 'T4', 'Total CCE (75) + [ SEE (50) / 2 ]', 'Final Total', 'Attendance']
+        for i, h in enumerate(headers):
+            hcell = ws.cell(2, start_col + i, h)
+            hcell.fill = subj_fill
+            hcell.font = hdr_font
+            hcell.alignment = hdr_align
+            hcell.border = thin
+        subject_col_meta.append({'nsub': nsub, 'kind': 'theory', 'start_col': start_col, 'end_col': end_col})
+        col = end_col + 1
+
+        p_start_col = col
+        p_end_col = col + 1
+        ws.merge_cells(start_row=1, start_column=p_start_col, end_row=1, end_column=p_end_col)
+        pc = ws.cell(1, p_start_col, f'{label.upper()}-PRACTICAL')
+        pc.fill = subj_fill
+        pc.font = hdr_font
+        pc.alignment = hdr_align
+        pc.border = thin
+        p_headers = ['Total CCE (75) + [ SEE (50) / 2 ]', 'Final Total']
+        for i, h in enumerate(p_headers):
+            hcell = ws.cell(2, p_start_col + i, h)
+            hcell.fill = subj_fill
+            hcell.font = hdr_font
+            hcell.alignment = hdr_align
+            hcell.border = thin
+        subject_col_meta.append({'nsub': nsub, 'kind': 'practical_companion', 'start_col': p_start_col, 'end_col': p_end_col})
+        col = p_end_col + 1
+
+    attendance_pct_by_roll = {}
+    for batch_id, batch_students in students_by_batch.items():
+        b = batch_students[0].batch if batch_students else None
+        dept = batch_students[0].department if batch_students else None
+        attendance_pct_by_roll.update(
+            _build_marksheet_batch_attendance_percent_map(
+                dept,
+                b,
+                batch_students,
+                upto_phase='T4',
+            )
+        )
+
+    data_row = 3
+    for stu in students:
+        ws.cell(data_row, 1, (stu.department.name if stu.department else '').upper())
+        ws.cell(data_row, 2, (stu.name or '').upper())
+        ws.cell(data_row, 3, (stu.enrollment_no or '').upper())
+        ws.cell(data_row, 4, (stu.branch or '').upper())
+        ws.cell(data_row, 5, (stu.mentor.short_name if stu.mentor else '') or '')
+        ws.cell(data_row, 6, (stu.batch.name if stu.batch else '') or '')
+        att_map = attendance_pct_by_roll.get(str(stu.roll_no), {})
+        for cidx in range(1, len(fixed_headers) + 1):
+            ws.cell(data_row, cidx, ws.cell(data_row, cidx).value or '')
+            ws.cell(data_row, cidx).border = thin
+
+        for meta in subject_col_meta:
+            start_col = meta['start_col']
+            end_col = meta['end_col']
+            nsub = meta['nsub']
+            if meta['kind'] == 'practical_companion':
+                for cidx in range(start_col, end_col + 1):
+                    ws.cell(data_row, cidx, '')
+                    ws.cell(data_row, cidx).border = thin
+                continue
+
+            t1 = marks_map[stu.id][nsub].get('T1')
+            t2 = marks_map[stu.id][nsub].get('T2')
+            t3 = marks_map[stu.id][nsub].get('T3')
+            t4 = marks_map[stu.id][nsub].get('T4')
+            vals = [t1, t2, t3, t4]
+            for i, v in enumerate(vals):
+                cobj = ws.cell(data_row, start_col + i, '' if v is None else float(v))
+                cobj.border = thin
+                if v is not None:
+                    try:
+                        fv = float(v)
+                        if i in (0, 1, 2) and fv < 9:
+                            cobj.fill = low_fill
+                        if i == 3 and fv < 18:
+                            cobj.fill = low_fill
+                    except Exception:
+                        pass
+            a_col = get_column_letter(start_col)
+            d_col = get_column_letter(start_col + 3)
+            total_cell = ws.cell(data_row, start_col + 4)
+            total_cell.value = f'=IF(COUNTA({a_col}{data_row}:{d_col}{data_row})=0,"",ROUND(SUM({a_col}{data_row}:{d_col}{data_row})/2,2))'
+            total_cell.border = thin
+            fcell = ws.cell(data_row, start_col + 5, '')
+            fcell.border = thin
+            acell = ws.cell(data_row, start_col + 6, att_map.get(nsub, ''))
+            acell.border = thin
+            try:
+                av = float(att_map.get(nsub, '') or 0)
+                if av < 80:
+                    acell.fill = low_fill
+            except Exception:
+                pass
+        data_row += 1
+
+    ws.freeze_panes = None
+    ws.column_dimensions['A'].width = 18
+    ws.column_dimensions['B'].width = 26
+    ws.column_dimensions['C'].width = 16
+    ws.column_dimensions['D'].width = 14
+    ws.column_dimensions['E'].width = 16
+    ws.column_dimensions['F'].width = 10
+    ws.column_dimensions['G'].width = 10
+    ws.column_dimensions['H'].width = 10
+    ws.column_dimensions['I'].width = 12
+    ws.column_dimensions['J'].width = 12
+    ws.column_dimensions['K'].width = 19
+    ws.column_dimensions['L'].width = 21
+    for c in range(13, col + 1):
+        ws.column_dimensions[get_column_letter(c)].width = 11
+    ws.row_dimensions[1].height = 24
+    ws.row_dimensions[2].height = 32
+
+    def _safe_sheet_title(name: str) -> str:
+        cleaned = re.sub(r'[\[\]\*\:/\\\?]', '_', (name or '').strip()) or 'Branch'
+        return cleaned[:31]
+
+    def _write_all_dept_sheet(target_ws, sheet_students):
+        tcol = 1
+        for h in fixed_headers:
+            target_ws.merge_cells(start_row=1, start_column=tcol, end_row=2, end_column=tcol)
+            c = target_ws.cell(1, tcol, h)
+            c.fill = fixed_fill
+            c.font = hdr_font
+            c.alignment = hdr_align
+            c.border = thin
+            target_ws.cell(2, tcol).border = thin
+            tcol += 1
+
+        t_subject_col_meta = []
+        for subj_idx, nsub in enumerate(ordered_norm_subjects):
+            label = subject_display_by_norm.get(nsub) or nsub
+            subj_fill = PatternFill(
+                start_color=subject_color_palette[subj_idx % len(subject_color_palette)],
+                end_color=subject_color_palette[subj_idx % len(subject_color_palette)],
+                fill_type='solid',
+            )
+
+            start_col = tcol
+            end_col = tcol + 6
+            target_ws.merge_cells(start_row=1, start_column=start_col, end_row=1, end_column=end_col)
+            c = target_ws.cell(1, start_col, label.upper())
+            c.fill = subj_fill
+            c.font = hdr_font
+            c.alignment = hdr_align
+            c.border = thin
+            headers = ['T1', 'T2', 'T3', 'T4', 'Total CCE (75) + [ SEE (50) / 2 ]', 'Final Total', 'Attendance']
+            for i, h in enumerate(headers):
+                hcell = target_ws.cell(2, start_col + i, h)
+                hcell.fill = subj_fill
+                hcell.font = hdr_font
+                hcell.alignment = hdr_align
+                hcell.border = thin
+            t_subject_col_meta.append({'nsub': nsub, 'kind': 'theory', 'start_col': start_col, 'end_col': end_col})
+            tcol = end_col + 1
+
+            p_start_col = tcol
+            p_end_col = tcol + 1
+            target_ws.merge_cells(start_row=1, start_column=p_start_col, end_row=1, end_column=p_end_col)
+            pc = target_ws.cell(1, p_start_col, f'{label.upper()}-PRACTICAL')
+            pc.fill = subj_fill
+            pc.font = hdr_font
+            pc.alignment = hdr_align
+            pc.border = thin
+            p_headers = ['Total CCE (75) + [ SEE (50) / 2 ]', 'Final Total']
+            for i, h in enumerate(p_headers):
+                hcell = target_ws.cell(2, p_start_col + i, h)
+                hcell.fill = subj_fill
+                hcell.font = hdr_font
+                hcell.alignment = hdr_align
+                hcell.border = thin
+            t_subject_col_meta.append({'nsub': nsub, 'kind': 'practical_companion', 'start_col': p_start_col, 'end_col': p_end_col})
+            tcol = p_end_col + 1
+
+        trow = 3
+        for stu in sheet_students:
+            target_ws.cell(trow, 1, (stu.department.name if stu.department else '').upper())
+            target_ws.cell(trow, 2, (stu.name or '').upper())
+            target_ws.cell(trow, 3, (stu.enrollment_no or '').upper())
+            target_ws.cell(trow, 4, (stu.branch or '').upper())
+            target_ws.cell(trow, 5, (stu.mentor.short_name if stu.mentor else '') or '')
+            target_ws.cell(trow, 6, (stu.batch.name if stu.batch else '') or '')
+            att_map = attendance_pct_by_roll.get(str(stu.roll_no), {})
+            for cidx in range(1, len(fixed_headers) + 1):
+                target_ws.cell(trow, cidx, target_ws.cell(trow, cidx).value or '')
+                target_ws.cell(trow, cidx).border = thin
+
+            for meta in t_subject_col_meta:
+                start_col = meta['start_col']
+                end_col = meta['end_col']
+                nsub = meta['nsub']
+                if meta['kind'] == 'practical_companion':
+                    for cidx in range(start_col, end_col + 1):
+                        target_ws.cell(trow, cidx, '')
+                        target_ws.cell(trow, cidx).border = thin
+                    continue
+
+                t1 = marks_map[stu.id][nsub].get('T1')
+                t2 = marks_map[stu.id][nsub].get('T2')
+                t3 = marks_map[stu.id][nsub].get('T3')
+                t4 = marks_map[stu.id][nsub].get('T4')
+                vals = [t1, t2, t3, t4]
+                for i, v in enumerate(vals):
+                    cobj = target_ws.cell(trow, start_col + i, '' if v is None else float(v))
+                    cobj.border = thin
+                    if v is not None:
+                        try:
+                            fv = float(v)
+                            if i in (0, 1, 2) and fv < 9:
+                                cobj.fill = low_fill
+                            if i == 3 and fv < 18:
+                                cobj.fill = low_fill
+                        except Exception:
+                            pass
+                a_col = get_column_letter(start_col)
+                d_col = get_column_letter(start_col + 3)
+                total_cell = target_ws.cell(trow, start_col + 4)
+                total_cell.value = f'=IF(COUNTA({a_col}{trow}:{d_col}{trow})=0,"",ROUND(SUM({a_col}{trow}:{d_col}{trow})/2,2))'
+                total_cell.border = thin
+                fcell = target_ws.cell(trow, start_col + 5, '')
+                fcell.border = thin
+                acell = target_ws.cell(trow, start_col + 6, att_map.get(nsub, ''))
+                acell.border = thin
+                try:
+                    av = float(att_map.get(nsub, '') or 0)
+                    if av < 80:
+                        acell.fill = low_fill
+                except Exception:
+                    pass
+            trow += 1
+
+        target_ws.freeze_panes = None
+        target_ws.column_dimensions['A'].width = 18
+        target_ws.column_dimensions['B'].width = 26
+        target_ws.column_dimensions['C'].width = 16
+        target_ws.column_dimensions['D'].width = 14
+        target_ws.column_dimensions['E'].width = 16
+        target_ws.column_dimensions['F'].width = 10
+        target_ws.column_dimensions['G'].width = 10
+        target_ws.column_dimensions['H'].width = 10
+        target_ws.column_dimensions['I'].width = 12
+        target_ws.column_dimensions['J'].width = 12
+        target_ws.column_dimensions['K'].width = 19
+        target_ws.column_dimensions['L'].width = 21
+        for c in range(13, tcol + 1):
+            target_ws.column_dimensions[get_column_letter(c)].width = 11
+        target_ws.row_dimensions[1].height = 24
+        target_ws.row_dimensions[2].height = 32
+
+    students_by_branch = defaultdict(list)
+    for stu in students:
+        bname = re.sub(r'\s+', ' ', (stu.branch or '').strip()).upper() or 'UNSPECIFIED'
+        students_by_branch[bname].append(stu)
+
+    used_titles = {ws.title}
+    for bname in sorted(students_by_branch.keys()):
+        base = _safe_sheet_title(f'BRANCH-{bname}')
+        title = base
+        idx = 2
+        while title in used_titles:
+            suffix = f'-{idx}'
+            title = (base[: max(1, 31 - len(suffix))] + suffix)
+            idx += 1
+        used_titles.add(title)
+        bws = wb.create_sheet(title=title)
+        _write_all_dept_sheet(bws, students_by_branch[bname])
+
+    resp = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    resp['Content-Disposition'] = 'attachment; filename="marksheet_report_all_departments.xlsx"'
+    wb.save(resp)
+    return resp
+
+
 @login_required
 def compile_attendance_excel(request):
     """Download compile attendance: one sheet, all students, columns = Roll No, Name, Batch, W1 Held/Attended/%, W2 Cum Held/Attended/%, ..., Total Held, Total Attended, Total %."""
@@ -8654,6 +12282,24 @@ def faculty_attendance_entry(request):
                         break
             else:
                 out.append(d)
+        for lm in LectureMerge.objects.filter(guest_batch__department=dept).select_related('host_batch'):
+            hf, _ = get_faculty_subject_for_slot(lm.date, lm.host_batch, lm.host_time_slot)
+            if not hf:
+                continue
+            if not set(portal_faculty_ids) & set(faculty_ids_equivalent_for_portal(hf)):
+                continue
+            d = lm.date
+            if d in holidays:
+                continue
+            if tp:
+                for i in range(1, 5):
+                    start = getattr(tp, f't{i}_start', None)
+                    end = getattr(tp, f't{i}_end', None)
+                    if start and end and start <= d <= end:
+                        out.append(d)
+                        break
+            else:
+                out.append(d)
         return sorted(set(out))
 
     available_dates = dates_for_faculty()
@@ -8684,42 +12330,61 @@ def faculty_attendance_entry(request):
                 date=selected_date, original_faculty_id__in=portal_faculty_ids
             ).values_list('batch_id', 'time_slot')
         )
+        excluded_by_merge = {
+            (bid, (ts or '').strip())
+            for bid, ts in LectureMerge.objects.filter(
+                date=selected_date, guest_original_faculty_id__in=portal_faculty_ids
+            ).values_list('guest_batch_id', 'guest_time_slot')
+        }
         faculty_slots = [s for s in _effective_slots_for_faculty_on_date(faculty, dept, selected_date) if s.day == weekday]
         for s in sorted(faculty_slots, key=lambda x: x.time_slot or ''):
             if (s.batch_id, s.time_slot) in excluded_by_adj:
+                continue
+            if (s.batch_id, (s.time_slot or '').strip()) in excluded_by_merge:
                 continue
             if (selected_date, s.batch_id, s.time_slot) in cancelled_set:
                 continue
             slots_by_batch[s.batch].append(s)
         # Add slots where this faculty is substitute (LectureAdjustment) for this date
-        existing_pairs = {(b, sl.time_slot) for b, slots in slots_by_batch.items() for sl in slots}
+        existing_pairs = {(b, (sl.time_slot or '').strip()) for b, slots in slots_by_batch.items() for sl in slots}
         for adj in LectureAdjustment.objects.filter(
             date=selected_date, new_faculty_id__in=portal_faculty_ids
         ).select_related('batch', 'new_subject', 'new_faculty'):
-            if (adj.batch, adj.time_slot) in existing_pairs:
+            adjp = (adj.batch, (adj.time_slot or '').strip())
+            if adjp in existing_pairs:
                 continue
             if (selected_date, adj.batch_id, adj.time_slot) in cancelled_set:
                 continue
-            existing_pairs.add((adj.batch, adj.time_slot))
+            existing_pairs.add(adjp)
             virtual = type('Slot', (), {
                 'batch': adj.batch, 'time_slot': adj.time_slot,
                 'subject': adj.new_subject, 'faculty': adj.new_faculty,
             })()
             slots_by_batch[adj.batch].append(virtual)
-        # Add slots where this faculty has extra lectures
-        for ex in ExtraLecture.objects.filter(
-            date=selected_date, faculty_id__in=portal_faculty_ids
-        ).select_related('batch', 'subject', 'faculty'):
-            if (ex.batch, ex.time_slot) in existing_pairs:
+        # Add slots where this faculty has extra lectures (multi-batch grouped on one card)
+        _append_extra_lecture_virtual_slots_for_faculty(
+            dept, selected_date, portal_faculty_ids, cancelled_set, existing_pairs, slots_by_batch
+        )
+        for lm in LectureMerge.objects.filter(
+            date=selected_date, guest_batch__department=dept
+        ).select_related('guest_batch', 'guest_original_subject', 'host_batch'):
+            hf, _ = get_faculty_subject_for_slot(selected_date, lm.host_batch, lm.host_time_slot)
+            if not hf:
                 continue
-            if (selected_date, ex.batch_id, ex.time_slot) in cancelled_set:
+            if not set(portal_faculty_ids) & set(faculty_ids_equivalent_for_portal(hf)):
                 continue
-            existing_pairs.add((ex.batch, ex.time_slot))
+            gts = (lm.guest_time_slot or '').strip()
+            if (selected_date, lm.guest_batch_id, gts) in cancelled_set:
+                continue
+            gpair = (lm.guest_batch, gts)
+            if gpair in existing_pairs:
+                continue
+            existing_pairs.add(gpair)
             virtual = type('Slot', (), {
-                'batch': ex.batch, 'time_slot': ex.time_slot,
-                'subject': ex.subject, 'faculty': ex.faculty,
+                'batch': lm.guest_batch, 'time_slot': gts,
+                'subject': lm.guest_original_subject, 'faculty': hf,
             })()
-            slots_by_batch[ex.batch].append(virtual)
+            slots_by_batch[lm.guest_batch].append(virtual)
         # Keep slots ordered by time_slot per batch
         for b in slots_by_batch:
             slots_by_batch[b].sort(key=lambda s: s.time_slot or '')
@@ -8744,25 +12409,15 @@ def faculty_attendance_entry(request):
             except Exception:
                 pass
 
-    batch_students_sorted = {}
-    for batch, slots in slots_by_batch.items():
-        sorted_students = sorted(batch.student_set.all(), key=_roll_sort_key)
-        batch_students_sorted[batch.id] = sorted_students
-        batch.students_sorted = sorted_students
-        for slot in slots:
-            slot.prefill_absent_set = set(attendance_prefill.get(batch.id, {}).get(slot.time_slot, []))
-            reasons = attendance_reasons.get(batch.id, {}).get(slot.time_slot, {})
-            slot.prefill_reasons = reasons
-            slot.students_with_reasons = [(s, reasons.get(str(s.roll_no), 'general')) for s in sorted_students]
-            slot.last_updated = attendance_updated_at.get((batch.id, slot.time_slot))
-            if selected_date:
-                fac, subj = get_faculty_subject_for_slot(selected_date, batch, slot.time_slot)
-                slot.display_subject_name = subj.name if subj else (slot.subject.name if slot.subject else 'N/A')
-                slot.display_faculty_name = fac.short_name if fac else (slot.faculty.short_name if slot.faculty else '—')
-            # Summary counts for UI: present = total - absent (as per saved/filled attendance for this faculty context)
-            slot.total_students = len(sorted_students)
-            slot.absent_count = len(slot.prefill_absent_set)
-            slot.present_count = max(0, slot.total_students - slot.absent_count)
+    batch_students_sorted = _hydrate_attendance_slots_students(
+        dept,
+        selected_date,
+        slots_by_batch,
+        attendance_prefill,
+        attendance_reasons,
+        attendance_updated_at,
+        admin_flat_reasons=False,
+    )
 
     attendance_locked = selected_date and _is_attendance_locked_for_date(selected_date, dept)
     lock_time_warning = None
@@ -8779,7 +12434,7 @@ def faculty_attendance_entry(request):
             for slot in slots:
                 attendance_summary_rows.append(
                     {
-                        'batch_name': getattr(batch, 'name', ''),
+                        'batch_name': (getattr(slot, 'extra_batches_summary', '') or getattr(batch, 'name', '')),
                         'time_slot': (getattr(slot, 'time_slot', '') or '').strip(),
                         'subject_name': getattr(slot, 'display_subject_name', None) or (slot.subject.name if getattr(slot, 'subject', None) else 'N/A'),
                         'present': getattr(slot, 'present_count', None),
@@ -8839,26 +12494,90 @@ def faculty_attendance_save(request):
     if not batch:
         messages.error(request, 'Invalid batch.')
         return redirect('core:faculty_attendance_entry')
-    absent_roll_numbers = ','.join(x.strip() for x in absent_list if x.strip())
-    absent_reasons = {}
-    for r in absent_list:
-        r = str(r).strip()
-        if not r:
-            continue
-        reason = request.POST.get(f'absent_reason_{r}', 'general').strip() or 'general'
+
+    def _norm_reason(val):
+        reason = (val or 'general').strip() or 'general'
         if reason not in ('general', 'washroom', 'playing game', 'others'):
             reason = 'general'
-        absent_reasons[r] = reason
-    FacultyAttendance.objects.update_or_create(
-        faculty=faculty, date=selected_date, batch=batch, lecture_slot=lecture_slot,
-        defaults={
-            'absent_roll_numbers': absent_roll_numbers,
-            'absent_reasons': json.dumps(absent_reasons) if absent_reasons else '',
-        }
-    )
-    sync_faculty_combine_cache_for_attendance(
-        dept, faculty, selected_date, batch, lecture_slot,
-    )
+        return reason
+
+    multi_ids_raw = (request.POST.get('extra_linked_batch_ids') or '').strip()
+    is_multi = request.POST.get('is_multi_batch_extra_save') == '1' and bool(multi_ids_raw)
+    if is_multi:
+        parsed = sorted({int(p) for p in multi_ids_raw.split(',') if p.strip().isdigit()})
+        exp = _linked_extra_group_batch_ids(dept, selected_date, batch, lecture_slot)
+        if not exp or exp != parsed:
+            messages.error(request, 'Invalid multi-batch extra save. Reload the page and try again.')
+            return redirect(reverse('core:faculty_attendance_entry') + f'?date={date_str}')
+        by_batch_rolls = defaultdict(list)
+        by_batch_reasons = defaultdict(dict)
+        for tok in absent_list:
+            tok = str(tok).strip()
+            if not tok:
+                continue
+            if not tok.startswith('sid:'):
+                messages.error(request, 'Invalid form data for combined extra lecture. Reload and try again.')
+                return redirect(reverse('core:faculty_attendance_entry') + f'?date={date_str}')
+            try:
+                pk = int(tok[4:])
+            except ValueError:
+                continue
+            st = Student.objects.filter(pk=pk, batch__department=dept).first()
+            if not st or st.batch_id not in parsed:
+                continue
+            roll = str(st.roll_no).strip()
+            by_batch_rolls[st.batch_id].append(roll)
+            rk = f'absent_reason_sid_{pk}'
+            by_batch_reasons[st.batch_id][roll] = _norm_reason(request.POST.get(rk, 'general'))
+        try:
+            def _save_block():
+                with transaction.atomic():
+                    for bid in parsed:
+                        bobj = Batch.objects.filter(pk=bid, department=dept).first()
+                        if not bobj:
+                            continue
+                        rolls = sorted(set(by_batch_rolls.get(bid, [])))
+                        absent_roll_numbers = ','.join(rolls)
+                        ar = dict(by_batch_reasons.get(bid, {}))
+                        _persist_faculty_attendance_one(
+                            faculty, selected_date, bobj, lecture_slot, absent_roll_numbers, ar
+                        )
+                    sync_faculty_combine_cache_for_attendance(
+                        dept, faculty, selected_date, Batch.objects.get(pk=min(parsed)), lecture_slot
+                    )
+
+            _retry_on_sqlite_lock(_save_block, attempts=4, base_sleep_s=0.2)
+        except OperationalError:
+            messages.error(
+                request,
+                'Database is busy right now. Please try Save again in a few seconds.',
+            )
+            return redirect(reverse('core:faculty_attendance_entry') + f'?date={date_str}')
+    else:
+        absent_roll_numbers = ','.join(x.strip() for x in absent_list if x.strip())
+        absent_reasons = {}
+        for r in absent_list:
+            r = str(r).strip()
+            if not r:
+                continue
+            absent_reasons[r] = _norm_reason(request.POST.get(f'absent_reason_{r}', 'general'))
+        try:
+            def _save_block():
+                with transaction.atomic():
+                    _persist_faculty_attendance_one(
+                        faculty, selected_date, batch, lecture_slot, absent_roll_numbers, absent_reasons
+                    )
+                    sync_faculty_combine_cache_for_attendance(
+                        dept, faculty, selected_date, batch, lecture_slot
+                    )
+
+            _retry_on_sqlite_lock(_save_block, attempts=4, base_sleep_s=0.2)
+        except OperationalError:
+            messages.error(
+                request,
+                'Database is busy right now. Please try Save again in a few seconds.',
+            )
+            return redirect(reverse('core:faculty_attendance_entry') + f'?date={date_str}')
     messages.success(request, 'Attendance saved.')
     url = reverse('core:faculty_attendance_entry') + f'?date={date_str}'
     return redirect(url)
@@ -8973,6 +12692,8 @@ def _faculty_teaching_on_date(dept, faculty, d):
             ts = (slot_obj.time_slot or '').strip()
             if not ts:
                 continue
+            if LectureMerge.objects.filter(date=d, guest_batch=batch, guest_time_slot=ts).exists():
+                continue
             fac, subj = get_faculty_subject_for_slot(d, batch, ts)
             if not fac or fac.id not in fac_ids:
                 continue
@@ -8988,7 +12709,217 @@ def _faculty_teaching_on_date(dept, faculty, d):
 
 
 def _user_can_faculty_load_report(request):
-    return is_hod(request) or is_super_admin(request)
+    """Who may open DR weekly load report + Summary / Detailed Excel downloads."""
+    from core.semester_scope import can_access_dr_weekly_load_report
+
+    if not request.user.is_authenticated:
+        return False
+    if request.user.is_superuser or request.user.is_staff:
+        return True
+    if not user_can_admin(request):
+        return False
+    return can_access_dr_weekly_load_report(request)
+
+
+def _dr_faculties_for_department(dept):
+    if not dept:
+        return []
+    slot_faculty_pks = ScheduleSlot.objects.filter(department=dept).values_list('faculty_id', flat=True)
+    return list(
+        Faculty.objects.filter(Q(department=dept) | Q(pk__in=slot_faculty_pks))
+        .distinct()
+        .order_by('full_name')
+    )
+
+
+def _dr_all_faculties_union(departments: list):
+    seen: set[int] = set()
+    out: list[Faculty] = []
+    for d in sorted((x for x in departments if x), key=lambda x: x.name):
+        for f in _dr_faculties_for_department(d):
+            if f.id in seen:
+                continue
+            seen.add(f.id)
+            out.append(f)
+    return out
+
+
+def _dr_resolve_report_department(faculty: Faculty, scope_departments: list) -> Department | None:
+    """Pick department context for combine report when multiple departments are in scope."""
+    ids = {d.pk for d in scope_departments if d}
+    if faculty.department_id and faculty.department_id in ids:
+        for d in scope_departments:
+            if d and d.pk == faculty.department_id:
+                return d
+    for d in sorted((x for x in scope_departments if x), key=lambda x: x.name):
+        if ScheduleSlot.objects.filter(department=d, faculty_id=faculty.pk).exists():
+            return d
+    for d in scope_departments:
+        if d:
+            return d
+    return faculty.department
+
+
+def _dr_faculty_short_merge_key(faculty: Faculty | None) -> str:
+    if not faculty:
+        return ''
+    sn = (faculty.short_name or '').strip().upper()
+    if sn:
+        return sn
+    return f'#{faculty.pk}'
+
+
+def _dr_faculty_pks_merged_in_scope(faculty: Faculty, scope_department_ids: set[int]) -> list[int]:
+    """Portal-equivalent IDs plus same short_name in any scoped department (cross-dept teaching)."""
+    from core.models import Faculty
+
+    base = set(faculty_ids_equivalent_for_portal(faculty))
+    sn = (faculty.short_name or '').strip()
+    if sn and scope_department_ids:
+        base |= set(
+            Faculty.objects.filter(
+                department_id__in=scope_department_ids,
+                short_name__iexact=sn,
+            ).values_list('pk', flat=True)
+        )
+    if not base:
+        base = {faculty.pk}
+    return sorted(base)
+
+
+def _dr_dedupe_faculties_by_short_name(faculties: list[Faculty]) -> list[Faculty]:
+    """One picker row per short name; keeps first by (short, name, pk)."""
+    by_key: dict[str, Faculty] = {}
+    for f in sorted(faculties, key=lambda x: ((x.short_name or '').upper(), x.full_name or '', x.pk)):
+        k = _dr_faculty_short_merge_key(f)
+        if k not in by_key:
+            by_key[k] = f
+    return sorted(by_key.values(), key=lambda x: (x.full_name or '', x.short_name or '', x.pk))
+
+
+def _dr_teaching_load_scope(request):
+    """
+    Who may pick institute semester / department on DR weekly load:
+    - HOD / departmental admin: fixed role department.
+    - Full institute super admin: all semesters + all departments in scope.
+    - Semester super admin: managed semester only; departments in that semester (+ optional all).
+    """
+    from core.semester_scope import (
+        departments_for_institute_semester,
+        get_active_institute_semester,
+        get_managed_institute_semester,
+        is_full_institute_super_admin,
+    )
+
+    getp = request.GET
+    try:
+        rp = request.user.role_profile
+        role_dept_id = rp.department_id if rp.role in ('admin', 'hod') else None
+    except Exception:
+        role_dept_id = None
+
+    if role_dept_id:
+        dept = (
+            Department.objects.filter(pk=role_dept_id).select_related('institute_semester').first()
+        )
+        if not dept:
+            return {
+                'kind': 'department_fixed',
+                'departments': [],
+                'semester_choices': [],
+                'managed_semester': None,
+                'selected_semester_id': '',
+                'selected_department_id': '',
+                'effective_department': None,
+                'all_departments': False,
+                'show_semester_dropdown': False,
+                'show_department_dropdown': False,
+                'show_all_semesters_option': False,
+                'show_all_departments_option': False,
+            }
+        return {
+            'kind': 'department_fixed',
+            'departments': [dept],
+            'semester_choices': [],
+            'managed_semester': getattr(dept, 'institute_semester', None),
+            'selected_semester_id': str(dept.institute_semester_id or ''),
+            'selected_department_id': str(dept.pk),
+            'effective_department': dept,
+            'all_departments': False,
+            'show_semester_dropdown': False,
+            'show_department_dropdown': False,
+            'show_all_semesters_option': False,
+            'show_all_departments_option': False,
+        }
+
+    managed = get_managed_institute_semester(request)
+    full_super = is_full_institute_super_admin(request)
+    semester_options: list[InstituteSemester] = []
+
+    if full_super:
+        semester_options = list(InstituteSemester.objects.order_by('-sort_order', '-pk'))
+        sem_raw = (getp.get('institute_semester_id') or '').strip()
+        if sem_raw == 'all':
+            departments = list(
+                Department.objects.select_related('institute_semester').order_by(
+                    '-institute_semester__sort_order', 'institute_semester_id', 'name'
+                )
+            )
+            selected_semester_id = 'all'
+        else:
+            sel_sem = None
+            if sem_raw.isdigit():
+                sel_sem = InstituteSemester.objects.filter(pk=int(sem_raw)).first()
+            if not sel_sem:
+                sel_sem = get_active_institute_semester(request)
+            selected_semester_id = str(sel_sem.pk) if sel_sem else ''
+            departments = list(departments_for_institute_semester(sel_sem)) if sel_sem else []
+    elif managed:
+        semester_options = [managed]
+        selected_semester_id = str(managed.pk)
+        departments = list(departments_for_institute_semester(managed))
+    else:
+        sel_sem = get_active_institute_semester(request)
+        semester_options = list(InstituteSemester.objects.order_by('-sort_order', '-pk'))
+        selected_semester_id = str(sel_sem.pk) if sel_sem else ''
+        departments = list(departments_for_institute_semester(sel_sem)) if sel_sem else []
+
+    dept_ids_scope = {d.pk for d in departments}
+    dept_raw = (getp.get('department_id') or '').strip()
+    all_depts = dept_raw == 'all' and (full_super or managed is not None) and len(departments) > 0
+
+    effective = None
+    selected_department_id = ''
+    if all_depts:
+        effective = sorted(departments, key=lambda x: x.name)[0]
+        selected_department_id = 'all'
+    elif dept_raw.isdigit():
+        did = int(dept_raw)
+        if did in dept_ids_scope:
+            effective = next((d for d in departments if d.pk == did), None)
+            selected_department_id = str(did)
+    if not effective and departments:
+        sid_sess = request.session.get('admin_department_id')
+        effective = next((d for d in departments if str(d.pk) == str(sid_sess)), None)
+    if not effective and departments:
+        effective = departments[0]
+    if effective and selected_department_id != 'all':
+        selected_department_id = str(effective.pk)
+
+    return {
+        'kind': 'selectable',
+        'departments': departments,
+        'semester_choices': semester_options,
+        'managed_semester': managed,
+        'selected_semester_id': selected_semester_id,
+        'selected_department_id': selected_department_id,
+        'effective_department': effective,
+        'all_departments': all_depts,
+        'show_semester_dropdown': full_super,
+        'show_department_dropdown': len(departments) > 1 or all_depts,
+        'show_all_semesters_option': full_super,
+        'show_all_departments_option': bool(full_super or managed) and len(departments) > 1,
+    }
 
 
 def _dr_lecture_count_for_faculty_on_date(dept, faculty, d):
@@ -9000,9 +12931,12 @@ def _dr_lecture_count_for_faculty_on_date(dept, faculty, d):
 
 def _dates_cumulative_upto_phase_week(dept, end_phase, end_week_1based):
     """All lecture-calendar dates from T1 week 1 through end of given phase/week (inclusive)."""
-    phases = ('T1', 'T2', 'T3', 'T4')
+    week_map = _dr_phase_weeks_map_with_after_phases(dept)
+    phases = list(week_map.keys())
+    if not phases:
+        return []
     if end_phase not in phases:
-        end_phase = 'T1'
+        end_phase = phases[0]
     try:
         end_week_1based = int(end_week_1based)
     except (TypeError, ValueError):
@@ -9013,7 +12947,7 @@ def _dates_cumulative_upto_phase_week(dept, end_phase, end_week_1based):
     for pi, phase in enumerate(phases):
         if pi > end_idx:
             break
-        weeks = _compile_phase_weeks_date_objects(dept, phase)
+        weeks = week_map.get(phase, [])
         if not weeks:
             continue
         if pi < end_idx:
@@ -9025,80 +12959,185 @@ def _dates_cumulative_upto_phase_week(dept, end_phase, end_week_1based):
     return sorted(set(out))
 
 
+def _build_faculty_combine_dr_cache_instance(dept, att, cancelled):
+    """Unsaved FacultyCombineDrCache for this attendance row, or None if the slot should be skipped."""
+    slot = (att.lecture_slot or '').strip()
+    if not slot:
+        return None
+    if (att.date, att.batch_id, slot) in cancelled:
+        return None
+    rf, rs = get_faculty_subject_for_slot(att.date, att.batch, slot)
+    fac_ids = faculty_ids_equivalent_for_portal(att.faculty)
+    if not rf or not rs or rf.id not in fac_ids:
+        return None
+    g = _linked_extra_group_batch_ids(dept, att.date, att.batch, slot)
+    if g and att.batch_id != min(g):
+        return None
+    if g:
+        tot = 0
+        present = 0
+        for bid in g:
+            att_row_b = (
+                FacultyAttendance.objects.filter(
+                    date=att.date, batch_id=bid, lecture_slot=slot, faculty_id__in=fac_ids
+                ).first()
+                or FacultyAttendance.objects.filter(date=att.date, batch_id=bid, lecture_slot=slot).first()
+            )
+            if not att_row_b:
+                return None
+            tb = Student.objects.filter(batch_id=bid).count()
+            an = len([x for x in (att_row_b.absent_roll_numbers or '').split(',') if x.strip()])
+            tot += tb
+            present += tb - an
+        is_extra = True
+        lec_type = DrEffectiveLoadRule.LECTURE_ETL
+        inst_sem = att.batch.department.institute_semester
+        if LectureMerge.objects.filter(date=att.date, guest_batch=att.batch, guest_time_slot=slot).exists():
+            eff = _dr_effective_load_merged(True, present)
+        else:
+            eff, _ = _dr_effective_load_and_lecture_type_display(
+                inst_sem, lec_type, tot, True, is_extra, present
+            )
+        now = timezone.now()
+        return FacultyCombineDrCache(
+            faculty_id=att.faculty_id,
+            date=att.date,
+            batch_id=min(g),
+            lecture_slot=slot,
+            department_id=dept.pk,
+            subject_id=rs.pk,
+            effective_load=eff,
+            updated_at=now,
+        )
+    att_row = (
+        FacultyAttendance.objects.filter(
+            date=att.date, batch=att.batch, lecture_slot=slot, faculty_id__in=fac_ids
+        ).first()
+        or FacultyAttendance.objects.filter(
+            date=att.date, batch=att.batch, lecture_slot=slot
+        ).first()
+    )
+    if not att_row:
+        return None
+    tot = Student.objects.filter(batch_id=att.batch_id).count()
+    absent_n = len([x for x in (att_row.absent_roll_numbers or '').split(',') if x.strip()])
+    present = tot - absent_n
+    is_extra = _is_extra_lecture_slot(dept, att.date, att.batch, slot)
+    lec_type = _dr_lecture_type_for_slot(dept, att.date, att.batch, slot, is_extra=is_extra)
+    inst_sem = att.batch.department.institute_semester
+    if LectureMerge.objects.filter(date=att.date, guest_batch=att.batch, guest_time_slot=slot).exists():
+        eff = _dr_effective_load_merged(True, present)
+    else:
+        eff, _ = _dr_effective_load_and_lecture_type_display(
+            inst_sem, lec_type, tot, True, is_extra, present
+        )
+    now = timezone.now()
+    return FacultyCombineDrCache(
+        faculty_id=att.faculty_id,
+        date=att.date,
+        batch_id=att.batch_id,
+        lecture_slot=slot,
+        department_id=dept.pk,
+        subject_id=rs.pk,
+        effective_load=eff,
+        updated_at=now,
+    )
+
+
 def sync_faculty_combine_cache_for_attendance(dept, faculty, day, batch, lecture_slot):
     """Align FacultyCombineDrCache with saved attendance (DR weekly combine rules)."""
     slot = (lecture_slot or '').strip()
-    FacultyCombineDrCache.objects.filter(
-        faculty=faculty, date=day, batch=batch, lecture_slot=slot,
-    ).delete()
+    g = _linked_extra_group_batch_ids(dept, day, batch, slot)
+    if g:
+        FacultyCombineDrCache.objects.filter(
+            faculty=faculty, date=day, batch_id__in=g, lecture_slot=slot
+        ).delete()
+    else:
+        FacultyCombineDrCache.objects.filter(
+            faculty=faculty, date=day, batch=batch, lecture_slot=slot,
+        ).delete()
     cancelled = get_cancelled_lectures_set(dept)
-    if (day, batch.id, slot) in cancelled:
+    if g:
+        if any((day, bid, slot) in cancelled for bid in g):
+            return
+    elif (day, batch.id, slot) in cancelled:
         return
-    rf, rs = get_faculty_subject_for_slot(day, batch, slot)
+    canon_batch = Batch.objects.filter(pk=min(g), department=dept).first() if g else batch
+    if not canon_batch:
+        return
+    rf, rs = get_faculty_subject_for_slot(day, canon_batch, slot)
     fac_ids = faculty_ids_equivalent_for_portal(faculty)
     if not rf or not rs or rf.id not in fac_ids:
         return
     att = (
         FacultyAttendance.objects.filter(
-            date=day, batch=batch, lecture_slot=slot, faculty_id__in=fac_ids
+            date=day, batch=canon_batch, lecture_slot=slot, faculty_id__in=fac_ids
         ).first()
-        or FacultyAttendance.objects.filter(date=day, batch=batch, lecture_slot=slot).first()
+        or FacultyAttendance.objects.filter(date=day, batch=canon_batch, lecture_slot=slot).first()
     )
     if not att:
         return
-    tot = Student.objects.filter(batch=batch).count()
-    absent_n = len([x for x in (att.absent_roll_numbers or '').split(',') if x.strip()])
-    present = tot - absent_n
-    is_extra = _is_extra_lecture_slot(dept, day, batch, slot)
-    eff = _dr_slot_effective_load(is_extra, True, present)
-    FacultyCombineDrCache.objects.update_or_create(
-        faculty=faculty,
-        date=day,
-        batch=batch,
-        lecture_slot=slot,
-        defaults={
-            'department': batch.department,
-            'subject': rs,
-            'effective_load': eff,
-        },
-    )
+    inst = _build_faculty_combine_dr_cache_instance(dept, att, cancelled)
+    if not inst:
+        return
+    FacultyCombineDrCache.objects.bulk_create([inst])
 
 
 def rebuild_faculty_combine_cache_dept(dept):
-    """Rebuild cache from all attendance rows. Run after deploy or if timetable changes."""
-    FacultyCombineDrCache.objects.filter(department=dept).delete()
-    qs = FacultyAttendance.objects.filter(batch__department=dept).select_related('faculty', 'batch')
-    for att in qs.iterator(chunk_size=1000):
-        sync_faculty_combine_cache_for_attendance(
-            dept, att.faculty, att.date, att.batch, att.lecture_slot,
+    """Rebuild cache from all attendance rows. Run after deploy or if timetable changes.
+
+    Uses bulk insert instead of per-row update_or_create to avoid SQLite \"database is locked\"
+    when many rows exist (e.g. after DR effective-load rule changes).
+    """
+    with transaction.atomic():
+        FacultyCombineDrCache.objects.filter(department=dept).delete()
+        cancelled = get_cancelled_lectures_set(dept)
+        by_key = {}
+        qs = (
+            FacultyAttendance.objects.filter(batch__department=dept)
+            .select_related('faculty', 'batch', 'batch__department')
+            .order_by('pk')
         )
+        for att in qs.iterator(chunk_size=500):
+            inst = _build_faculty_combine_dr_cache_instance(dept, att, cancelled)
+            if inst:
+                key = (inst.faculty_id, inst.date, inst.batch_id, inst.lecture_slot)
+                by_key[key] = inst
+        if by_key:
+            FacultyCombineDrCache.objects.bulk_create(list(by_key.values()), batch_size=500)
+
+
+def _invalidate_dr_combine_cache_for_institute_semester(sem):
+    """Fast clear of weekly combine cache after DR rule changes (avoid slow rebuild on save)."""
+    if not sem:
+        return
+    FacultyCombineDrCache.objects.filter(department__institute_semester=sem).delete()
 
 
 def _ensure_combine_dr_cache_populated(dept):
-    """Backfill FacultyCombineDrCache when empty or clearly under-filled vs attendance.
+    """Backfill FacultyCombineDrCache when the department has no cache rows yet.
 
-    Stale installs often had a few cache rows from sporadic saves while most
-    attendance never synced — the old ``exists()`` guard skipped full rebuild forever.
+    We only rebuild when ``cache_count == 0`` and there is attendance data. Comparing
+    raw attendance row count to cache row count is misleading (many attendance rows
+    never produce a cache row by design), and used to trigger a **full-department**
+    rebuild on almost every DR weekly load page hit — very slow.
+
+    To refresh a partially stale cache, run: ``python manage.py rebuild_combine_dr_cache``
+    (or trigger a full rebuild from admin if you add a button later).
     """
     att_qs = FacultyAttendance.objects.filter(batch__department=dept)
     if not att_qs.exists():
         return
-    att_count = att_qs.count()
     cache_count = FacultyCombineDrCache.objects.filter(department=dept).count()
     if cache_count == 0:
-        rebuild_faculty_combine_cache_dept(dept)
-        return
-    gap = att_count - cache_count
-    # Allow small gaps (cancellations, timetable/attendance mismatch). Rebuild when under-fill is large.
-    threshold = max(5, att_count // 50)
-    if gap >= threshold:
         rebuild_faculty_combine_cache_dept(dept)
 
 
 def _faculty_upto_week_choices(dept):
     choices = []
-    for phase in ('T1', 'T2', 'T3', 'T4'):
-        weeks = _compile_phase_weeks_date_objects(dept, phase)
+    week_map = _dr_phase_weeks_map_with_after_phases(dept)
+    for phase in week_map.keys():
+        weeks = week_map.get(phase, [])
         for wi, week_dates in enumerate(weeks):
             if not week_dates:
                 continue
@@ -9107,15 +13146,26 @@ def _faculty_upto_week_choices(dept):
                 'phase': phase,
                 'week_num': wi + 1,
                 'value': f'{phase}|{wi + 1}',
-                'label': f'{phase} — Week {wi + 1}: {d0.strftime("%d %b")} – {d1.strftime("%d %b %Y")}',
+                'label': f'{_dr_phase_label(phase)} — Week {wi + 1}: {d0.strftime("%d %b")} – {d1.strftime("%d %b %Y")}',
             })
     return choices
 
 
-def _build_faculty_dr_weekly_combine_upto(dept, faculty, end_phase, end_week_1based):
-    """Week rows (combine sheet rules) from FacultyCombineDrCache (updated on attendance save)."""
+def _build_faculty_dr_weekly_combine_upto(
+    dept,
+    faculty,
+    end_phase,
+    end_week_1based,
+    *,
+    cache_department_ids=None,
+    faculty_pks_for_cache=None,
+    ensure_cache=True,
+    term_dates_by_dept=None,
+):
+    """Week rows from FacultyCombineDrCache; optional multi-department scope + merged faculty PKs."""
+    dr_week_map = _dr_phase_weeks_map_with_after_phases(dept)
     cum_dates_set = set(_dates_cumulative_upto_phase_week(dept, end_phase, end_week_1based))
-    phases = ('T1', 'T2', 'T3', 'T4')
+    phases = tuple(dr_week_map.keys())
     end_idx = phases.index(end_phase) if end_phase in phases else 0
     try:
         end_week_1based = max(1, int(end_week_1based))
@@ -9126,7 +13176,7 @@ def _build_faculty_dr_weekly_combine_upto(dept, faculty, end_phase, end_week_1ba
     for pi, phase in enumerate(phases):
         if pi > end_idx:
             break
-        weeks = _compile_phase_weeks_date_objects(dept, phase)
+        weeks = dr_week_map.get(phase, [])
         if not weeks:
             continue
         if pi < end_idx:
@@ -9139,26 +13189,48 @@ def _build_faculty_dr_weekly_combine_upto(dept, faculty, end_phase, end_week_1ba
             break
 
     date_to_week = {}
+    selected_week_iso_to_key = {}
     for phase, wi, week_dates in week_specs:
         for d0 in week_dates:
             date_to_week[d0] = (phase, wi)
+            kiso = d0.isocalendar()
+            selected_week_iso_to_key[(kiso.year, kiso.week)] = (phase, wi)
 
-    _ensure_combine_dr_cache_populated(dept)
+    all_phase_week_iso_keys = set()
+    for _phase0, _weeks0 in dr_week_map.items():
+        for _wd in _weeks0:
+            for _d0 in _wd:
+                _iso0 = _d0.isocalendar()
+                all_phase_week_iso_keys.add((_iso0.year, _iso0.week))
 
-    fac_ids = list(faculty_ids_equivalent_for_portal(faculty))
+    dept_ids_filter = list(cache_department_ids) if cache_department_ids is not None else [dept.pk]
+    multi_dept = len(dept_ids_filter) > 1
+    dept_obj_map = Department.objects.in_bulk(dept_ids_filter)
+    if ensure_cache:
+        for d_obj in dept_obj_map.values():
+            if d_obj:
+                _ensure_combine_dr_cache_populated(d_obj)
+    if term_dates_by_dept is None:
+        term_dates_by_dept = {}
+        for did in dept_ids_filter:
+            d_obj = dept_obj_map.get(did)
+            if d_obj:
+                term_dates_by_dept[did] = _dr_term_phase_dates_set(d_obj)
+
+    if faculty_pks_for_cache is not None:
+        fac_ids = list(faculty_pks_for_cache)
+    else:
+        fac_ids = list(faculty_ids_equivalent_for_portal(faculty))
     if not fac_ids:
         fac_ids = [faculty.pk]
 
-    # Scope by batch's department (teaching context). Same person may have multiple Faculty PKs
-    # (portal equivalents); cache rows may sit under any of those PKs. Stale cache.department
-    # would drop rows if we filtered only on department=dept.
     cache_qs = (
         FacultyCombineDrCache.objects.filter(
             faculty_id__in=fac_ids,
-            batch__department=dept,
+            batch__department_id__in=dept_ids_filter,
             date__in=cum_dates_set,
         )
-        .select_related('batch', 'subject')
+        .select_related('batch', 'batch__department', 'subject')
         .order_by('pk')
     )
     slot_rows = {}
@@ -9168,76 +13240,223 @@ def _build_faculty_dr_weekly_combine_upto(dept, faculty, end_phase, end_week_1ba
             continue
         slot_rows[key] = row
 
-    doubt_hours_by_date = defaultdict(float)
-    for dr in FacultyDoubtRequest.objects.filter(
-        department=dept,
-        date__in=cum_dates_set,
+    active_department_names = set()
+    for row in slot_rows.values():
+        if row.batch and row.batch.department:
+            active_department_names.add(row.batch.department.name)
+
+    range_min = min(cum_dates_set) if cum_dates_set else None
+    range_max = max(cum_dates_set) if cum_dates_set else None
+    doubt_rows_qs = FacultyDoubtRequest.objects.filter(
+        department_id__in=dept_ids_filter,
         status=FacultyDoubtRequest.STATUS_ACCEPTED,
         faculty_id__in=fac_ids,
-    ):
-        doubt_hours_by_date[dr.date] += float(dr.nominal_ds_hours())
+    )
+    project_rows_qs = FacultyProjectRequest.objects.filter(
+        department_id__in=dept_ids_filter,
+        status=FacultyProjectRequest.STATUS_ACCEPTED,
+        faculty_id__in=fac_ids,
+    )
+    if range_min and range_max:
+        d_lo = range_min - timedelta(days=6)
+        d_hi = range_max + timedelta(days=6)
+        doubt_rows_qs = doubt_rows_qs.filter(date__gte=d_lo, date__lte=d_hi)
+        project_rows_qs = project_rows_qs.filter(date__gte=d_lo, date__lte=d_hi)
+
+    # One DB round-trip each; reuse for "inside week" and "outside phase" totals (old code scanned doubts/projects twice).
+    doubt_list = list(doubt_rows_qs.select_related('department'))
+    project_list = list(project_rows_qs.select_related('department'))
+
+    doubt_hours_by_date = defaultdict(float)
+    doubt_hours_by_week = defaultdict(float)
+    for dr in doubt_list:
+        iso = dr.date.isocalendar()
+        iso_key = (iso.year, iso.week)
+        wk_key = selected_week_iso_to_key.get(iso_key)
+        if wk_key is not None:
+            h = float(dr.nominal_ds_hours())
+            doubt_hours_by_date[dr.date] += h
+            doubt_hours_by_week[wk_key] += h
+        if dr.department:
+            active_department_names.add(dr.department.name)
+    project_hours_by_date = defaultdict(float)
+    project_hours_by_week = defaultdict(float)
+    for pr in project_list:
+        iso = pr.date.isocalendar()
+        iso_key = (iso.year, iso.week)
+        wk_key = selected_week_iso_to_key.get(iso_key)
+        if wk_key is not None:
+            h = float(pr.nominal_project_hours())
+            project_hours_by_date[pr.date] += h
+            project_hours_by_week[wk_key] += h
+        if pr.department:
+            active_department_names.add(pr.department.name)
+
+    # "Outside phase" hours: same in-memory rows as above (no second full-table query).
+    # When a date range is applied, only doubts/projects in that window are considered (sufficient for DR report dates).
+    outside_doubt = 0.0
+    for dr in doubt_list:
+        iso = dr.date.isocalendar()
+        if (iso.year, iso.week) in all_phase_week_iso_keys:
+            continue
+        outside_doubt += float(dr.nominal_ds_hours())
+        if dr.department:
+            active_department_names.add(dr.department.name)
+    outside_project = 0.0
+    for pr in project_list:
+        iso = pr.date.isocalendar()
+        if (iso.year, iso.week) in all_phase_week_iso_keys:
+            continue
+        outside_project += float(pr.nominal_project_hours())
+        if pr.department:
+            active_department_names.add(pr.department.name)
 
     week_trip_counts = defaultdict(lambda: defaultdict(int))
+    week_trip_eff = defaultdict(lambda: defaultdict(float))
     week_eff_sum = defaultdict(float)
     date_batch_counts = defaultdict(Counter)
     date_totals = defaultdict(int)
 
     for row in slot_rows.values():
+        did = getattr(getattr(row, 'batch', None), 'department_id', None)
+        if did and row.date not in term_dates_by_dept.get(did, set()):
+            continue
         wk = date_to_week.get(row.date)
         if wk is None:
             continue
-        week_trip_counts[wk][(row.batch_id, row.subject_id)] += 1
-        week_eff_sum[wk] += float(row.effective_load)
-        date_batch_counts[row.date][row.batch.name] += 1
+        trip = (row.batch_id, row.subject_id)
+        week_trip_counts[wk][trip] += 1
+        eff = float(row.effective_load)
+        week_trip_eff[wk][trip] += eff
+        week_eff_sum[wk] += eff
+        bname = row.batch.name if row.batch else ''
+        if multi_dept and getattr(row.batch, 'department', None):
+            bname = f'{row.batch.department.name}/{bname}'
+        date_batch_counts[row.date][bname] += 1
         date_totals[row.date] += 1
+
+    all_batch_ids = set()
+    all_subj_ids = set()
+    for counts in week_trip_counts.values():
+        for bid, sid in counts.keys():
+            all_batch_ids.add(bid)
+            all_subj_ids.add(sid)
+    global_batch_map = {
+        b.id: b
+        for b in Batch.objects.filter(pk__in=all_batch_ids).select_related('department')
+    }
+    global_subj_map = {s.id: s for s in Subject.objects.filter(pk__in=all_subj_ids)}
 
     week_rows = []
     sr = 0
     cum_lec = 0
     cum_eff_raw = 0.0
+    cum_lecture_eff_raw = 0.0  # teaching-only DS (matches slice inside cumulative_effective)
     for phase, wi, week_dates in week_specs:
         wk = (phase, wi)
         counts = week_trip_counts[wk]
         n_lec = sum(counts.values())
         lec_eff = week_eff_sum[wk]
-        ds_week = round(sum(doubt_hours_by_date[d0] for d0 in week_dates), 2)
-        eff_raw = lec_eff + ds_week
+        ds_week = round(float(doubt_hours_by_week.get(wk, 0.0)), 2)
+        ps_week = round(float(project_hours_by_week.get(wk, 0.0)), 2)
+        eff_raw = lec_eff + ds_week + ps_week
         cum_lec += n_lec
         cum_eff_raw += eff_raw
+        cum_lecture_eff_raw += lec_eff
         sr += 1
         date_details = []
         for d0 in sorted(week_dates):
             bc = date_batch_counts[d0]
             batch_list = [{'batch': name, 'count': n} for name, n in sorted(bc.items())]
             ds_d = round(doubt_hours_by_date.get(d0, 0.0), 2)
+            ps_d = round(project_hours_by_date.get(d0, 0.0), 2)
             date_details.append({
                 'date': d0,
                 'total': date_totals[d0],
                 'doubt_effective': ds_d,
+                'project_effective': ps_d,
                 'batches': batch_list,
+            })
+        batch_ids = {bid for bid, _ in counts.keys()}
+        subj_ids = {sid for _, sid in counts.keys()}
+        batch_map = {bid: global_batch_map[bid] for bid in batch_ids if bid in global_batch_map}
+        subj_map = {sid: global_subj_map[sid] for sid in subj_ids if sid in global_subj_map}
+        trip_keys = sorted(
+            counts.keys(),
+            key=lambda t: (
+                ((batch_map.get(t[0]).department.name or '') if batch_map.get(t[0]) else '').lower(),
+                (batch_map.get(t[0]).name or '').lower() if batch_map.get(t[0]) else '',
+                (subj_map.get(t[1]).name or '').lower() if subj_map.get(t[1]) else '',
+            ),
+        )
+        line_items = []
+        for trip in trip_keys:
+            bid, sid = trip
+            nlec = counts[trip]
+            eff_line = round(week_trip_eff[wk][trip], 2)
+            b = batch_map.get(bid)
+            s = subj_map.get(sid)
+            line_items.append({
+                'department': (b.department.name if b and b.department else ''),
+                'batch': b.name if b else '',
+                'subject': s.name if s else '',
+                'lectures': nlec,
+                'effective': eff_line,
             })
         week_rows.append({
             'sr_no': sr,
             'phase': phase,
             'week_num': wi + 1,
-            'week_label': f'{phase} — Week {wi + 1}',
+            'week_label': f'{_dr_phase_label(phase)} — Week {wi + 1}',
             'date_min': min(week_dates),
             'date_max': max(week_dates),
             'lecture_days': len(week_dates),
             'total_lectures': n_lec,
             'doubt_effective': ds_week,
+            'project_effective': ps_week,
             'lecture_effective': round(lec_eff, 2),
             'total_effective': round(eff_raw, 2),
             'date_details': date_details,
+            'line_items': line_items,
+        })
+    outside_total = round(outside_doubt + outside_project, 2)
+    if outside_total > 0:
+        sr += 1
+        cum_eff_raw += outside_total
+        week_rows.append({
+            'sr_no': sr,
+            'phase': '',
+            'week_num': 0,
+            'week_label': 'Outside phase (calendar gaps)',
+            'date_min': None,
+            'date_max': None,
+            'lecture_days': 0,
+            'total_lectures': 0,
+            'doubt_effective': round(outside_doubt, 2),
+            'project_effective': round(outside_project, 2),
+            'lecture_effective': 0.0,
+            'total_effective': outside_total,
+            'date_details': [],
+            'line_items': [],
+            'is_outside_phase': True,
         })
 
-    cum_doubt = round(sum(doubt_hours_by_date.values()), 2)
+    cum_doubt = round(sum(doubt_hours_by_week.values()) + outside_doubt, 2)
+    cum_project = round(sum(project_hours_by_week.values()) + outside_project, 2)
+    cumulative_lecture_effective_cache = round(cum_lecture_eff_raw, 2)
     return {
         'week_rows': week_rows,
         'cumulative_lectures': cum_lec,
         'cumulative_effective': round(cum_eff_raw, 2),
+        'cumulative_lecture_effective_cache': cumulative_lecture_effective_cache,
         'cumulative_doubt_effective': cum_doubt,
+        'cumulative_project_effective': cum_project,
+        'outside_phase_doubt_effective': round(outside_doubt, 2),
+        'outside_phase_project_effective': round(outside_project, 2),
+        'outside_phase_effective': outside_total,
         'cumulative_calendar_days': len(cum_dates_set),
+        'merged_across_departments': multi_dept,
+        'active_department_names': sorted(active_department_names),
     }
 
 
@@ -9262,6 +13481,43 @@ def faculty_doubt_students_data(request):
     if not faculty:
         return JsonResponse({'error': 'Forbidden'}, status=403)
     if not faculty_portal_feature_allowed(request, 'faculty_doubt_students_data'):
+        return JsonResponse({'error': 'Forbidden'}, status=403)
+    dept = get_faculty_working_department(request)
+    if not dept:
+        return JsonResponse({'students': [], 'valid_batch_ids': []})
+    batch_ids = [x for x in request.GET.getlist('batch_id') if str(x).strip().isdigit()]
+    if not batch_ids:
+        return JsonResponse({'students': []})
+    batch_qs = Batch.objects.filter(pk__in=batch_ids, department=dept).order_by('name')
+    found_ids = set(batch_qs.values_list('pk', flat=True))
+    data = []
+    for batch in batch_qs:
+        studs = (
+            Student.objects.filter(batch=batch, department=dept)
+            .annotate(roll_no_int=Cast('roll_no', IntegerField()))
+            .order_by('roll_no_int', 'roll_no')
+        )
+        for s in studs:
+            data.append({
+                'id': s.id,
+                'batch_id': batch.id,
+                'batch_name': batch.name,
+                'roll_no': s.roll_no,
+                'name': s.name,
+                'phone': (s.student_phone_number or '').strip(),
+            })
+    return JsonResponse({'students': data, 'valid_batch_ids': sorted(found_ids)})
+
+
+@login_required
+def faculty_project_students_data(request):
+    """JSON: students in batch (roll, name, phone) for project-solving form."""
+    if not user_can_faculty(request):
+        return JsonResponse({'error': 'Forbidden'}, status=403)
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return JsonResponse({'error': 'Forbidden'}, status=403)
+    if not faculty_portal_feature_allowed(request, 'faculty_project_students_data'):
         return JsonResponse({'error': 'Forbidden'}, status=403)
     dept = get_faculty_working_department(request)
     if not dept:
@@ -9386,6 +13642,106 @@ def faculty_doubt_solving(request):
 
 
 @login_required
+def faculty_project_solving(request):
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_project_solving')
+    if blocked:
+        return blocked
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context. Use the header switcher or contact admin.')
+        return redirect('core:faculty_dashboard')
+    batches = list(Batch.objects.filter(department=dept).order_by('name'))
+
+    if request.method == 'POST':
+        date_str = request.POST.get('date', '').strip()
+        batch_ids = [x for x in request.POST.getlist('batch_ids') if str(x).strip().isdigit()]
+        student_ids = request.POST.getlist('student_ids')
+        start_s = request.POST.get('start_time', '').strip()
+        end_s = request.POST.get('end_time', '').strip()
+        location_s = (request.POST.get('location') or '').strip()[:255]
+        question_s = (request.POST.get('question_asked_by_students') or '').strip()[:2000]
+        if not all([date_str, batch_ids, start_s, end_s]):
+            messages.error(request, 'Please select at least one batch, and fill date and times.')
+            return redirect('core:faculty_project_solving')
+        if not question_s:
+            messages.error(request, 'Question asked by students is required.')
+            return redirect('core:faculty_project_solving')
+        if not student_ids:
+            messages.error(request, 'Select at least one student.')
+            return redirect('core:faculty_project_solving')
+        try:
+            sess_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+        except ValueError:
+            messages.error(request, 'Invalid date.')
+            return redirect('core:faculty_project_solving')
+        batch_list = list(Batch.objects.filter(pk__in=batch_ids, department=dept).order_by('name'))
+        if len(batch_list) != len(set(batch_ids)):
+            messages.error(request, 'Invalid batch selection.')
+            return redirect('core:faculty_project_solving')
+        allowed_batch_ids = {b.id for b in batch_list}
+        t_start = _parse_doubt_time(start_s)
+        t_end = _parse_doubt_time(end_s)
+        if not t_start or not t_end:
+            messages.error(request, 'Invalid start or end time.')
+            return redirect('core:faculty_project_solving')
+        req = FacultyProjectRequest.objects.create(
+            faculty=faculty,
+            department=dept,
+            batch=None,
+            date=sess_date,
+            start_time=t_start,
+            end_time=t_end,
+            location=location_s or '',
+            question_asked_by_students=question_s,
+            status=FacultyProjectRequest.STATUS_PENDING,
+        )
+        req.batches.set(batch_list)
+        added = 0
+        for sid in student_ids:
+            st = Student.objects.filter(pk=sid, department=dept, batch_id__in=allowed_batch_ids).first()
+            if st:
+                FacultyProjectRequestStudent.objects.get_or_create(request=req, student=st)
+                added += 1
+        if not added:
+            req.delete()
+            messages.error(request, 'No valid students selected.')
+            return redirect('core:faculty_project_solving')
+        messages.success(request, f'Project request submitted to HOD with {added} student(s). Status: Pending.')
+        q = '&'.join(f'batch_id={b.id}' for b in batch_list)
+        return redirect(f"{reverse('core:faculty_project_solving')}?{q}")
+
+    batch_ids_get = [x for x in request.GET.getlist('batch_id') if str(x).strip().isdigit()]
+    selected_batches = list(Batch.objects.filter(pk__in=batch_ids_get, department=dept).order_by('name'))
+
+    pf_ids = list(faculty_ids_equivalent_for_portal(faculty))
+    requests_qs = (
+        FacultyProjectRequest.objects.filter(faculty_id__in=pf_ids)
+        .select_related('batch')
+        .prefetch_related('batches', 'student_lines__student')
+        .order_by('-date', '-start_time', '-pk')
+    )
+    accepted_qs = requests_qs.filter(status=FacultyProjectRequest.STATUS_ACCEPTED)
+    total_hours = round(sum(r.nominal_project_hours() for r in accepted_qs), 2)
+    history = list(requests_qs[:200])
+
+    ctx = {
+        'faculty': faculty,
+        'batches': batches,
+        'selected_batches': selected_batches,
+        'selected_batch_ids': [b.id for b in selected_batches],
+        'history': history,
+        'total_hours': total_hours,
+        'students_json_url': reverse('core:faculty_project_students_data'),
+    }
+    return render(request, 'core/faculty/project_solving.html', ctx)
+
+
+@login_required
 def faculty_extra_lecture_requests(request):
     """Faculty submits extra-lecture proposals; HOD approves before they appear as ExtraLecture (attendance, DR, etc.)."""
     if not user_can_faculty(request):
@@ -9411,57 +13767,73 @@ def faculty_extra_lecture_requests(request):
 
     if request.method == 'POST':
         date_str = request.POST.get('date', '').strip()
-        batch_id = request.POST.get('batch_id', '').strip()
+        batch_id_list = [x.strip() for x in request.POST.getlist('batch_ids') if str(x).strip().isdigit()]
+        if not batch_id_list:
+            legacy = request.POST.get('batch_id', '').strip()
+            if legacy.isdigit():
+                batch_id_list = [legacy]
         time_slot = request.POST.get('time_slot', '').strip()
         subject_id = request.POST.get('subject_id', '').strip()
         room_number = (request.POST.get('room_number') or '').strip()[:50]
-        if not all([date_str, batch_id, time_slot, subject_id]):
-            messages.error(request, 'Please fill date, batch, time slot, and subject.')
+        if not all([date_str, batch_id_list, time_slot, subject_id]):
+            messages.error(request, 'Please fill date, at least one batch, time slot, and subject.')
             return redirect('core:faculty_extra_lecture_requests')
         try:
             sess_date = datetime.strptime(date_str, '%Y-%m-%d').date()
         except ValueError:
             messages.error(request, 'Invalid date.')
             return redirect('core:faculty_extra_lecture_requests')
-        batch = Batch.objects.filter(pk=batch_id, department=dept).first()
-        subject = Subject.objects.filter(pk=subject_id, department=dept).first()
-        if not batch or not subject:
-            messages.error(request, 'Invalid batch or subject.')
+        ids = sorted({int(x) for x in batch_id_list})
+        batch_objs = list(Batch.objects.filter(pk__in=ids, department=dept).order_by('pk'))
+        if len(batch_objs) != len(ids):
+            messages.error(request, 'Invalid batch selection.')
             return redirect('core:faculty_extra_lecture_requests')
-        if batch.department_id != dept.id:
+        primary = min(batch_objs, key=lambda b: b.pk)
+        others = sorted(b.pk for b in batch_objs if b.pk != primary.pk)
+        subject = Subject.objects.filter(pk=subject_id, department=dept).first()
+        if not subject:
+            messages.error(request, 'Invalid subject.')
+            return redirect('core:faculty_extra_lecture_requests')
+        if primary.department_id != dept.id:
             messages.error(request, 'Batch does not belong to your selected department.')
             return redirect('core:faculty_extra_lecture_requests')
         if not faculty_has_department_access(faculty, dept):
             messages.error(request, 'You do not have access to this department.')
             return redirect('core:faculty_extra_lecture_requests')
-        if ExtraLecture.objects.filter(date=sess_date, batch=batch, time_slot=time_slot).exists():
-            messages.error(
-                request,
-                'This batch/date/slot already has an extra lecture. Contact admin or HOD if it should change.',
-            )
-            return redirect('core:faculty_extra_lecture_requests')
-        if ExtraLectureRequest.objects.filter(
-            date=sess_date,
-            batch=batch,
-            time_slot=time_slot,
-            status=ExtraLectureRequest.STATUS_PENDING,
-        ).exists():
-            messages.error(request, 'A pending request already exists for this batch, date, and time slot.')
-            return redirect('core:faculty_extra_lecture_requests')
+        for b in batch_objs:
+            if ExtraLecture.objects.filter(date=sess_date, batch=b, time_slot=time_slot).exists():
+                messages.error(
+                    request,
+                    f'Batch {b.name} already has an extra lecture on this date and slot. Contact admin or HOD if it should change.',
+                )
+                return redirect('core:faculty_extra_lecture_requests')
+            if ExtraLectureRequest.objects.filter(
+                date=sess_date,
+                batch=b,
+                time_slot=time_slot,
+                status=ExtraLectureRequest.STATUS_PENDING,
+            ).exists():
+                messages.error(
+                    request,
+                    f'A pending request already exists for batch {b.name} on this date and time slot.',
+                )
+                return redirect('core:faculty_extra_lecture_requests')
         ExtraLectureRequest.objects.create(
-            department=batch.department,
+            department=primary.department,
             requested_by=faculty,
             faculty=faculty,
-            batch=batch,
+            batch=primary,
+            additional_batch_ids=others,
             subject=subject,
             date=sess_date,
             time_slot=time_slot,
             room_number=room_number,
             status=ExtraLectureRequest.STATUS_PENDING,
         )
+        names = ' + '.join(b.name for b in sorted(batch_objs, key=lambda x: x.name))
         messages.success(
             request,
-            f'Request sent to the HOD of {batch.department.name} only. After approval it will appear like an admin-added extra lecture (Mark Attendance, DR, compile).',
+            f'Request for batch(es) {names} sent to the HOD of {primary.department.name} only. After approval it will appear like an admin-added extra lecture (Mark Attendance, DR, compile).',
         )
         return redirect('core:faculty_extra_lecture_requests')
 
@@ -9503,7 +13875,7 @@ def faculty_dr_load(request):
     upto = (request.GET.get('upto') or '').strip()
     if '|' in upto:
         p, w = upto.split('|', 1)
-        if p in ('T1', 'T2', 'T3', 'T4') and w.strip().isdigit():
+        if p and w.strip().isdigit():
             sel_phase, sel_w = p, int(w.strip())
     if choices:
         if f'{sel_phase}|{sel_w}' not in {c['value'] for c in choices}:
@@ -9557,38 +13929,102 @@ def hod_doubt_requests(request):
 
 
 @login_required
-def admin_faculty_teaching_ds_load(request):
-    """HOD/superadmin: same DR weekly combine report as faculty 'My DR weekly load', with faculty selector."""
-    if not user_can_admin(request) or not _user_can_faculty_load_report(request):
-        messages.error(request, 'Only HOD or super admin can view faculty load.')
+def hod_project_requests(request):
+    if not user_can_admin(request) or not is_hod(request):
+        messages.error(request, 'Only HOD can access project requests.')
         return redirect('core:admin_dashboard')
     dept = get_admin_department(request)
     if not dept:
-        messages.error(request, 'Select a department first.')
         return redirect('core:admin_dashboard')
-    slot_faculty_pks = ScheduleSlot.objects.filter(department=dept).values_list('faculty_id', flat=True)
-    faculties = list(
-        Faculty.objects.filter(Q(department=dept) | Q(pk__in=slot_faculty_pks))
-        .distinct()
-        .order_by('full_name')
+    pending = list(
+        FacultyProjectRequest.objects.filter(department=dept, status=FacultyProjectRequest.STATUS_PENDING)
+        .select_related('faculty', 'batch')
+        .prefetch_related('batches', 'student_lines__student')
+        .order_by('date', 'start_time', 'pk')
     )
+    recent = list(
+        FacultyProjectRequest.objects.filter(department=dept)
+        .exclude(status=FacultyProjectRequest.STATUS_PENDING)
+        .select_related('faculty', 'batch', 'reviewed_by')
+        .prefetch_related('batches', 'student_lines__student')
+        .order_by('-reviewed_at', '-pk')[:80]
+    )
+    ctx = {
+        'department': dept,
+        'pending': pending,
+        'recent': recent,
+    }
+    return render(request, 'core/admin/hod_project_requests.html', ctx)
+
+
+def _admin_dr_teaching_load_resolve(request):
+    """
+    Shared picker state for DR weekly load page + exports.
+    Returns (redirect_response, None) on failure, else (None, bundle dict).
+    """
+    if not _user_can_faculty_load_report(request):
+        messages.error(request, 'You do not have access to faculty teaching load reports.')
+        return redirect('core:admin_dashboard'), None
+
+    scope = _dr_teaching_load_scope(request)
+
+    if scope['kind'] == 'department_fixed':
+        effective = scope['effective_department']
+        if not effective:
+            messages.error(request, 'No department context.')
+            return redirect('core:admin_dashboard'), None
+        departments_scope = scope['departments']
+        week_dept = effective
+        faculties = _dr_faculties_for_department(effective)
+    else:
+        if not scope['departments']:
+            messages.error(
+                request,
+                'No departments in this selection. Pick an academic semester with departments, or widen filters.',
+            )
+            return redirect('core:admin_dashboard'), None
+        departments_scope = scope['departments']
+        week_dept = (
+            scope['effective_department']
+            if not scope['all_departments']
+            else sorted(departments_scope, key=lambda x: x.name)[0]
+        )
+        raw_fac = (
+            _dr_all_faculties_union(departments_scope)
+            if scope['all_departments']
+            else _dr_faculties_for_department(scope['effective_department'])
+        )
+        faculties = raw_fac
+
+    scope_dept_ids = {d.pk for d in departments_scope}
+    sem_ids = {d.institute_semester_id for d in departments_scope if d.institute_semester_id}
+    merge_scope = len(scope_dept_ids) > 1 and len(sem_ids) <= 1
+    if scope['kind'] != 'department_fixed' and merge_scope:
+        faculties = _dr_dedupe_faculties_by_short_name(faculties)
+
     selected = None
     raw_fid = request.GET.get('faculty_id')
     if raw_fid and str(raw_fid).isdigit():
-        selected = next((f for f in faculties if f.id == int(raw_fid)), None)
+        fid_int = int(raw_fid)
+        selected = next((f for f in faculties if f.id == fid_int), None)
+        if not selected:
+            cand = Faculty.objects.filter(pk=fid_int).first()
+            if cand:
+                mk = _dr_faculty_short_merge_key(cand)
+                selected = next((f for f in faculties if _dr_faculty_short_merge_key(f) == mk), None)
     if not selected and faculties:
         myf = get_faculty_user(request)
-        if myf and myf.department_id == dept.id:
+        if myf and myf.id in {f.id for f in faculties}:
             selected = next((f for f in faculties if f.id == myf.id), None)
         if not selected:
             selected = faculties[0]
 
-    choices = _faculty_upto_week_choices(dept)
+    choices = _faculty_upto_week_choices(week_dept) if week_dept else []
     sel_phase, sel_w = 'T1', 1
     upto = (request.GET.get('upto') or '').strip()
     if '|' in upto:
         p, w = upto.split('|', 1)
-        if p in ('T1', 'T2', 'T3', 'T4') and w.strip().isdigit():
+        if p and w.strip().isdigit():
             sel_phase, sel_w = p, int(w.strip())
     if choices:
         if f'{sel_phase}|{sel_w}' not in {c['value'] for c in choices}:
@@ -9596,21 +14032,774 @@ def admin_faculty_teaching_ds_load(request):
             sel_phase, sel_w = last['phase'], last['week_num']
     selected_value = f'{sel_phase}|{sel_w}'
     selected_label = next((c['label'] for c in choices if c['value'] == selected_value), '')
-    detail = (
-        _build_faculty_dr_weekly_combine_upto(dept, selected, sel_phase, sel_w)
-        if selected and choices
-        else None
-    )
-    ctx = {
-        'department': dept,
+
+    return None, {
+        'scope': scope,
+        'departments_scope': departments_scope,
+        'week_dept': week_dept,
         'faculties': faculties,
-        'selected_faculty': selected,
-        'upto_choices': choices,
-        'selected_upto': selected_value,
+        'selected': selected,
+        'choices': choices,
+        'sel_phase': sel_phase,
+        'sel_w': sel_w,
+        'selected_value': selected_value,
         'selected_label': selected_label,
+        'merge_scope': merge_scope,
+        'scope_dept_ids': scope_dept_ids,
+    }
+
+
+def _admin_dr_teaching_load_build_detail_from_bundle(b):
+    """Build weekly-combine detail dict for the selected faculty in bundle; or (None, None)."""
+    selected = b['selected']
+    choices = b['choices']
+    week_dept = b['week_dept']
+    scope = b['scope']
+    departments_scope = b['departments_scope']
+    merge_scope = b['merge_scope']
+    scope_dept_ids = b['scope_dept_ids']
+    sel_phase, sel_w = b['sel_phase'], b['sel_w']
+
+    if not selected or not choices:
+        return None, None
+    if scope['kind'] == 'department_fixed':
+        report_dept = scope['effective_department']
+    elif scope.get('all_departments'):
+        report_dept = _dr_resolve_report_department(selected, departments_scope)
+    else:
+        report_dept = scope['effective_department']
+    cache_dept_ids = list(scope_dept_ids) if merge_scope else None
+    merged_pks = (
+        _dr_faculty_pks_merged_in_scope(selected, scope_dept_ids) if merge_scope else None
+    )
+    detail = _build_faculty_dr_weekly_combine_upto(
+        week_dept,
+        selected,
+        sel_phase,
+        sel_w,
+        cache_department_ids=cache_dept_ids,
+        faculty_pks_for_cache=merged_pks,
+    )
+    return report_dept, detail
+
+
+@login_required
+def admin_faculty_teaching_ds_load(request):
+    """HOD/super admin: DR weekly combine report with optional semester/department scope + Excel export."""
+    red, b = _admin_dr_teaching_load_resolve(request)
+    if red:
+        return red
+    report_dept, detail = _admin_dr_teaching_load_build_detail_from_bundle(b)
+
+    ctx = {
+        'scope': b['scope'],
+        'department': report_dept or b['week_dept'] or (b['departments_scope'][0] if b['departments_scope'] else None),
+        'dr_merge_scope': b['merge_scope'],
+        'faculties': b['faculties'],
+        'selected_faculty': b['selected'],
+        'upto_choices': b['choices'],
+        'selected_upto': b['selected_value'],
+        'selected_label': b['selected_label'],
         'detail': detail,
     }
     return render(request, 'core/admin/faculty_teaching_ds_load.html', ctx)
+
+
+def _build_admin_risky_dr_rows(dept, end_phase, end_week_1based, *, include_department=False):
+    """Return low-attendance lecture rows (present < 5) grouped by phase/date."""
+    dates = _dates_cumulative_upto_phase_week(dept, end_phase, end_week_1based)
+    if not dates:
+        return []
+
+    date_to_phase_week = {}
+    for phase, weeks in _dr_phase_weeks_map_with_after_phases(dept).items():
+        for wi, week_dates in enumerate(weeks):
+            for d0 in week_dates:
+                date_to_phase_week[d0] = (phase, wi + 1)
+
+    cache_rows = list(
+        FacultyCombineDrCache.objects.filter(department=dept, date__in=dates)
+        .select_related('faculty', 'batch', 'subject')
+        .order_by('date', 'lecture_slot', 'batch__name', 'faculty__short_name')
+    )
+    if not cache_rows:
+        return []
+
+    attendance_map = {}
+    att_qs = (
+        FacultyAttendance.objects.filter(
+            batch__department=dept,
+            date__in=dates,
+        )
+        .select_related('faculty')
+        .order_by('-updated_at', '-pk')
+    )
+    for att in att_qs:
+        key = (att.faculty_id, att.date, att.batch_id, (att.lecture_slot or '').strip())
+        if key not in attendance_map:
+            attendance_map[key] = att
+
+    students_by_batch = defaultdict(list)
+    for st in Student.objects.filter(department=dept).select_related('batch').order_by('batch_id', 'roll_no'):
+        students_by_batch[st.batch_id].append(st)
+
+    grouped = defaultdict(list)
+    for r in cache_rows:
+        slot = (r.lecture_slot or '').strip()
+        att = attendance_map.get((r.faculty_id, r.date, r.batch_id, slot))
+        if not att:
+            continue
+        absent_rolls = {x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()}
+        present_students = []
+        for st in students_by_batch.get(r.batch_id, []):
+            roll = (st.roll_no or '').strip()
+            if not roll or roll in absent_rolls:
+                continue
+            present_students.append({
+                'roll_no': roll,
+                'enrollment_no': (st.enrollment_no or '').strip(),
+                'name': (st.name or '').strip(),
+                'phone': (st.student_phone_number or '').strip(),
+            })
+        present_students.sort(
+            key=lambda s: (
+                int(s['roll_no']) if (s.get('roll_no') or '').isdigit() else 999999,
+                s.get('roll_no') or '',
+            )
+        )
+        if len(present_students) >= 5:
+            continue
+        phase_week = date_to_phase_week.get(r.date)
+        if not phase_week:
+            continue
+        phase, week_num = phase_week
+        grouped[(phase, week_num, r.date)].append({
+            'department': (dept.name if include_department and dept else ''),
+            'faculty': (r.faculty.short_name if r.faculty else ''),
+            'faculty_name': (r.faculty.full_name if r.faculty else ''),
+            'batch': (r.batch.name if r.batch else ''),
+            'subject': (r.subject.name if r.subject else ''),
+            'lecture_slot': slot,
+            'present_count': len(present_students),
+            'students': present_students,
+        })
+
+    out = []
+    for key in sorted(grouped.keys(), key=lambda x: (x[2], x[0], x[1])):
+        phase, week_num, d0 = key
+        items = sorted(
+            grouped[key],
+            key=lambda x: (
+                (x.get('lecture_slot') or '').lower(),
+                (x.get('batch') or '').lower(),
+                (x.get('faculty') or '').lower(),
+            ),
+        )
+        out.append({
+            'phase': phase,
+            'week_num': week_num,
+            'date': d0,
+            'items': items,
+        })
+    return out
+
+
+@login_required
+def admin_risky_dr_report(request):
+    """HOD/admin: standalone risky DR report (only lectures with present < 5)."""
+    if not _user_can_faculty_load_report(request):
+        messages.error(request, 'You do not have access to Risky DR report.')
+        return redirect('core:admin_dashboard')
+
+    scope = _dr_teaching_load_scope(request)
+    if scope['kind'] == 'department_fixed':
+        depts_loop = [d for d in scope['departments'] if d]
+        week_dept = scope['effective_department']
+    elif scope.get('selected_department_id') == 'all':
+        depts_loop = [d for d in scope['departments'] if d]
+        week_dept = sorted(depts_loop, key=lambda x: x.name)[0] if depts_loop else None
+    else:
+        depts_loop = [scope['effective_department']] if scope['effective_department'] else []
+        week_dept = scope['effective_department']
+
+    if not depts_loop or not week_dept:
+        messages.error(request, 'No department selected.')
+        return redirect('core:admin_dashboard')
+
+    choices = _faculty_upto_week_choices(week_dept)
+    sel_phase, sel_w = 'T1', 1
+    upto = (request.GET.get('upto') or '').strip()
+    if '|' in upto:
+        p, w = upto.split('|', 1)
+        if p and w.strip().isdigit():
+            sel_phase, sel_w = p, int(w.strip())
+    if choices and f'{sel_phase}|{sel_w}' not in {c['value'] for c in choices}:
+        last = choices[-1]
+        sel_phase, sel_w = last['phase'], last['week_num']
+
+    selected_upto = f'{sel_phase}|{sel_w}'
+    selected_label = next((c['label'] for c in choices if c['value'] == selected_upto), '')
+    risky_rows = []
+    if choices:
+        include_dept = len(depts_loop) > 1
+        for d in depts_loop:
+            risky_rows.extend(_build_admin_risky_dr_rows(d, sel_phase, sel_w, include_department=include_dept))
+        risky_rows.sort(key=lambda x: ((x.get('date') or date.min), x.get('phase') or '', x.get('week_num') or 0))
+
+    return render(
+        request,
+        'core/admin/risky_dr_report.html',
+        {
+            'scope': scope,
+            'department': scope.get('effective_department') or week_dept,
+            'show_department_column': len(depts_loop) > 1,
+            'upto_choices': choices,
+            'selected_upto': selected_upto,
+            'selected_label': selected_label,
+            'risky_rows': risky_rows,
+        },
+    )
+
+
+def _dr_excel_fill_for_department_pk(dept_pk: int, dept_pks_in_order: list[int]):
+    """Pastel row fill per department; stable mapping from sorted department ids."""
+    palette = (
+        'DBEAFE',
+        'D1FAE5',
+        'FEF3C7',
+        'E9D5FF',
+        'FCE7F3',
+        'CFFAFE',
+        'FED7AA',
+        'E0E7FF',
+        'FFE4E6',
+        'DCFCE7',
+        'F3E8FF',
+        'FEE2E2',
+        'E0F2FE',
+        'D9F99D',
+        'FDE68A',
+    )
+    idx = dept_pks_in_order.index(dept_pk) if dept_pk in dept_pks_in_order else 0
+    h = palette[idx % len(palette)]
+    return PatternFill(start_color=h, end_color=h, fill_type='solid')
+
+
+@login_required
+def admin_faculty_teaching_ds_load_excel(request):
+    """Excel: one row per faculty in scope (per department loop), cumulative load up to selected week."""
+    if not _user_can_faculty_load_report(request):
+        messages.error(request, 'You do not have access to export faculty teaching load.')
+        return redirect('core:admin_dashboard')
+
+    scope = _dr_teaching_load_scope(request)
+    if scope['kind'] == 'department_fixed':
+        depts_loop = [d for d in scope['departments'] if d]
+    elif scope['selected_department_id'] == 'all':
+        depts_loop = [d for d in scope['departments'] if d]
+    else:
+        depts_loop = [scope['effective_department']] if scope['effective_department'] else []
+
+    if not depts_loop:
+        messages.error(request, 'Nothing to export for this selection.')
+        return redirect('core:admin_faculty_teaching_ds_load')
+
+    week_dept = (
+        sorted(depts_loop, key=lambda x: x.name)[0]
+        if len(depts_loop) > 1
+        else depts_loop[0]
+    )
+    choices = _faculty_upto_week_choices(week_dept) if week_dept else []
+    sel_phase, sel_w = 'T1', 1
+    upto = (request.GET.get('upto') or '').strip()
+    if '|' in upto:
+        p, w = upto.split('|', 1)
+        if p and w.strip().isdigit():
+            sel_phase, sel_w = p, int(w.strip())
+    if choices:
+        if f'{sel_phase}|{sel_w}' not in {c['value'] for c in choices}:
+            last = choices[-1]
+            sel_phase, sel_w = last['phase'], last['week_num']
+    selected_label = next(
+        (c['label'] for c in choices if c['value'] == f'{sel_phase}|{sel_w}'), ''
+    )
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'DR load'
+    thin = Side(style='thin', color='FF94A3B8')
+    grid_border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    hdr_font = Font(bold=True, color='FFFFFF', size=11, name='Calibri')
+    hdr_fill = PatternFill(start_color='1D4ED8', end_color='1D4ED8', fill_type='solid')
+    hdr_fill_last = PatternFill(start_color='C2410C', end_color='C2410C', fill_type='solid')
+    hdr_align = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    num_align = Alignment(horizontal='right', vertical='center')
+    text_align = Alignment(horizontal='left', vertical='center', wrap_text=True)
+    data_font = Font(name='Calibri', size=11)
+    fill_pos = PatternFill(start_color='DCFCE7', end_color='DCFCE7', fill_type='solid')
+    fill_neg = PatternFill(start_color='FEE2E2', end_color='FEE2E2', fill_type='solid')
+
+    dept_pks_in_order = sorted({d.pk for d in depts_loop})
+    dept_name_to_pk = {d.name: d.pk for d in depts_loop}
+    scope_ids_set = set(dept_pks_in_order)
+    multi_export = len(depts_loop) > 1
+    sem_ids_exp = {d.institute_semester_id for d in depts_loop if d.institute_semester_id}
+    merge_rows = multi_export and len(sem_ids_exp) <= 1
+    sem_labels = {d.institute_semester.label for d in depts_loop if d.institute_semester}
+    sem_lbl_flat = next(iter(sem_labels)) if len(sem_labels) == 1 else 'Multiple semesters'
+    cumulative_dates = _dates_cumulative_upto_phase_week(week_dept, sel_phase, sel_w)
+    assigned_taken_metrics = _dr_assigned_taken_metrics_by_faculty(depts_loop, cumulative_dates)
+    # Performance: do expensive DR cache population once per export, not once per faculty.
+    if merge_rows:
+        pre_cache_dept_ids = list(scope_ids_set)
+    else:
+        pre_cache_dept_ids = [d.pk for d in depts_loop if d]
+    pre_cache_dept_map = Department.objects.in_bulk(pre_cache_dept_ids)
+    for d_obj in pre_cache_dept_map.values():
+        if d_obj:
+            _ensure_combine_dr_cache_populated(d_obj)
+    pre_term_dates_by_dept = {
+        did: _dr_term_phase_dates_set(d_obj)
+        for did, d_obj in pre_cache_dept_map.items()
+        if d_obj
+    }
+
+    def _metric_sum(faculty_ids, key):
+        return sum(float(assigned_taken_metrics.get(fid, {}).get(key, 0.0) or 0.0) for fid in faculty_ids)
+
+    ncols = 21
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
+    tcell = ws.cell(1, 1, value='DR weekly load — Summary')
+    tcell.font = Font(bold=True, size=14, color='FFFFFF', name='Calibri')
+    tcell.fill = PatternFill(start_color='312E81', end_color='312E81', fill_type='solid')
+    tcell.alignment = Alignment(horizontal='center', vertical='center')
+    ws.row_dimensions[1].height = 30
+
+    headers = [
+        'Institute semester',
+        'Department (active load)',
+        'Faculty code',
+        'Faculty name',
+        'Cutoff (week)',
+        'Scheduled TT (gross)',
+        'Cancelled TT lectures',
+        'Taken lectures',
+        'Lecture diff (Taken − Net TT)',
+        'Taken original',
+        'Taken adjusted',
+        'Taken extra (approved)',
+        'Taken merged',
+        'Mass bunk lectures',
+        'Assigned effective load',
+        'Taken effective load',
+        'Doubt (h)',
+        'Project (h)',
+        'Outside phase (h)',
+        'Total effective load',
+        'Extra vs 100 load',
+    ]
+    for c_idx, h in enumerate(headers, start=1):
+        cell = ws.cell(row=2, column=c_idx, value=h)
+        cell.font = hdr_font
+        cell.fill = hdr_fill_last if c_idx == ncols else hdr_fill
+        cell.alignment = hdr_align
+        cell.border = grid_border
+    ws.row_dimensions[2].height = 32
+    ws.freeze_panes = 'A3'
+
+    row_dept_pks: list[int] = []
+    if merge_rows:
+        all_f: list[Faculty] = []
+        for d in depts_loop:
+            all_f.extend(_dr_faculties_for_department(d))
+        for fac in _dr_dedupe_faculties_by_short_name(all_f):
+            pks = _dr_faculty_pks_merged_in_scope(fac, scope_ids_set)
+            ass_net = int(round(_metric_sum(pks, 'assigned_original_lectures')))
+            cancelled_tt = int(round(_metric_sum(pks, 'cancelled_tt_lectures')))
+            ass_gross = ass_net + cancelled_tt
+            taken_lec = int(round(_metric_sum(pks, 'taken_lectures')))
+            taken_org = int(round(_metric_sum(pks, 'taken_original_lectures')))
+            taken_adj = int(round(_metric_sum(pks, 'taken_adjusted_lectures')))
+            taken_extra = int(round(_metric_sum(pks, 'taken_extra_lectures')))
+            taken_merged = int(round(_metric_sum(pks, 'taken_merged_lectures')))
+            mass_bunk = int(round(_metric_sum(pks, 'mass_bunk_lectures')))
+            ass_eff = round(_metric_sum(pks, 'assigned_effective'), 2)
+            det = _build_faculty_dr_weekly_combine_upto(
+                week_dept,
+                fac,
+                sel_phase,
+                sel_w,
+                cache_department_ids=list(scope_ids_set),
+                faculty_pks_for_cache=pks,
+                ensure_cache=False,
+                term_dates_by_dept=pre_term_dates_by_dept,
+            )
+            if not det:
+                continue
+            taken_eff = round(float(det.get('cumulative_lecture_effective_cache') or 0), 2)
+            active_names = det.get('active_department_names') or []
+            depts_cell = ', '.join(active_names) if active_names else '—'
+            active_pks = [dept_name_to_pk[n] for n in active_names if n in dept_name_to_pk]
+            row_dept_pks.append(
+                active_pks[0] if active_pks else (dept_pks_in_order[0] if dept_pks_in_order else 0)
+            )
+            tot_eff = float(det['cumulative_effective'] or 0)
+            ws.append(
+                [
+                    sem_lbl_flat,
+                    depts_cell,
+                    (fac.short_name or '').strip(),
+                    (fac.full_name or '').strip(),
+                    selected_label,
+                    ass_gross,
+                    cancelled_tt,
+                    taken_lec,
+                    taken_lec - ass_net,
+                    taken_org,
+                    taken_adj,
+                    taken_extra,
+                    taken_merged,
+                    mass_bunk,
+                    ass_eff,
+                    taken_eff,
+                    float(det['cumulative_doubt_effective'] or 0),
+                    float(det.get('cumulative_project_effective') or 0),
+                    float(det.get('outside_phase_effective') or 0),
+                    tot_eff,
+                    round(tot_eff - 100, 2),
+                ]
+            )
+    else:
+        for dept in depts_loop:
+            sem_lbl_one = dept.institute_semester.label if dept.institute_semester else ''
+            for fac in _dr_faculties_for_department(dept):
+                eq_ids = set(faculty_ids_equivalent_for_portal(fac) or {fac.pk})
+                eq_ids.add(fac.pk)
+                ass_net = int(round(_metric_sum(eq_ids, 'assigned_original_lectures')))
+                cancelled_tt = int(round(_metric_sum(eq_ids, 'cancelled_tt_lectures')))
+                ass_gross = ass_net + cancelled_tt
+                taken_lec = int(round(_metric_sum(eq_ids, 'taken_lectures')))
+                taken_org = int(round(_metric_sum(eq_ids, 'taken_original_lectures')))
+                taken_adj = int(round(_metric_sum(eq_ids, 'taken_adjusted_lectures')))
+                taken_extra = int(round(_metric_sum(eq_ids, 'taken_extra_lectures')))
+                taken_merged = int(round(_metric_sum(eq_ids, 'taken_merged_lectures')))
+                mass_bunk = int(round(_metric_sum(eq_ids, 'mass_bunk_lectures')))
+                ass_eff = round(_metric_sum(eq_ids, 'assigned_effective'), 2)
+                det = _build_faculty_dr_weekly_combine_upto(
+                    dept,
+                    fac,
+                    sel_phase,
+                    sel_w,
+                    ensure_cache=False,
+                    term_dates_by_dept=pre_term_dates_by_dept,
+                )
+                if not det:
+                    continue
+                taken_eff = round(float(det.get('cumulative_lecture_effective_cache') or 0), 2)
+                active_names = det.get('active_department_names') or []
+                depts_cell = ', '.join(active_names) if active_names else dept.name
+                row_dept_pks.append(dept.pk)
+                tot_eff = float(det['cumulative_effective'] or 0)
+                ws.append(
+                    [
+                        sem_lbl_one,
+                        depts_cell,
+                        (fac.short_name or '').strip(),
+                        (fac.full_name or '').strip(),
+                        selected_label,
+                        ass_gross,
+                        cancelled_tt,
+                        taken_lec,
+                        taken_lec - ass_net,
+                        taken_org,
+                        taken_adj,
+                        taken_extra,
+                        taken_merged,
+                        mass_bunk,
+                        ass_eff,
+                        taken_eff,
+                        float(det['cumulative_doubt_effective'] or 0),
+                        float(det.get('cumulative_project_effective') or 0),
+                        float(det.get('outside_phase_effective') or 0),
+                        tot_eff,
+                        round(tot_eff - 100, 2),
+                    ]
+                )
+
+    max_row = ws.max_row
+    max_col = ncols
+    for r_i, r in enumerate(range(3, max_row + 1)):
+        dept_pk = row_dept_pks[r_i]
+        base_fill = _dr_excel_fill_for_department_pk(dept_pk, dept_pks_in_order)
+        for c in range(1, ncols + 1):
+            cell = ws.cell(row=r, column=c)
+            cell.border = grid_border
+            cell.fill = base_fill
+            cell.font = data_font
+            if c <= 5:
+                cell.alignment = text_align
+            else:
+                cell.alignment = num_align
+                if c in (6, 7, 8, 9, 10, 11, 12, 13, 14):
+                    cell.number_format = '0'
+                else:
+                    cell.number_format = '0.00'
+        # Lecture difference (Taken − Net TT), Net = Gross scheduled − Cancelled: +green / -red
+        cell_diff = ws.cell(row=r, column=9)
+        try:
+            vdiff = float(cell_diff.value if cell_diff.value is not None else 0)
+        except (TypeError, ValueError):
+            vdiff = 0.0
+        cell_diff.number_format = '+0;-0;0'
+        if vdiff > 0:
+            cell_diff.fill = PatternFill(start_color='DCFCE7', end_color='DCFCE7', fill_type='solid')
+            cell_diff.font = Font(name='Calibri', size=11, bold=True, color='15803D')
+        elif vdiff < 0:
+            cell_diff.fill = PatternFill(start_color='FEE2E2', end_color='FEE2E2', fill_type='solid')
+            cell_diff.font = Font(name='Calibri', size=11, bold=True, color='B91C1C')
+
+        cell11 = ws.cell(row=r, column=21)
+        cell11.border = grid_border
+        cell11.alignment = num_align
+        cell11.number_format = '0.00'
+        try:
+            v11 = float(cell11.value if cell11.value is not None else 0)
+        except (TypeError, ValueError):
+            v11 = 0.0
+        if v11 > 0:
+            cell11.fill = fill_pos
+            cell11.font = Font(name='Calibri', size=11, bold=True, color='15803D')
+        elif v11 < 0:
+            cell11.fill = fill_neg
+            cell11.font = Font(name='Calibri', size=11, bold=True, color='B91C1C')
+        else:
+            cell11.fill = base_fill
+            cell11.font = data_font
+
+    total_row = max_row + 1
+    sum_assigned_lect = sum(float(ws.cell(r, 6).value or 0) for r in range(3, max_row + 1))
+    sum_cancelled_tt = sum(float(ws.cell(r, 7).value or 0) for r in range(3, max_row + 1))
+    sum_taken_lect = sum(float(ws.cell(r, 8).value or 0) for r in range(3, max_row + 1))
+    sum_diff_lect = sum(float(ws.cell(r, 9).value or 0) for r in range(3, max_row + 1))
+    sum_taken_org = sum(float(ws.cell(r, 10).value or 0) for r in range(3, max_row + 1))
+    sum_taken_adj = sum(float(ws.cell(r, 11).value or 0) for r in range(3, max_row + 1))
+    sum_taken_extra = sum(float(ws.cell(r, 12).value or 0) for r in range(3, max_row + 1))
+    sum_taken_merged = sum(float(ws.cell(r, 13).value or 0) for r in range(3, max_row + 1))
+    sum_mass_bunk = sum(float(ws.cell(r, 14).value or 0) for r in range(3, max_row + 1))
+    sum_assigned_eff = sum(float(ws.cell(r, 15).value or 0) for r in range(3, max_row + 1))
+    sum_taken_eff = sum(float(ws.cell(r, 16).value or 0) for r in range(3, max_row + 1))
+    sum_doubt = sum(float(ws.cell(r, 17).value or 0) for r in range(3, max_row + 1))
+    sum_project = sum(float(ws.cell(r, 18).value or 0) for r in range(3, max_row + 1))
+    sum_outside = sum(float(ws.cell(r, 19).value or 0) for r in range(3, max_row + 1))
+    sum_effective = sum(float(ws.cell(r, 20).value or 0) for r in range(3, max_row + 1))
+    sum_extra = sum(float(ws.cell(r, 21).value or 0) for r in range(3, max_row + 1))
+
+    ws.merge_cells(start_row=total_row, start_column=1, end_row=total_row, end_column=5)
+    total_label_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    total_label = ws.cell(total_row, 1, value='GRAND TOTAL')
+    total_label.fill = total_label_fill
+    total_label.font = Font(name='Calibri', size=11, bold=True, color='FFFFFF')
+    total_label.alignment = Alignment(horizontal='center', vertical='center')
+    for c in range(1, 6):
+        tc = ws.cell(total_row, c)
+        tc.border = grid_border
+        if c != 1:
+            tc.fill = total_label_fill
+
+    total_vals = {
+        6: sum_assigned_lect,
+        7: sum_cancelled_tt,
+        8: sum_taken_lect,
+        9: sum_diff_lect,
+        10: sum_taken_org,
+        11: sum_taken_adj,
+        12: sum_taken_extra,
+        13: sum_taken_merged,
+        14: sum_mass_bunk,
+        15: sum_assigned_eff,
+        16: sum_taken_eff,
+        17: sum_doubt,
+        18: sum_project,
+        19: sum_outside,
+        20: sum_effective,
+        21: sum_extra,
+    }
+    total_fill = PatternFill(start_color='FDE68A', end_color='FDE68A', fill_type='solid')
+    for c, val in total_vals.items():
+        tc = ws.cell(total_row, c, value=round(val, 2))
+        tc.border = grid_border
+        tc.fill = total_fill
+        tc.font = Font(name='Calibri', size=11, bold=True, color='7C2D12')
+        tc.alignment = num_align
+        if c == 9:
+            tc.number_format = '+0;-0;0'
+        else:
+            tc.number_format = '0' if c in (6, 7, 8, 10, 11, 12, 13, 14) else '0.00'
+    ws.row_dimensions[total_row].height = 24
+    note_row = total_row + 1
+    ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=ncols)
+    ncell = ws.cell(note_row, 1)
+    ncell.value = (
+        'Note: Scheduled TT (gross) = live timetable slots + cancelled TT (same rules; not extras). '
+        'So Gross − Cancelled = Net TT still on the timetable. Taken lectures ≤ Net when all marked. '
+        'Lecture diff = Taken lectures − Net TT. '
+        'Taken effective load uses the same DR combine cache teaching total as Total (so Total ≈ Taken effective + Doubt + Project + Outside phase). '
+        'Grand Total sums each column.'
+    )
+    ncell.font = Font(name='Calibri', size=10, italic=True, color='334155')
+    ncell.alignment = Alignment(horizontal='left', vertical='center', wrap_text=True)
+    ws.row_dimensions[note_row].height = 38
+    max_row = note_row
+
+    for col_idx in range(1, max_col + 1):
+        letter = get_column_letter(col_idx)
+        max_len = 10
+        for row in ws.iter_rows(min_row=1, max_row=max_row, min_col=col_idx, max_col=col_idx):
+            for cell in row:
+                v = cell.value
+                if v is None:
+                    continue
+                max_len = max(max_len, len(str(v)))
+        ws.column_dimensions[letter].width = min(max_len + 2.5, 52)
+
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fn = f'DR_weekly_load_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    response = HttpResponse(
+        buf.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{fn}"'
+    return response
+
+
+@login_required
+def admin_faculty_teaching_ds_load_excel_detail(request):
+    """Daily Report style WEEKLY COMBINE: Week-1 … through cutoff; all departments in current scope."""
+    if not _user_can_faculty_load_report(request):
+        messages.error(request, 'You do not have access to export faculty teaching load.')
+        return redirect('core:admin_dashboard')
+
+    scope = _dr_teaching_load_scope(request)
+    if scope['kind'] == 'department_fixed':
+        depts_loop = [d for d in scope['departments'] if d]
+    elif scope['selected_department_id'] == 'all':
+        depts_loop = [d for d in scope['departments'] if d]
+    else:
+        depts_loop = [scope['effective_department']] if scope['effective_department'] else []
+
+    if not depts_loop:
+        messages.error(request, 'Nothing to export for this selection.')
+        return redirect('core:admin_faculty_teaching_ds_load')
+
+    week_dept = (
+        sorted(depts_loop, key=lambda x: x.name)[0]
+        if len(depts_loop) > 1
+        else depts_loop[0]
+    )
+    choices = _faculty_upto_week_choices(week_dept) if week_dept else []
+    sel_phase, sel_w = 'T1', 1
+    upto = (request.GET.get('upto') or '').strip()
+    if '|' in upto:
+        p, w = upto.split('|', 1)
+        if p and w.strip().isdigit():
+            sel_phase, sel_w = p, int(w.strip())
+    if choices:
+        if f'{sel_phase}|{sel_w}' not in {c['value'] for c in choices}:
+            last = choices[-1]
+            sel_phase, sel_w = last['phase'], last['week_num']
+
+    college_name = getattr(settings, 'COLLEGE_DISPLAY_NAME', 'L.J. INSTITUTE OF ENGINEERING AND TECHNOLOGY')
+    wb = Workbook()
+    wb.remove(wb.active)
+    specs = list(_iter_dr_global_week_specs_upto(week_dept, sel_phase, sel_w))
+    if not specs:
+        ws = wb.create_sheet(title='Info')
+        ws.cell(1, 1, value='No lecture weeks in this range — check Term phases for the calendar department.')
+    else:
+        all_range_dates = []
+        for _phase, _wi, week_dates, _gwn in specs:
+            all_range_dates.extend(week_dates)
+        all_range_dates = sorted(set(all_range_dates))
+        dept_pks_export = [d.pk for d in depts_loop]
+        daily_cache = _dr_build_daily_teaching_agg_cache(depts_loop, all_range_dates)
+        doubt_all = list(
+            FacultyDoubtRequest.objects.filter(
+                department_id__in=dept_pks_export,
+                date__in=all_range_dates,
+                status=FacultyDoubtRequest.STATUS_ACCEPTED,
+            ).order_by('pk')
+        )
+        project_all = list(
+            FacultyProjectRequest.objects.filter(
+                department_id__in=dept_pks_export,
+                date__in=all_range_dates,
+                status=FacultyProjectRequest.STATUS_ACCEPTED,
+            ).order_by('pk')
+        )
+        doubt_by_date = defaultdict(list)
+        for dr in doubt_all:
+            doubt_by_date[dr.date].append(dr)
+        project_by_date = defaultdict(list)
+        for pr in project_all:
+            project_by_date[pr.date].append(pr)
+
+        for phase, wi, week_dates, gwn in specs:
+            ws = wb.create_sheet(title=_dr_week_sheet_title(phase, wi))
+            counts_w = _dr_aggregate_week_departments_from_daily_cache(depts_loop, week_dates, daily_cache)
+            drs_w = []
+            prs_w = []
+            for d in week_dates:
+                drs_w.extend(doubt_by_date.get(d, ()))
+                prs_w.extend(project_by_date.get(d, ()))
+            _dr_write_combine_sheet_departments(
+                ws,
+                depts_loop,
+                week_dates,
+                phase,
+                gwn,
+                college_name,
+                calendar_dept=week_dept,
+                title_line1='WEEKLY COMBINE',
+                counts_override=counts_w,
+                doubt_requests_prefetch=drs_w,
+                project_requests_prefetch=prs_w,
+            )
+        counts_range = _dr_aggregate_week_departments_from_daily_cache(depts_loop, all_range_dates, daily_cache)
+        sem_calendar = _dr_semester_for_department(week_dept) if week_dept else ''
+        last_gwn = specs[-1][3]
+        ws_combined = wb.create_sheet(title='Combined'[:31])
+        _dr_write_combine_sheet_departments(
+            ws_combined,
+            depts_loop,
+            all_range_dates,
+            sel_phase,
+            0,
+            college_name,
+            calendar_dept=week_dept,
+            counts_override=counts_range,
+            title_line1='WEEKLY COMBINE — COMBINED',
+            subtitle_line3=(
+                f'Week-1 through Week-{last_gwn} — Sem {sem_calendar} — '
+                f'{len(all_range_dates)} lecture day(s), {len(specs)} week(s)'
+            ),
+            hdr_lectures='Total lectures (range)',
+            hdr_overall='Cumulative overall effective',
+            doubt_requests_prefetch=doubt_all,
+            project_requests_prefetch=project_all,
+        )
+
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fn = f'DR_weekly_combine_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    response = HttpResponse(
+        buf.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{fn}"'
+    return response
 
 
 @login_required
@@ -9673,6 +14862,65 @@ def hod_doubt_request_delete(request, pk):
 
 
 @login_required
+def hod_project_request_review(request, pk):
+    if request.method != 'POST' or not user_can_admin(request) or not is_hod(request):
+        return redirect('core:hod_project_requests')
+    dept = get_admin_department(request)
+    if not dept:
+        return redirect('core:hod_project_requests')
+    pr = FacultyProjectRequest.objects.filter(pk=pk, department=dept).first()
+    if not pr or pr.status != FacultyProjectRequest.STATUS_PENDING:
+        messages.error(request, 'Request not found or already reviewed.')
+        return redirect('core:hod_project_requests')
+    action = request.POST.get('action')
+    notes = (request.POST.get('notes') or '').strip()[:500]
+    if action == 'accept':
+        pr.status = FacultyProjectRequest.STATUS_ACCEPTED
+        pr.reviewed_at = timezone.now()
+        pr.reviewed_by = request.user
+        upd = ['status', 'reviewed_at', 'reviewed_by']
+        if notes:
+            pr.review_notes = notes
+            upd.append('review_notes')
+        pr.save(update_fields=upd)
+        messages.success(request, 'Request accepted. Actual time now counts as effective project time.')
+    elif action == 'reject':
+        pr.status = FacultyProjectRequest.STATUS_REJECTED
+        pr.reviewed_at = timezone.now()
+        pr.reviewed_by = request.user
+        pr.review_notes = notes
+        pr.save(update_fields=['status', 'reviewed_at', 'reviewed_by', 'review_notes'])
+        messages.success(request, 'Request rejected.')
+    else:
+        messages.error(request, 'Invalid action.')
+    return redirect('core:hod_project_requests')
+
+
+@login_required
+def hod_project_request_delete(request, pk):
+    if request.method != 'POST' or not user_can_admin(request) or not is_hod(request):
+        return redirect('core:hod_project_requests')
+    dept = get_admin_department(request)
+    if not dept:
+        return redirect('core:hod_project_requests')
+    pr = FacultyProjectRequest.objects.filter(pk=pk, department=dept).first()
+    if not pr:
+        messages.error(request, 'Request not found.')
+        return redirect('core:hod_project_requests')
+    if pr.status == FacultyProjectRequest.STATUS_PENDING:
+        messages.error(
+            request, 'Pending requests cannot be deleted here—use Accept or Reject.',
+        )
+        return redirect('core:hod_project_requests')
+    pr.delete()
+    messages.success(
+        request,
+        'Record removed permanently. It no longer appears in totals or Excel exports.',
+    )
+    return redirect('core:hod_project_requests')
+
+
+@login_required
 def hod_extra_lecture_requests(request):
     """List pending/recent requests for this HOD’s department only (role_profile.department)."""
     if not user_can_admin(request) or not is_hod(request):
@@ -9726,30 +14974,52 @@ def hod_extra_lecture_request_review(request, pk):
     action = request.POST.get('action')
     notes = (request.POST.get('notes') or '').strip()[:500]
     if action == 'approve':
-        existing = ExtraLecture.objects.filter(date=r.date, batch=r.batch, time_slot=r.time_slot).first()
-        if existing and (existing.faculty_id != r.faculty_id or existing.subject_id != r.subject_id):
-            messages.error(
-                request,
-                'This slot already has an extra lecture with different faculty/subject. Resolve in Add Extra Lecture first.',
+        batch_ids = r.all_batch_ids_ordered()
+        for bid in batch_ids:
+            existing = ExtraLecture.objects.filter(date=r.date, batch_id=bid, time_slot=r.time_slot).first()
+            if existing and (existing.faculty_id != r.faculty_id or existing.subject_id != r.subject_id):
+                messages.error(
+                    request,
+                    'This slot already has an extra lecture with different faculty/subject for one of the batches. Resolve in Add Extra Lecture first.',
+                )
+                return redirect('core:hod_extra_lecture_requests')
+        uid = uuid4()
+        primary_el = None
+        for bid in batch_ids:
+            b = Batch.objects.filter(pk=bid, department=dept).first()
+            if not b:
+                messages.error(request, 'Invalid batch on this request.')
+                return redirect('core:hod_extra_lecture_requests')
+            el, _ = ExtraLecture.objects.update_or_create(
+                date=r.date,
+                batch=b,
+                time_slot=r.time_slot,
+                defaults={
+                    'subject': r.subject,
+                    'faculty': r.faculty,
+                    'room_number': r.room_number or '',
+                    'linked_group_id': uid,
+                },
             )
-            return redirect('core:hod_extra_lecture_requests')
-        el, _ = ExtraLecture.objects.update_or_create(
-            date=r.date,
-            batch=r.batch,
-            time_slot=r.time_slot,
-            defaults={
-                'subject': r.subject,
-                'faculty': r.faculty,
-                'room_number': r.room_number or '',
-            },
-        )
-        r.extra_lecture = el
+            if bid == r.batch_id:
+                primary_el = el
+        r.extra_lecture = primary_el
+        r.linked_group_id = uid
         r.status = ExtraLectureRequest.STATUS_APPROVED
         r.reviewed_at = timezone.now()
         r.reviewed_by = request.user
         if notes:
             r.review_notes = notes
-        r.save(update_fields=['extra_lecture', 'status', 'reviewed_at', 'reviewed_by', 'review_notes'])
+        r.save(
+            update_fields=[
+                'extra_lecture',
+                'linked_group_id',
+                'status',
+                'reviewed_at',
+                'reviewed_by',
+                'review_notes',
+            ]
+        )
         messages.success(request, 'Approved. Extra lecture is active (attendance, Daily Report, DR load, compile).')
     elif action == 'reject':
         r.status = ExtraLectureRequest.STATUS_REJECTED
@@ -9780,7 +15050,7 @@ def hod_doubt_reports_excel(request):
     def _detail_sheet(ws):
         ws.append([
             'Request ID', 'Status', 'Faculty', 'Date', 'Batches', 'Phase', 'Week in phase', 'Global week',
-            'Start', 'End', 'Location', 'Effective hours (DS)', '# Students', 'Roll numbers', 'Names', 'Phones',
+            'Start', 'End', 'Location', 'Effective hours (DS)', '# Students', 'Enrollment numbers', 'Names', 'Phones',
             'Reviewed at', 'Notes',
         ])
         for c in ws[1]:
@@ -9796,7 +15066,10 @@ def hod_doubt_reports_excel(request):
             phase, wi = _doubt_date_phase_week(dept, dr.date)
             gw = _doubt_global_week_for_date(dept, dr.date)
             lines = list(dr.student_lines.all())
-            rolls = ', '.join(x.student.roll_no for x in lines)
+            enroll_ids = ', '.join(
+                ((x.student.enrollment_no or '').strip() or str(x.student.roll_no or '').strip() or '—')
+                for x in lines
+            )
             names = ', '.join(x.student.name for x in lines)
             phones = ', '.join((x.student.student_phone_number or '').strip() or '—' for x in lines)
             ws.append([
@@ -9813,7 +15086,7 @@ def hod_doubt_reports_excel(request):
                 (dr.location or '').strip() or '—',
                 round(dr.nominal_ds_hours(), 2),
                 len(lines),
-                rolls,
+                enroll_ids,
                 names,
                 phones,
                 dr.reviewed_at.strftime('%Y-%m-%d %H:%M') if dr.reviewed_at else '',
@@ -9843,7 +15116,7 @@ def hod_doubt_reports_excel(request):
         r += 1
         headers = [
             'Faculty', 'Date', 'Batches', 'Start', 'End', 'Location', 'Clock (min)', 'Effective hours',
-            'Roll numbers', 'Student names', 'Phone numbers', '# Students',
+            'Enrollment numbers', 'Student names', 'Phone numbers', '# Students',
         ]
         for col, h in enumerate(headers, 1):
             c = ws.cell(r, col, value=h)
@@ -9858,7 +15131,10 @@ def hod_doubt_reports_excel(request):
         week_sum = 0.0
         for dr in week_reqs:
             lines = list(dr.student_lines.all())
-            rolls = ', '.join(x.student.roll_no for x in lines)
+            enroll_ids = ', '.join(
+                ((x.student.enrollment_no or '').strip() or str(x.student.roll_no or '').strip() or '—')
+                for x in lines
+            )
             names = ', '.join(x.student.name for x in lines)
             phones = ', '.join((x.student.student_phone_number or '').strip() or '—' for x in lines)
             nh = dr.nominal_ds_hours()
@@ -9873,7 +15149,7 @@ def hod_doubt_reports_excel(request):
                 (dr.location or '').strip() or '—',
                 cm,
                 round(nh, 2),
-                rolls,
+                enroll_ids,
                 names,
                 phones,
                 len(lines),
@@ -10784,39 +16060,59 @@ def admin_manual_attendance(request):
                 date=selected_date, original_faculty_id__in=portal_faculty_ids
             ).values_list('batch_id', 'time_slot')
         )
+        excluded_by_merge = {
+            (bid, (ts or '').strip())
+            for bid, ts in LectureMerge.objects.filter(
+                date=selected_date, guest_original_faculty_id__in=portal_faculty_ids
+            ).values_list('guest_batch_id', 'guest_time_slot')
+        }
         faculty_slots = [s for s in _effective_slots_for_faculty_on_date(faculty, dept, selected_date) if s.day == weekday]
         for s in sorted(faculty_slots, key=lambda x: x.time_slot or ''):
             if (s.batch_id, s.time_slot) in excluded_by_adj:
                 continue
+            if (s.batch_id, (s.time_slot or '').strip()) in excluded_by_merge:
+                continue
             if (selected_date, s.batch_id, s.time_slot) in cancelled_set:
                 continue
             slots_by_batch[s.batch].append(s)
+        existing_pairs = {(b, (sl.time_slot or '').strip()) for b, slots in slots_by_batch.items() for sl in slots}
         for adj in LectureAdjustment.objects.filter(
             date=selected_date, new_faculty_id__in=portal_faculty_ids
         ).select_related('batch', 'new_subject', 'new_faculty'):
-            existing_pairs = {(b, sl.time_slot) for b, slots in slots_by_batch.items() for sl in slots}
-            if (adj.batch, adj.time_slot) in existing_pairs:
+            adjp = (adj.batch, (adj.time_slot or '').strip())
+            if adjp in existing_pairs:
                 continue
             if (selected_date, adj.batch_id, adj.time_slot) in cancelled_set:
                 continue
+            existing_pairs.add(adjp)
             virtual = type('Slot', (), {
                 'batch': adj.batch, 'time_slot': adj.time_slot,
                 'subject': adj.new_subject, 'faculty': adj.new_faculty,
             })()
             slots_by_batch[adj.batch].append(virtual)
-        for ex in ExtraLecture.objects.filter(
-            date=selected_date, faculty_id__in=portal_faculty_ids
-        ).select_related('batch', 'subject', 'faculty'):
-            existing_pairs = {(b, sl.time_slot) for b, slots in slots_by_batch.items() for sl in slots}
-            if (ex.batch, ex.time_slot) in existing_pairs:
+        _append_extra_lecture_virtual_slots_for_faculty(
+            dept, selected_date, portal_faculty_ids, cancelled_set, existing_pairs, slots_by_batch
+        )
+        existing_pairs = {(b, (sl.time_slot or '').strip()) for b, slots in slots_by_batch.items() for sl in slots}
+        for lm in LectureMerge.objects.filter(
+            date=selected_date, guest_batch__department=dept
+        ).select_related('guest_batch', 'guest_original_subject', 'host_batch'):
+            hf, _ = get_faculty_subject_for_slot(selected_date, lm.host_batch, lm.host_time_slot)
+            if not hf:
                 continue
-            if (selected_date, ex.batch_id, ex.time_slot) in cancelled_set:
+            if not set(portal_faculty_ids) & set(faculty_ids_equivalent_for_portal(hf)):
+                continue
+            gts = (lm.guest_time_slot or '').strip()
+            if (selected_date, lm.guest_batch_id, gts) in cancelled_set:
+                continue
+            gpair = (lm.guest_batch, gts)
+            if gpair in existing_pairs:
                 continue
             virtual = type('Slot', (), {
-                'batch': ex.batch, 'time_slot': ex.time_slot,
-                'subject': ex.subject, 'faculty': ex.faculty,
+                'batch': lm.guest_batch, 'time_slot': gts,
+                'subject': lm.guest_original_subject, 'faculty': hf,
             })()
-            slots_by_batch[ex.batch].append(virtual)
+            slots_by_batch[lm.guest_batch].append(virtual)
         for b in slots_by_batch:
             slots_by_batch[b].sort(key=lambda s: s.time_slot or '')
         for batch, slots in slots_by_batch.items():
@@ -10842,23 +16138,15 @@ def admin_manual_attendance(request):
 
     batch_students_sorted = {}
     if faculty:
-        for batch, slots in slots_by_batch.items():
-            sorted_students = sorted(batch.student_set.all(), key=_roll_sort_key)
-            batch_students_sorted[batch.id] = sorted_students
-            batch.students_sorted = sorted_students
-            for slot in slots:
-                slot.prefill_absent_set = set(attendance_prefill.get(batch.id, {}).get(slot.time_slot, []))
-                reasons = attendance_reasons.get((batch.id, slot.time_slot), {})
-                slot.prefill_reasons = reasons
-                slot.students_with_reasons = [(s, reasons.get(str(s.roll_no), 'general')) for s in sorted_students]
-                slot.last_updated = attendance_updated_at.get((batch.id, slot.time_slot))
-                if selected_date:
-                    fac, subj = get_faculty_subject_for_slot(selected_date, batch, slot.time_slot)
-                    slot.display_subject_name = subj.name if subj else (slot.subject.name if slot.subject else 'N/A')
-                    slot.display_faculty_name = fac.short_name if fac else (slot.faculty.short_name if slot.faculty else '—')
-                slot.total_students = len(sorted_students)
-                slot.absent_count = len(slot.prefill_absent_set)
-                slot.present_count = max(0, slot.total_students - slot.absent_count)
+        batch_students_sorted = _hydrate_attendance_slots_students(
+            dept,
+            selected_date,
+            slots_by_batch,
+            attendance_prefill,
+            attendance_reasons,
+            attendance_updated_at,
+            admin_flat_reasons=True,
+        )
 
     attendance_summary_rows = []
     if selected_date and faculty:
@@ -10866,7 +16154,7 @@ def admin_manual_attendance(request):
             for slot in slots:
                 attendance_summary_rows.append(
                     {
-                        'batch_name': getattr(batch, 'name', ''),
+                        'batch_name': (getattr(slot, 'extra_batches_summary', '') or getattr(batch, 'name', '')),
                         'time_slot': (getattr(slot, 'time_slot', '') or '').strip(),
                         'subject_name': getattr(slot, 'display_subject_name', None)
                         or (slot.subject.name if getattr(slot, 'subject', None) else 'N/A'),
@@ -10945,29 +16233,73 @@ def admin_manual_attendance_save(request):
     if not batch:
         messages.error(request, 'Invalid batch.')
         return redirect('core:admin_manual_attendance')
-    absent_roll_numbers = ','.join(x.strip() for x in absent_list if x.strip())
-    absent_reasons = {}
-    for r in absent_list:
-        r = str(r).strip()
-        if not r:
-            continue
-        reason = request.POST.get(f'absent_reason_{r}', 'general').strip() or 'general'
+
+    def _norm_reason(val):
+        reason = (val or 'general').strip() or 'general'
         if reason not in ('general', 'washroom', 'playing game', 'others'):
             reason = 'general'
-        absent_reasons[r] = reason
-    FacultyAttendance.objects.update_or_create(
-        faculty=faculty, date=selected_date, batch=batch, lecture_slot=lecture_slot,
-        defaults={
-            'absent_roll_numbers': absent_roll_numbers,
-            'absent_reasons': json.dumps(absent_reasons) if absent_reasons else '',
-        }
-    )
-    sync_faculty_combine_cache_for_attendance(
-        dept, faculty, selected_date, batch, lecture_slot,
-    )
+        return reason
+
+    def _redir():
+        return redirect(reverse('core:admin_manual_attendance') + f'?date={date_str}&faculty_id={faculty_id}')
+
+    multi_ids_raw = (request.POST.get('extra_linked_batch_ids') or '').strip()
+    is_multi = request.POST.get('is_multi_batch_extra_save') == '1' and bool(multi_ids_raw)
+    if is_multi:
+        parsed = sorted({int(p) for p in multi_ids_raw.split(',') if p.strip().isdigit()})
+        exp = _linked_extra_group_batch_ids(dept, selected_date, batch, lecture_slot)
+        if not exp or exp != parsed:
+            messages.error(request, 'Invalid multi-batch extra save. Reload the page and try again.')
+            return _redir()
+        by_batch_rolls = defaultdict(list)
+        by_batch_reasons = defaultdict(dict)
+        for tok in absent_list:
+            tok = str(tok).strip()
+            if not tok:
+                continue
+            if not tok.startswith('sid:'):
+                messages.error(request, 'Invalid form data for combined extra lecture. Reload and try again.')
+                return _redir()
+            try:
+                pk = int(tok[4:])
+            except ValueError:
+                continue
+            st = Student.objects.filter(pk=pk, batch__department=dept).first()
+            if not st or st.batch_id not in parsed:
+                continue
+            roll = str(st.roll_no).strip()
+            by_batch_rolls[st.batch_id].append(roll)
+            rk = f'absent_reason_sid_{pk}'
+            by_batch_reasons[st.batch_id][roll] = _norm_reason(request.POST.get(rk, 'general'))
+        with transaction.atomic():
+            for bid in parsed:
+                bobj = Batch.objects.filter(pk=bid, department=dept).first()
+                if not bobj:
+                    continue
+                rolls = sorted(set(by_batch_rolls.get(bid, [])))
+                absent_roll_numbers = ','.join(rolls)
+                ar = dict(by_batch_reasons.get(bid, {}))
+                _persist_faculty_attendance_one(
+                    faculty, selected_date, bobj, lecture_slot, absent_roll_numbers, ar
+                )
+            sync_faculty_combine_cache_for_attendance(
+                dept, faculty, selected_date, Batch.objects.get(pk=min(parsed)), lecture_slot
+            )
+    else:
+        absent_roll_numbers = ','.join(x.strip() for x in absent_list if x.strip())
+        absent_reasons = {}
+        for r in absent_list:
+            r = str(r).strip()
+            if not r:
+                continue
+            absent_reasons[r] = _norm_reason(request.POST.get(f'absent_reason_{r}', 'general'))
+        with transaction.atomic():
+            _persist_faculty_attendance_one(
+                faculty, selected_date, batch, lecture_slot, absent_roll_numbers, absent_reasons
+            )
+            sync_faculty_combine_cache_for_attendance(dept, faculty, selected_date, batch, lecture_slot)
     messages.success(request, f'Attendance saved for {faculty.short_name}.')
-    url = reverse('core:admin_manual_attendance') + f'?date={date_str}&faculty_id={faculty_id}'
-    return redirect(url)
+    return _redir()
 
 
 @login_required
@@ -11222,6 +16554,692 @@ def _faculty_mentorship_students_for_dept(faculty, dept):
 
 
 SIF_D2D_IMPORT_PREVIEW_SESSION_KEY = 'sif_d2d_import_preview_v1'
+SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY = 'sif_mooc_import_preview_v1'
+SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY = 'sif_project_title_import_preview_v1'
+SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY = 'sif_misc_sem_import_preview_v1'
+SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY = 'sif_less_attd_import_preview_v1'
+SIF_POOR_RESULT_IMPORT_PREVIEW_SESSION_KEY = 'sif_poor_result_import_preview_v1'
+
+
+def _enrollment_map_from_students(students_iter):
+    by_enrollment = {}
+    for stu in students_iter:
+        key = normalize_enrollment(stu.enrollment_no)
+        if key:
+            by_enrollment[key] = stu
+    return by_enrollment
+
+
+def _admin_sif_import_students_queryset(request):
+    """Students in admin/HOD/super-admin scope with SIF enabled on their department."""
+    from core.semester_scope import departments_for_admin_request
+
+    depts = departments_for_admin_request(request)
+    if not depts.exists():
+        return Student.objects.none()
+    enabled_ids = [d.id for d in depts if faculty_sif_enabled_for_department(d)]
+    if not enabled_ids:
+        return Student.objects.none()
+    return Student.objects.filter(department_id__in=enabled_ids).select_related('batch', 'department')
+
+
+def _admin_sif_bulk_allowed_academic_semesters(request):
+    """Academic semesters the current admin can use on SIF bulk import."""
+    from core.models import InstituteSemester
+    from core.semester_scope import departments_for_admin_request, is_full_institute_super_admin
+
+    if is_full_institute_super_admin(request):
+        return list(InstituteSemester.objects.order_by('-sort_order', '-pk'))
+    sem_ids = (
+        departments_for_admin_request(request)
+        .exclude(institute_semester_id__isnull=True)
+        .values_list('institute_semester_id', flat=True)
+        .distinct()
+    )
+    return list(InstituteSemester.objects.filter(pk__in=sem_ids).order_by('-sort_order', '-pk'))
+
+
+def _sif_apply_mooc_import(grouped, by_enrollment, section_key, section_meta, updated_by_faculty=None):
+    """
+    grouped: OrderedDict enrollment_key -> list of course dicts from Excel.
+    Writes merged payload for SIF MOOC page (up to 8 rows per student).
+    Returns (matched_students, skipped_not_in_scope, truncated_students, records_written).
+    """
+    label = section_meta.get('label') or section_key
+    srno_row_map = section_meta.get('srno_row_map') or {}
+    matched = 0
+    skipped_ns = 0
+    truncated = 0
+    records_written = 0
+    for en_key, courses in grouped.items():
+        student = by_enrollment.get(en_key)
+        if not student:
+            skipped_ns += 1
+            continue
+        if len(courses) > 8:
+            truncated += 1
+        cells = sif_mooc_excel_import.build_mooc_section_payload(courses[:8], srno_row_map)
+        rec = StudentSifRecord.objects.filter(student=student, section_key=section_key).first()
+        old = dict(rec.payload) if rec and isinstance(rec.payload, dict) else {}
+        merged = sif_mooc_excel_import.merge_mooc_payload(old, cells)
+        student_sif_record_update_or_create_retry(
+            student=student,
+            section_key=section_key,
+            defaults={
+                'department': student.department,
+                'section_label': label,
+                'payload': merged,
+                'updated_by': updated_by_faculty,
+            },
+        )
+        matched += 1
+        records_written += 1
+    return matched, skipped_ns, truncated, records_written
+
+
+def _sif_build_mooc_import_preview(grouped, by_enrollment, not_in_scope_label):
+    out = []
+    for en_key, courses in grouped.items():
+        stu = by_enrollment.get(en_key)
+        warnings = []
+        if len(courses) > 8:
+            warnings.append(f'Only first 8 of {len(courses)} courses will be saved')
+        if not stu:
+            warnings.append(f'Enrollment not in {not_in_scope_label}')
+        out.append(
+            {
+                'enrollment': en_key,
+                'student_name': stu.name if stu else '',
+                'in_scope': stu is not None,
+                'course_count': len(courses),
+                'warnings': warnings,
+            }
+        )
+    return out
+
+
+def _sif_apply_project_title_import(
+    grouped, by_enrollment, section_key, section_meta, sem_choice, updated_by_faculty=None
+):
+    """
+    grouped: OrderedDict enrollment_key -> list of entry dicts from Excel.
+    Writes merged payload for one Project & Seminar SIF page (up to 10 subject rows).
+    """
+    sem_col = sif_project_title_excel_import.SIF_PROJECT_SEMESTER_TO_SEM_COLUMN.get(sem_choice, '')
+    label = section_meta.get('label') or section_key
+    matched = 0
+    skipped_ns = 0
+    truncated = 0
+    records_written = 0
+    max_e = sif_project_title_excel_import.SIF_PROJECT_MAX_ENTRIES
+    for en_key, raw_entries in grouped.items():
+        student = by_enrollment.get(en_key)
+        if not student:
+            skipped_ns += 1
+            continue
+        entries = sif_project_title_excel_import.dedupe_project_entries_per_student(list(raw_entries))
+        if len(entries) > max_e:
+            truncated += 1
+            entries = entries[:max_e]
+        cells = sif_project_title_excel_import.build_project_seminar_section_payload(entries, sem_col)
+        rec = StudentSifRecord.objects.filter(student=student, section_key=section_key).first()
+        old = dict(rec.payload) if rec and isinstance(rec.payload, dict) else {}
+        merged = sif_project_title_excel_import.merge_full_project_grid_payload(old, cells)
+        student_sif_record_update_or_create_retry(
+            student=student,
+            section_key=section_key,
+            defaults={
+                'department': student.department,
+                'section_label': label,
+                'payload': merged,
+                'updated_by': updated_by_faculty,
+            },
+        )
+        matched += 1
+        records_written += 1
+    return matched, skipped_ns, truncated, records_written
+
+
+def _sif_build_project_title_import_preview(grouped, by_enrollment, not_in_scope_label):
+    out = []
+    max_e = sif_project_title_excel_import.SIF_PROJECT_MAX_ENTRIES
+    for en_key, entries in grouped.items():
+        stu = by_enrollment.get(en_key)
+        warnings = []
+        deduped = sif_project_title_excel_import.dedupe_project_entries_per_student(list(entries))
+        n = len(deduped)
+        if n > max_e:
+            warnings.append(f'Only first {max_e} of {n} subject row(s) will be saved')
+        if not stu:
+            warnings.append(f'Enrollment not in {not_in_scope_label}')
+        empty_titles = sum(1 for e in deduped if not (e.get('title') or '').strip())
+        if empty_titles:
+            warnings.append(f'{empty_titles} row(s) have no project title after group fill')
+        out.append(
+            {
+                'enrollment': en_key,
+                'student_name': stu.name if stu else '',
+                'in_scope': stu is not None,
+                'entry_count': n,
+                'warnings': warnings,
+            }
+        )
+    return out
+
+
+def _sif_project_title_section_meta(sections, sem_choice: str):
+    sk = sif_project_title_excel_import.resolve_project_section_key(sem_choice)
+    if not sk:
+        return None, None
+    sec_by_key = {s['key']: s for s in sections}
+    meta = sec_by_key.get(sk)
+    return sk, meta
+
+
+def _sif_apply_misc_semester_import(
+    grouped,
+    by_enrollment,
+    section_key,
+    section_meta,
+    page_kind,
+    sem_num,
+    updated_by_faculty=None,
+):
+    label = section_meta.get('label') or section_key
+    matched = 0
+    skipped_ns = 0
+    records_written = 0
+    for en_key, rec in grouped.items():
+        student = by_enrollment.get(en_key)
+        if not student:
+            skipped_ns += 1
+            continue
+        patch = sif_misc_semester_excel_import.build_misc_patch_for_page(page_kind, sem_num, rec)
+        rec_obj = StudentSifRecord.objects.filter(student=student, section_key=section_key).first()
+        old = dict(rec_obj.payload) if rec_obj and isinstance(rec_obj.payload, dict) else {}
+        merged = sif_misc_semester_excel_import.merge_payload_patch(old, patch)
+        student_sif_record_update_or_create_retry(
+            student=student,
+            section_key=section_key,
+            defaults={
+                'department': student.department,
+                'section_label': label,
+                'payload': merged,
+                'updated_by': updated_by_faculty,
+            },
+        )
+        matched += 1
+        records_written += 1
+    return matched, skipped_ns, records_written
+
+
+def _sif_build_misc_import_preview(grouped, by_enrollment, not_in_scope_label, page_kind, sem_num):
+    out = []
+    for en_key, rec in grouped.items():
+        stu = by_enrollment.get(en_key)
+        patch = sif_misc_semester_excel_import.build_misc_patch_for_page(page_kind, sem_num, rec)
+        nonempty = sum(1 for v in patch.values() if (v or '').strip())
+        warnings = []
+        if not stu:
+            warnings.append(f'Enrollment not in {not_in_scope_label}')
+        if nonempty == 0:
+            warnings.append('No values in Excel columns for this import type')
+        out.append(
+            {
+                'enrollment': en_key,
+                'student_name': stu.name if stu else '',
+                'in_scope': stu is not None,
+                'field_count': nonempty,
+                'warnings': warnings,
+            }
+        )
+    return out
+
+
+def _sif_apply_misc_semester_import_all(grouped, by_enrollment, sec_by_key, sem_num, updated_by_faculty=None):
+    """One Excel row → hostel (34), co-curricular (35), scholarship (36 or 37), friends (40) for the same semester."""
+    sk_sch = sif_misc_semester_excel_import.scholarship_section_key_for_semester(sem_num)
+    if not sk_sch:
+        return 0, len(grouped), 0
+    triples = [
+        (sif_misc_semester_excel_import.HOSTEL_SECTION_KEY, 'hostel'),
+        (sif_misc_semester_excel_import.CO_CURRICULAR_SECTION_KEY, 'co_curricular'),
+        (sk_sch, 'scholarship'),
+    ]
+    mk = sif_misc_semester_excel_import.MANISHBHAI_SECTION_KEY
+    matched = 0
+    skipped_ns = 0
+    records_written = 0
+    for en_key, rec in grouped.items():
+        student = by_enrollment.get(en_key)
+        if not student:
+            skipped_ns += 1
+            continue
+        matched += 1
+        for section_key, pk in triples:
+            section_meta = sec_by_key.get(section_key)
+            if not section_meta:
+                continue
+            patch = sif_misc_semester_excel_import.build_misc_patch_for_page(pk, sem_num, rec)
+            rec_obj = StudentSifRecord.objects.filter(student=student, section_key=section_key).first()
+            old = dict(rec_obj.payload) if rec_obj and isinstance(rec_obj.payload, dict) else {}
+            merged = sif_misc_semester_excel_import.merge_payload_patch(old, patch)
+            student_sif_record_update_or_create_retry(
+                student=student,
+                section_key=section_key,
+                defaults={
+                    'department': student.department,
+                    'section_label': section_meta.get('label') or section_key,
+                    'payload': merged,
+                    'updated_by': updated_by_faculty,
+                },
+            )
+            records_written += 1
+        manish_meta = sec_by_key.get(mk)
+        if manish_meta:
+            patch_m = sif_misc_semester_excel_import.build_manishbhai_friends_semester_patch(
+                sem_num, rec.get('friends') or {}
+            )
+            rec_obj = StudentSifRecord.objects.filter(student=student, section_key=mk).first()
+            old_m = dict(rec_obj.payload) if rec_obj and isinstance(rec_obj.payload, dict) else {}
+            merged_m = sif_misc_semester_excel_import.merge_payload_patch(old_m, patch_m)
+            student_sif_record_update_or_create_retry(
+                student=student,
+                section_key=mk,
+                defaults={
+                    'department': student.department,
+                    'section_label': manish_meta.get('label') or mk,
+                    'payload': merged_m,
+                    'updated_by': updated_by_faculty,
+                },
+            )
+            records_written += 1
+    return matched, skipped_ns, records_written
+
+
+def _sif_build_misc_import_preview_all(grouped, by_enrollment, not_in_scope_label, sem_num):
+    pks = ('hostel', 'co_curricular', 'scholarship')
+    out = []
+    for en_key, rec in grouped.items():
+        stu = by_enrollment.get(en_key)
+        patches = [
+            sif_misc_semester_excel_import.build_misc_patch_for_page(pk, sem_num, rec) for pk in pks
+        ]
+        patches.append(
+            sif_misc_semester_excel_import.build_manishbhai_friends_semester_patch(
+                sem_num, rec.get('friends') or {}
+            )
+        )
+        nonempty = sum(sum(1 for v in p.values() if (v or '').strip()) for p in patches)
+        warnings = []
+        if not stu:
+            warnings.append(f'Enrollment not in {not_in_scope_label}')
+        if nonempty == 0:
+            warnings.append(
+                'No values in Excel for hostel / co-curricular / scholarship / friends columns'
+            )
+        out.append(
+            {
+                'enrollment': en_key,
+                'student_name': stu.name if stu else '',
+                'in_scope': stu is not None,
+                'field_count': nonempty,
+                'warnings': warnings,
+            }
+        )
+    return out
+
+
+def _sif_less_attendance_sections_map(sections):
+    sec_by_key = {s['key']: s for s in sections}
+    out = OrderedDict()
+    for sk in sif_less_attendance_excel_import.LESS_ATTENDANCE_SECTION_KEYS:
+        meta = sec_by_key.get(sk)
+        if meta:
+            out[sk] = meta
+    return out
+
+
+def _sif_less_attendance_slots(less_sec_map):
+    """
+    Stable slot order for pages 18–25.
+    Returns list[(section_key, row_num, srno)] sorted by workbook Sr.No.
+    """
+    rows = []
+    seen_sr = set()
+    for section_key, meta in less_sec_map.items():
+        sr_map = meta.get('srno_row_map') or {}
+        for srno, row_num in sorted(sr_map.items(), key=lambda x: int(x[0])):
+            sri = int(srno)
+            if sri in seen_sr:
+                continue
+            seen_sr.add(sri)
+            rows.append((section_key, int(row_num), sri))
+    rows.sort(key=lambda x: x[2])
+    return rows
+
+
+def _sif_less_row_has_data(payload: dict, row_num: int) -> bool:
+    for c in range(2, 11):
+        v = payload.get(f'R{row_num}C{c}')
+        if str(v or '').strip():
+            return True
+    return False
+
+
+def _sif_build_less_attendance_section_patches(
+    entries,
+    less_sec_map,
+    sem_roman,
+    existing_payload_by_section: dict[str, dict] | None = None,
+):
+    """
+    Build per-section payload patches for phone-call-less pages.
+
+    Append-only mode:
+    - keeps existing filled rows untouched
+    - starts writing from the first free row *after* the current last filled row
+    - writes semester in Roman (C2) and mapped fields in C3..C10
+    """
+    slots = _sif_less_attendance_slots(less_sec_map)
+    patch_by_section = {k: {} for k in less_sec_map.keys()}
+    if not slots:
+        return patch_by_section, 0, 0
+
+    existing_payload_by_section = existing_payload_by_section or {}
+    occupied_idx: set[int] = set()
+    for idx, (section_key, row_num, _sr) in enumerate(slots):
+        existing = existing_payload_by_section.get(section_key) or {}
+        if _sif_less_row_has_data(existing, row_num):
+            occupied_idx.add(idx)
+
+    last_filled_idx = max(occupied_idx) if occupied_idx else -1
+    free_idx_after_last = [i for i in range(last_filled_idx + 1, len(slots)) if i not in occupied_idx]
+
+    written = 0
+    truncated = 0
+    for e in entries:
+        if not free_idx_after_last:
+            truncated += 1
+            continue
+        slot_idx = free_idx_after_last.pop(0)
+        section_key, row_num, _sr = slots[slot_idx]
+        p = patch_by_section[section_key]
+        p[f'R{row_num}C2'] = sem_roman
+        p[f'R{row_num}C3'] = e.get('call_date') or ''
+        p[f'R{row_num}C4'] = e.get('call_time') or ''
+        p[f'R{row_num}C5'] = e.get('relation') or ''
+        p[f'R{row_num}C6'] = '' if e.get('week_no') is None else str(e.get('week_no'))
+        p[f'R{row_num}C7'] = e.get('overall_percent') or ''
+        p[f'R{row_num}C8'] = e.get('parents_remarks') or ''
+        p[f'R{row_num}C9'] = ''
+        p[f'R{row_num}C10'] = e.get('mentor_name') or ''
+        written += 1
+    return patch_by_section, written, truncated
+
+
+def _sif_apply_less_attendance_import(
+    grouped, by_enrollment, less_sec_map, sem_roman, updated_by_faculty=None
+):
+    matched = 0
+    skipped_ns = 0
+    records_written = 0
+    truncated_students = 0
+    for en_key, raw_entries in grouped.items():
+        student = by_enrollment.get(en_key)
+        if not student:
+            skipped_ns += 1
+            continue
+        entries = sif_less_attendance_excel_import.dedupe_less_attendance_entries(list(raw_entries))
+        existing_by_section: dict[str, dict] = {}
+        rec_objs = {
+            r.section_key: r
+            for r in StudentSifRecord.objects.filter(
+                student=student, section_key__in=list(less_sec_map.keys())
+            )
+        }
+        for sk in less_sec_map.keys():
+            rec_obj = rec_objs.get(sk)
+            existing_by_section[sk] = (
+                dict(rec_obj.payload) if rec_obj and isinstance(rec_obj.payload, dict) else {}
+            )
+        patch_by_section, _written, truncated = _sif_build_less_attendance_section_patches(
+            entries, less_sec_map, sem_roman, existing_payload_by_section=existing_by_section
+        )
+        if truncated:
+            truncated_students += 1
+        for section_key, section_meta in less_sec_map.items():
+            old = dict(existing_by_section.get(section_key) or {})
+            old.update(patch_by_section.get(section_key) or {})
+            student_sif_record_update_or_create_retry(
+                student=student,
+                section_key=section_key,
+                defaults={
+                    'department': student.department,
+                    'section_label': section_meta.get('label') or section_key,
+                    'payload': old,
+                    'updated_by': updated_by_faculty,
+                },
+            )
+            records_written += 1
+        matched += 1
+    return matched, skipped_ns, records_written, truncated_students
+
+
+def _sif_build_less_attendance_preview(grouped, by_enrollment, less_sec_map, sem_roman, not_in_scope_label):
+    capacity = len(_sif_less_attendance_slots(less_sec_map))
+    in_scope_students = [stu for stu in by_enrollment.values() if stu is not None]
+    rec_map: dict[tuple[int, str], dict] = {}
+    if in_scope_students:
+        for rec in StudentSifRecord.objects.filter(
+            student__in=in_scope_students,
+            section_key__in=list(less_sec_map.keys()),
+        ).only('student_id', 'section_key', 'payload'):
+            rec_map[(rec.student_id, rec.section_key)] = (
+                dict(rec.payload) if isinstance(rec.payload, dict) else {}
+            )
+    out = []
+    for en_key, raw_entries in grouped.items():
+        stu = by_enrollment.get(en_key)
+        entries = sif_less_attendance_excel_import.dedupe_less_attendance_entries(list(raw_entries))
+        existing_by_section = {}
+        if stu:
+            for sk in less_sec_map.keys():
+                existing_by_section[sk] = rec_map.get((stu.id, sk), {})
+        _patch, written, truncated = _sif_build_less_attendance_section_patches(
+            entries, less_sec_map, sem_roman, existing_payload_by_section=existing_by_section
+        )
+        warnings = []
+        if not stu:
+            warnings.append(f'Enrollment not in {not_in_scope_label}')
+        if truncated:
+            warnings.append(
+                f'{truncated} row(s) exceed SIF capacity ({capacity} slots); only first {written} kept'
+            )
+        out.append(
+            {
+                'enrollment': en_key,
+                'student_name': stu.name if stu else '',
+                'in_scope': stu is not None,
+                'entry_count': len(entries),
+                'written_count': written,
+                'warnings': warnings,
+            }
+        )
+    return out
+
+
+def _sif_poor_result_sections_map(sections):
+    sec_by_key = {s['key']: s for s in sections}
+    out = OrderedDict()
+    for sk in sif_poor_result_excel_import.POOR_RESULT_SECTION_KEYS:
+        meta = sec_by_key.get(sk)
+        if meta:
+            out[sk] = meta
+    return out
+
+
+def _sif_poor_result_slots(poor_sec_map):
+    """
+    Stable slot order for poor-result phone-call pages.
+    Returns list[(section_key, row_num, srno)] sorted by workbook Sr.No.
+    """
+    rows = []
+    seen_sr = set()
+    for section_key, meta in poor_sec_map.items():
+        sr_map = meta.get('srno_row_map') or {}
+        for srno, row_num in sorted(sr_map.items(), key=lambda x: int(x[0])):
+            sri = int(srno)
+            if sri in seen_sr:
+                continue
+            seen_sr.add(sri)
+            rows.append((section_key, int(row_num), sri))
+    rows.sort(key=lambda x: x[2])
+    return rows
+
+
+def _sif_poor_row_has_data(payload: dict, row_num: int) -> bool:
+    for c in range(2, 11):
+        v = payload.get(f'R{row_num}C{c}')
+        if str(v or '').strip():
+            return True
+    return False
+
+
+def _sif_build_poor_result_section_patches(
+    entries,
+    poor_sec_map,
+    sem_roman,
+    existing_payload_by_section: dict[str, dict] | None = None,
+):
+    """
+    Build per-section payload patches for poor-result phone-call pages.
+    """
+    slots = _sif_poor_result_slots(poor_sec_map)
+    patch_by_section = {k: {} for k in poor_sec_map.keys()}
+    if not slots:
+        return patch_by_section, 0, 0
+
+    existing_payload_by_section = existing_payload_by_section or {}
+    occupied_idx: set[int] = set()
+    for idx, (section_key, row_num, _sr) in enumerate(slots):
+        existing = existing_payload_by_section.get(section_key) or {}
+        if _sif_poor_row_has_data(existing, row_num):
+            occupied_idx.add(idx)
+
+    last_filled_idx = max(occupied_idx) if occupied_idx else -1
+    free_idx_after_last = [i for i in range(last_filled_idx + 1, len(slots)) if i not in occupied_idx]
+
+    written = 0
+    truncated = 0
+    for e in entries:
+        if not free_idx_after_last:
+            truncated += 1
+            continue
+        slot_idx = free_idx_after_last.pop(0)
+        section_key, row_num, _sr = slots[slot_idx]
+        p = patch_by_section[section_key]
+        p[f'R{row_num}C2'] = sem_roman
+        p[f'R{row_num}C3'] = e.get('call_date') or ''
+        p[f'R{row_num}C4'] = e.get('call_time') or ''
+        p[f'R{row_num}C5'] = e.get('relation') or ''
+        p[f'R{row_num}C6'] = e.get('exam_with_marks') or ''
+        p[f'R{row_num}C7'] = e.get('failed_subject') or ''
+        p[f'R{row_num}C8'] = e.get('parents_remarks') or ''
+        p[f'R{row_num}C9'] = e.get('mentor_name') or ''
+        written += 1
+    return patch_by_section, written, truncated
+
+
+def _sif_apply_poor_result_import(
+    grouped, by_enrollment, poor_sec_map, sem_roman, updated_by_faculty=None
+):
+    matched = 0
+    skipped_ns = 0
+    records_written = 0
+    truncated_students = 0
+    for en_key, raw_entries in grouped.items():
+        student = by_enrollment.get(en_key)
+        if not student:
+            skipped_ns += 1
+            continue
+        entries = sif_poor_result_excel_import.dedupe_poor_result_entries(list(raw_entries))
+        existing_by_section: dict[str, dict] = {}
+        rec_objs = {
+            r.section_key: r
+            for r in StudentSifRecord.objects.filter(
+                student=student, section_key__in=list(poor_sec_map.keys())
+            )
+        }
+        for sk in poor_sec_map.keys():
+            rec_obj = rec_objs.get(sk)
+            existing_by_section[sk] = (
+                dict(rec_obj.payload) if rec_obj and isinstance(rec_obj.payload, dict) else {}
+            )
+        patch_by_section, _written, truncated = _sif_build_poor_result_section_patches(
+            entries, poor_sec_map, sem_roman, existing_payload_by_section=existing_by_section
+        )
+        if truncated:
+            truncated_students += 1
+        for section_key, section_meta in poor_sec_map.items():
+            old = dict(existing_by_section.get(section_key) or {})
+            old.update(patch_by_section.get(section_key) or {})
+            student_sif_record_update_or_create_retry(
+                student=student,
+                section_key=section_key,
+                defaults={
+                    'department': student.department,
+                    'section_label': section_meta.get('label') or section_key,
+                    'payload': old,
+                    'updated_by': updated_by_faculty,
+                },
+            )
+            records_written += 1
+        matched += 1
+    return matched, skipped_ns, records_written, truncated_students
+
+
+def _sif_build_poor_result_preview(grouped, by_enrollment, poor_sec_map, sem_roman, not_in_scope_label):
+    capacity = len(_sif_poor_result_slots(poor_sec_map))
+    in_scope_students = [stu for stu in by_enrollment.values() if stu is not None]
+    rec_map: dict[tuple[int, str], dict] = {}
+    if in_scope_students:
+        for rec in StudentSifRecord.objects.filter(
+            student__in=in_scope_students,
+            section_key__in=list(poor_sec_map.keys()),
+        ).only('student_id', 'section_key', 'payload'):
+            rec_map[(rec.student_id, rec.section_key)] = (
+                dict(rec.payload) if isinstance(rec.payload, dict) else {}
+            )
+    out = []
+    for en_key, raw_entries in grouped.items():
+        stu = by_enrollment.get(en_key)
+        entries = sif_poor_result_excel_import.dedupe_poor_result_entries(list(raw_entries))
+        existing_by_section = {}
+        if stu:
+            for sk in poor_sec_map.keys():
+                existing_by_section[sk] = rec_map.get((stu.id, sk), {})
+        _patch, written, truncated = _sif_build_poor_result_section_patches(
+            entries, poor_sec_map, sem_roman, existing_payload_by_section=existing_by_section
+        )
+        warnings = []
+        if not stu:
+            warnings.append(f'Enrollment not in {not_in_scope_label}')
+        if truncated:
+            warnings.append(
+                f'{truncated} row(s) exceed SIF capacity ({capacity} slots); only first {written} kept'
+            )
+        out.append(
+            {
+                'enrollment': en_key,
+                'student_name': stu.name if stu else '',
+                'in_scope': stu is not None,
+                'entry_count': len(entries),
+                'written_count': written,
+                'warnings': warnings,
+            }
+        )
+    return out
 
 
 def _faculty_sif_students_queryset(faculty, dept, get_params):
@@ -11269,18 +17287,13 @@ def _faculty_sif_batch_filter_choices(faculty, dept):
     return Batch.objects.filter(id__in=ids).order_by('name')
 
 
-def _sif_apply_personal_d2d_rows(faculty, dept, sections, headers, rows):
+def _sif_apply_personal_d2d_rows(sections, headers, rows, by_enrollment, updated_by_faculty=None):
     """
     Merge D2D Excel rows into StudentSifRecord for personal sections.
+    by_enrollment: normalized enrollment -> Student (mentees or admin scope).
     Returns (matched, skipped_no_student, skipped_no_enrollment, sections_touched).
     """
     sec_by_key = {s['key']: s for s in sections}
-    mentees = _faculty_mentorship_students_for_dept(faculty, dept)
-    by_enrollment = {}
-    for stu in mentees:
-        key = normalize_enrollment(stu.enrollment_no)
-        if key:
-            by_enrollment[key] = stu
     matched = 0
     skipped_no_student = 0
     skipped_no_enrollment = 0
@@ -11305,28 +17318,22 @@ def _sif_apply_personal_d2d_rows(faculty, dept, sections, headers, rows):
             rec = StudentSifRecord.objects.filter(student=student, section_key=sk).first()
             old = dict(rec.payload) if rec and isinstance(rec.payload, dict) else {}
             merged = {**old, **new_p}
-            StudentSifRecord.objects.update_or_create(
+            student_sif_record_update_or_create_retry(
                 student=student,
                 section_key=sk,
                 defaults={
-                    'department': dept,
+                    'department': student.department,
                     'section_label': meta.get('label') or sk,
                     'payload': merged,
-                    'updated_by': faculty,
+                    'updated_by': updated_by_faculty,
                 },
             )
             sections_touched += 1
     return matched, skipped_no_student, skipped_no_enrollment, sections_touched
 
 
-def _sif_build_personal_import_preview(faculty, dept, headers, rows):
+def _sif_build_personal_import_preview(headers, rows, by_enrollment, not_in_scope_label='your mentorship list'):
     """Rows for the import preview table (no DB writes)."""
-    mentees = _faculty_mentorship_students_for_dept(faculty, dept)
-    by_enrollment = {}
-    for stu in mentees:
-        ke = normalize_enrollment(stu.enrollment_no)
-        if ke:
-            by_enrollment[ke] = stu
     out = []
     for vals in rows:
         payloads, en = merge_payloads_for_row(headers, vals)
@@ -11339,7 +17346,7 @@ def _sif_build_personal_import_preview(faculty, dept, headers, rows):
         elif len(en) < 5 or not en.isdigit():
             warnings.append('Enrollment must be a numeric LJU id (5+ digits)')
         elif not stu:
-            warnings.append('Enrollment not in your mentorship list')
+            warnings.append(f'Enrollment not in {not_in_scope_label}')
         if fc == 0 and en and stu:
             warnings.append('No spreadsheet columns mapped to SIF personal fields')
         out.append(
@@ -11371,6 +17378,11 @@ def _faculty_allowed_sif_student(request, student_id):
     return faculty, dept, student
 
 
+def _sif_portal_section_choices():
+    secs = sif_template.filter_sif_sections_for_portal(sif_template.load_sif_sections())
+    return [{'key': s.get('key') or '', 'label': s.get('label') or (s.get('key') or '')} for s in secs if s.get('key')]
+
+
 @login_required
 def faculty_sif_students(request):
     if not user_can_faculty(request):
@@ -11388,15 +17400,125 @@ def faculty_sif_students(request):
     if not faculty_sif_enabled_for_department(dept):
         messages.error(request, 'SIF is not available for this period.')
         return redirect('core:faculty_dashboard')
-    sections = load_sif_sections()
+    sections = sif_template.filter_sif_sections_for_portal(sif_template.load_sif_sections())
+    if request.method == 'POST':
+        op = (request.POST.get('op') or '').strip().lower()
+        section_key = (request.POST.get('section_key') or '').strip()
+        next_qs = (request.POST.get('next_qs') or '').strip()
+        allowed_keys = {s.get('key') for s in sections if s.get('key')}
+        if section_key not in allowed_keys:
+            messages.error(request, 'Choose a valid SIF page for bulk action.')
+            return redirect(f'{reverse("core:faculty_sif_students")}?{next_qs}' if next_qs else reverse('core:faculty_sif_students'))
+        students_scope = list(_faculty_sif_students_queryset(faculty, dept, request.POST))
+        if not students_scope:
+            messages.error(request, 'No students match current filters for bulk action.')
+            return redirect(f'{reverse("core:faculty_sif_students")}?{next_qs}' if next_qs else reverse('core:faculty_sif_students'))
+        section_label = next((s.get('label') for s in sections if s.get('key') == section_key), section_key)
+        if op == 'clear_page':
+            deleted, _ = student_sif_queryset_delete_retry(
+                StudentSifRecord.objects.filter(
+                    student__in=students_scope, section_key=section_key
+                )
+            )
+            messages.success(
+                request,
+                f'Cleared page "{section_label}" for {len(students_scope)} student(s). '
+                f'{deleted} record row(s) removed.',
+            )
+        elif op == 'copy_page':
+            try:
+                src_id = int(request.POST.get('source_student_id') or '0')
+            except (TypeError, ValueError):
+                src_id = 0
+            src = next((s for s in students_scope if s.id == src_id), None)
+            if not src:
+                messages.error(request, 'Select a valid source student from current filtered list.')
+                return redirect(f'{reverse("core:faculty_sif_students")}?{next_qs}' if next_qs else reverse('core:faculty_sif_students'))
+            src_rec = StudentSifRecord.objects.filter(student=src, section_key=section_key).first()
+            src_payload = dict(src_rec.payload) if src_rec and isinstance(src_rec.payload, dict) else {}
+            if not src_payload:
+                messages.error(request, 'Source student has no saved data on that page.')
+                return redirect(f'{reverse("core:faculty_sif_students")}?{next_qs}' if next_qs else reverse('core:faculty_sif_students'))
+            touched = 0
+            for stu in students_scope:
+                student_sif_record_update_or_create_retry(
+                    student=stu,
+                    section_key=section_key,
+                    defaults={
+                        'department': stu.department,
+                        'section_label': section_label,
+                        'payload': dict(src_payload),
+                        'updated_by': faculty,
+                    },
+                )
+                touched += 1
+            messages.success(
+                request,
+                f'Applied page "{section_label}" from {src.name} to {touched} student(s).',
+            )
+        else:
+            messages.error(request, 'Unknown bulk SIF operation.')
+        return redirect(f'{reverse("core:faculty_sif_students")}?{next_qs}' if next_qs else reverse('core:faculty_sif_students'))
     students = list(_faculty_sif_students_queryset(faculty, dept, request.GET))
     batch_choices = _faculty_sif_batch_filter_choices(faculty, dept)
     preview_session = request.session.get(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY)
     import_preview_rows = None
     import_preview_path = None
-    if isinstance(preview_session, dict) and preview_session.get('faculty_id') == faculty.id:
-        import_preview_rows = preview_session.get('rows')
-        import_preview_path = preview_session.get('path')
+    if isinstance(preview_session, dict):
+        ok_d2d = preview_session.get('owner_kind') == 'faculty' and preview_session.get('owner_id') == faculty.id
+        if not ok_d2d and preview_session.get('faculty_id') == faculty.id:
+            ok_d2d = preview_session.get('owner_kind') != 'admin'
+        if ok_d2d:
+            import_preview_rows = preview_session.get('rows')
+            import_preview_path = preview_session.get('path')
+    mooc_sess = request.session.get(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY)
+    mooc_preview_rows = None
+    mooc_preview_path = None
+    if isinstance(mooc_sess, dict) and mooc_sess.get('owner_kind') == 'faculty' and mooc_sess.get('owner_id') == faculty.id:
+        mooc_preview_rows = mooc_sess.get('rows')
+        mooc_preview_path = mooc_sess.get('path')
+    proj_sess = request.session.get(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY)
+    project_title_preview_rows = None
+    project_title_preview_path = None
+    project_title_preview_sem = None
+    if isinstance(proj_sess, dict) and proj_sess.get('owner_kind') == 'faculty' and proj_sess.get('owner_id') == faculty.id:
+        project_title_preview_rows = proj_sess.get('rows')
+        project_title_preview_path = proj_sess.get('path')
+        project_title_preview_sem = proj_sess.get('project_semester')
+    misc_sess = request.session.get(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY)
+    misc_preview_rows = None
+    misc_preview_path = None
+    misc_preview_page = None
+    misc_preview_sem = None
+    if isinstance(misc_sess, dict) and misc_sess.get('owner_kind') == 'faculty' and misc_sess.get('owner_id') == faculty.id:
+        misc_preview_rows = misc_sess.get('rows')
+        misc_preview_path = misc_sess.get('path')
+        misc_preview_page = misc_sess.get('misc_page_kind')
+        misc_preview_sem = misc_sess.get('misc_semester')
+    less_sess = request.session.get(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY)
+    less_preview_rows = None
+    less_preview_path = None
+    less_preview_sem = None
+    less_preview_detected = None
+    if isinstance(less_sess, dict) and less_sess.get('owner_kind') == 'faculty' and less_sess.get('owner_id') == faculty.id:
+        less_preview_rows = less_sess.get('rows')
+        less_preview_path = less_sess.get('path')
+        less_preview_sem = less_sess.get('less_semester')
+        less_preview_detected = less_sess.get('detected_semesters') or []
+    poor_sess = request.session.get(SIF_POOR_RESULT_IMPORT_PREVIEW_SESSION_KEY)
+    poor_preview_rows = None
+    poor_preview_path = None
+    poor_preview_sem = None
+    poor_preview_detected = None
+    if (
+        isinstance(poor_sess, dict)
+        and poor_sess.get('owner_kind') == 'faculty'
+        and poor_sess.get('owner_id') == faculty.id
+    ):
+        poor_preview_rows = poor_sess.get('rows')
+        poor_preview_path = poor_sess.get('path')
+        poor_preview_sem = poor_sess.get('poor_semester')
+        poor_preview_detected = poor_sess.get('detected_semesters') or []
     ctx = {
         'faculty': faculty,
         'students': students,
@@ -11407,6 +17529,24 @@ def faculty_sif_students(request):
         'filter_sort': (request.GET.get('sort') or 'roll').strip(),
         'import_preview_rows': import_preview_rows,
         'import_preview_ready': bool(import_preview_path),
+        'mooc_preview_rows': mooc_preview_rows,
+        'mooc_preview_ready': bool(mooc_preview_path),
+        'project_title_preview_rows': project_title_preview_rows,
+        'project_title_preview_ready': bool(project_title_preview_path),
+        'project_title_preview_sem': project_title_preview_sem,
+        'sif_project_semester_choices': sif_project_title_excel_import.project_semester_form_choices(),
+        'misc_preview_rows': misc_preview_rows,
+        'misc_preview_ready': bool(misc_preview_path),
+        'misc_preview_page': misc_preview_page,
+        'misc_preview_sem': misc_preview_sem,
+        'sif_misc_page_choices': sif_misc_semester_excel_import.MISC_PAGE_CHOICES,
+        'sif_misc_semester_choices': sif_misc_semester_excel_import.MISC_SEM_CHOICES,
+        'less_preview_rows': less_preview_rows,
+        'less_preview_ready': bool(less_preview_path),
+        'less_preview_sem': less_preview_sem,
+        'less_preview_detected': less_preview_detected,
+        'sif_less_semester_choices': sif_less_attendance_excel_import.LESS_ATTENDANCE_SEM_CHOICES,
+        'sif_section_choices': _sif_portal_section_choices(),
     }
     return render(request, 'core/faculty/sif_students.html', ctx)
 
@@ -11487,7 +17627,11 @@ def faculty_sif_import_personal_excel(request):
 
     if action == 'confirm_import':
         sess = request.session.get(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY)
-        if not isinstance(sess, dict) or sess.get('faculty_id') != faculty.id:
+        sess_ok = isinstance(sess, dict) and (
+            (sess.get('owner_kind') == 'faculty' and sess.get('owner_id') == faculty.id)
+            or (sess.get('faculty_id') == faculty.id and sess.get('owner_kind') != 'admin')
+        )
+        if not sess_ok:
             messages.error(request, 'Import preview expired or invalid. Upload the file again.')
             return redirect('core:faculty_sif_students')
         path = sess.get('path')
@@ -11509,9 +17653,11 @@ def faculty_sif_import_personal_excel(request):
             ws = wb[wb.sheetnames[0]]
         headers, _cols, rows = parse_d2d_sheet(ws)
         wb.close()
-        sections = load_sif_sections()
+        sections = sif_template.load_sif_sections()
+        mentees = _faculty_mentorship_students_for_dept(faculty, dept)
+        by_enrollment = _enrollment_map_from_students(mentees)
         matched, skipped_no_student, skipped_no_enrollment, sections_touched = _sif_apply_personal_d2d_rows(
-            faculty, dept, sections, headers, rows
+            sections, headers, rows, by_enrollment, updated_by_faculty=faculty
         )
         try:
             os.unlink(path)
@@ -11569,7 +17715,9 @@ def faculty_sif_import_personal_excel(request):
         messages.error(request, 'No data rows found (expected headers on row 4, data from row 5).')
         return redirect('core:faculty_sif_students')
 
-    sections = load_sif_sections()
+    sections = sif_template.load_sif_sections()
+    mentees = _faculty_mentorship_students_for_dept(faculty, dept)
+    by_enrollment = _enrollment_map_from_students(mentees)
 
     if action == 'preview_import':
         old = request.session.get(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY)
@@ -11578,13 +17726,15 @@ def faculty_sif_import_personal_excel(request):
                 os.unlink(old['path'])
             except OSError:
                 pass
-        preview_rows = _sif_build_personal_import_preview(faculty, dept, headers, rows)
+        preview_rows = _sif_build_personal_import_preview(headers, rows, by_enrollment)
         fd, path = tempfile.mkstemp(suffix='.xlsx')
         os.close(fd)
         with open(path, 'wb') as fh:
             fh.write(raw)
         request.session[SIF_D2D_IMPORT_PREVIEW_SESSION_KEY] = {
             'path': path,
+            'owner_kind': 'faculty',
+            'owner_id': faculty.id,
             'faculty_id': faculty.id,
             'rows': preview_rows,
             'sheet_name': sheet_name,
@@ -11594,7 +17744,7 @@ def faculty_sif_import_personal_excel(request):
         return redirect('core:faculty_sif_students')
 
     matched, skipped_no_student, skipped_no_enrollment, sections_touched = _sif_apply_personal_d2d_rows(
-        faculty, dept, sections, headers, rows
+        sections, headers, rows, by_enrollment, updated_by_faculty=faculty
     )
     messages.success(
         request,
@@ -11604,6 +17754,3524 @@ def faculty_sif_import_personal_excel(request):
         f'{skipped_no_enrollment} row(s) skipped (no enrollment in row).',
     )
     return redirect('core:faculty_sif_students')
+
+
+@login_required
+def faculty_sif_import_mooc_excel(request):
+    """
+    Coursera / MOOC gradebook .xlsx → SIF page 31 (MOOC). Match mentees by enrollment.
+    Same column layout as the institute gradebook export (headers + data rows).
+    """
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context. Use the header switcher or contact admin.')
+        return redirect('core:faculty_dashboard')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_mentorship')
+    if blocked:
+        return blocked
+    if not faculty_sif_enabled_for_department(dept):
+        messages.error(request, 'SIF is not available for this period.')
+        return redirect('core:faculty_dashboard')
+    if request.method != 'POST':
+        return redirect('core:faculty_sif_students')
+
+    action = (request.POST.get('action') or 'apply').strip().lower()
+    sections = sif_template.load_sif_sections()
+    mooc_meta = sif_mooc_excel_import.resolve_mooc_course_section_meta(sections)
+    if not mooc_meta:
+        messages.error(request, 'MOOC section is missing from the SIF template workbook.')
+        return redirect('core:faculty_sif_students')
+    section_key = mooc_meta['key']
+    mentees = _faculty_mentorship_students_for_dept(faculty, dept)
+    by_enrollment = _enrollment_map_from_students(mentees)
+    redirect_name = 'core:faculty_sif_students'
+
+    if action == 'confirm_import':
+        sess = request.session.get(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY)
+        if not isinstance(sess, dict) or sess.get('owner_kind') != 'faculty' or sess.get('owner_id') != faculty.id:
+            messages.error(request, 'MOOC import preview expired or invalid. Upload the file again.')
+            return redirect(redirect_name)
+        path = sess.get('path')
+        if not path or not os.path.isfile(path):
+            request.session.pop(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY, None)
+            messages.error(request, 'Temporary file was removed. Upload again.')
+            return redirect(redirect_name)
+        sheet_name = (sess.get('sheet_name') or '').strip()
+        try:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(path, data_only=True)
+        except Exception as exc:
+            messages.error(request, f'Could not read stored Excel: {exc}')
+            return redirect(redirect_name)
+        if sheet_name and sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+        else:
+            ws = wb[wb.sheetnames[0]]
+        _hr, _cmap, records, err = sif_mooc_excel_import.parse_mooc_gradebook_sheet(ws)
+        wb.close()
+        if err:
+            messages.error(request, err)
+            return redirect(redirect_name)
+        grouped = sif_mooc_excel_import.group_courses_by_enrollment(records)
+        matched, skipped_ns, truncated, _rw = _sif_apply_mooc_import(
+            grouped, by_enrollment, section_key, mooc_meta, updated_by_faculty=faculty
+        )
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        request.session.pop(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY, None)
+        messages.success(
+            request,
+            f'MOOC import applied: {matched} student(s) updated · '
+            f'{skipped_ns} enrollment(s) in file not in your mentorship list · '
+            f'{truncated} student(s) had more than 8 courses (only first 8 saved).',
+        )
+        return redirect(redirect_name)
+
+    if action == 'cancel_mooc_import':
+        sess = request.session.pop(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY, None)
+        if isinstance(sess, dict):
+            p = sess.get('path')
+            if p and os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        messages.info(request, 'MOOC import preview cancelled.')
+        return redirect(redirect_name)
+
+    up = request.FILES.get('mooc_gradebook_excel')
+    if not up:
+        messages.error(request, 'Choose an Excel file (.xlsx).')
+        return redirect(redirect_name)
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload a .xlsx file only.')
+        return redirect(redirect_name)
+
+    sheet_name = (request.POST.get('mooc_sheet_name') or '').strip()
+    raw = up.read()
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(raw), data_only=True)
+    except Exception as exc:
+        messages.error(request, f'Could not read Excel: {exc}')
+        return redirect(redirect_name)
+
+    if sheet_name and sheet_name in wb.sheetnames:
+        ws = wb[sheet_name]
+    else:
+        ws = wb[wb.sheetnames[0]]
+
+    _hr, _cmap, records, err = sif_mooc_excel_import.parse_mooc_gradebook_sheet(ws)
+    wb.close()
+
+    if err:
+        messages.error(request, err)
+        return redirect(redirect_name)
+    if not records:
+        messages.error(request, 'No data rows with enrollment numbers found under the header row.')
+        return redirect(redirect_name)
+
+    grouped = sif_mooc_excel_import.group_courses_by_enrollment(records)
+
+    if action == 'preview_mooc_import':
+        old = request.session.get(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY)
+        if isinstance(old, dict) and old.get('path') and os.path.isfile(old['path']):
+            try:
+                os.unlink(old['path'])
+            except OSError:
+                pass
+        preview_rows = _sif_build_mooc_import_preview(grouped, by_enrollment, 'your mentorship list')
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        with open(path, 'wb') as fh:
+            fh.write(raw)
+        request.session[SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY] = {
+            'path': path,
+            'owner_kind': 'faculty',
+            'owner_id': faculty.id,
+            'rows': preview_rows,
+            'sheet_name': sheet_name,
+        }
+        request.session.modified = True
+        messages.info(request, 'Review the MOOC preview, then click Apply MOOC import.')
+        return redirect(redirect_name)
+
+    matched, skipped_ns, truncated, _rw = _sif_apply_mooc_import(
+        grouped, by_enrollment, section_key, mooc_meta, updated_by_faculty=faculty
+    )
+    messages.success(
+        request,
+        f'MOOC import finished: {matched} student(s) updated · '
+        f'{skipped_ns} enrollment(s) not in your mentorship list · '
+        f'{truncated} student(s) had more than 8 courses (only first 8 saved).',
+    )
+    return redirect(redirect_name)
+
+
+@login_required
+def faculty_sif_import_project_titles_excel(request):
+    """
+    Batch project-title workbook (one tab per subject, group rows with enrollment) →
+    SIF pages 41–47. Match mentees by enrollment; semester target chosen in the form.
+    """
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context. Use the header switcher or contact admin.')
+        return redirect('core:faculty_dashboard')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_mentorship')
+    if blocked:
+        return blocked
+    if not faculty_sif_enabled_for_department(dept):
+        messages.error(request, 'SIF is not available for this period.')
+        return redirect('core:faculty_dashboard')
+    if request.method != 'POST':
+        return redirect('core:faculty_sif_students')
+
+    action = (request.POST.get('action') or 'apply').strip().lower()
+    redirect_name = 'core:faculty_sif_students'
+    sections = sif_template.load_sif_sections()
+    mentees = _faculty_mentorship_students_for_dept(faculty, dept)
+    by_enrollment = _enrollment_map_from_students(mentees)
+
+    if action == 'confirm_import':
+        sess = request.session.get(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY)
+        if not isinstance(sess, dict) or sess.get('owner_kind') != 'faculty' or sess.get('owner_id') != faculty.id:
+            messages.error(request, 'Import preview expired or invalid. Upload the file again.')
+            return redirect(redirect_name)
+        sem_choice = (sess.get('project_semester') or '').strip()
+        section_key, section_meta = _sif_project_title_section_meta(sections, sem_choice)
+        if not section_key or not section_meta:
+            messages.error(request, 'Stored preview has an invalid semester. Upload again.')
+            return redirect(redirect_name)
+        path = sess.get('path')
+        if not path or not os.path.isfile(path):
+            request.session.pop(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY, None)
+            messages.error(request, 'Temporary file was removed. Upload again.')
+            return redirect(redirect_name)
+        try:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(path, data_only=True)
+        except Exception as exc:
+            messages.error(request, f'Could not read stored Excel: {exc}')
+            return redirect(redirect_name)
+        records, sheet_warnings = sif_project_title_excel_import.parse_project_title_batch_workbook(wb)
+        wb.close()
+        if not records:
+            messages.error(request, 'No project rows found (expected tabs with Group ID / Enrollment No headers).')
+            return redirect(redirect_name)
+        grouped = sif_project_title_excel_import.group_entries_by_enrollment(records)
+        matched, skipped_ns, truncated, _rw = _sif_apply_project_title_import(
+            grouped, by_enrollment, section_key, section_meta, sem_choice, updated_by_faculty=faculty
+        )
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        request.session.pop(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY, None)
+        for w in sheet_warnings[:12]:
+            messages.info(request, w)
+        messages.success(
+            request,
+            f'Project titles import applied for {section_meta.get("label") or section_key}: '
+            f'{matched} mentee(s) updated · {skipped_ns} enrollment(s) not in your mentorship list · '
+            f'{truncated} student(s) had more than 10 subjects (only first 10 saved).',
+        )
+        return redirect(redirect_name)
+
+    if action == 'cancel_project_title_import':
+        sess = request.session.pop(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY, None)
+        if isinstance(sess, dict):
+            p = sess.get('path')
+            if p and os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        messages.info(request, 'Project title import preview cancelled.')
+        return redirect(redirect_name)
+
+    sem_choice = (request.POST.get('project_semester') or '').strip()
+    section_key, section_meta = _sif_project_title_section_meta(sections, sem_choice)
+    if not section_key or not section_meta:
+        messages.error(request, 'Choose which SIF semester page (41–47) to fill.')
+        return redirect(redirect_name)
+
+    up = request.FILES.get('project_title_excel')
+    if not up:
+        messages.error(request, 'Choose an Excel file (.xlsx).')
+        return redirect(redirect_name)
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload a .xlsx file only.')
+        return redirect(redirect_name)
+
+    raw = up.read()
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(raw), data_only=True)
+    except Exception as exc:
+        messages.error(request, f'Could not read Excel: {exc}')
+        return redirect(redirect_name)
+
+    records, sheet_warnings = sif_project_title_excel_import.parse_project_title_batch_workbook(wb)
+    wb.close()
+
+    if not records:
+        messages.error(
+            request,
+            'No project rows found. Use the institute batch workbook (one sheet per subject; '
+            'row with Group ID, CASE, Enrollment No, Project Title).',
+        )
+        return redirect(redirect_name)
+
+    grouped = sif_project_title_excel_import.group_entries_by_enrollment(records)
+
+    if action == 'preview_project_title_import':
+        old = request.session.get(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY)
+        if isinstance(old, dict) and old.get('path') and os.path.isfile(old['path']):
+            try:
+                os.unlink(old['path'])
+            except OSError:
+                pass
+        preview_rows = _sif_build_project_title_import_preview(grouped, by_enrollment, 'your mentorship list')
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        with open(path, 'wb') as fh:
+            fh.write(raw)
+        request.session[SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY] = {
+            'path': path,
+            'owner_kind': 'faculty',
+            'owner_id': faculty.id,
+            'rows': preview_rows,
+            'project_semester': sem_choice,
+        }
+        request.session.modified = True
+        for w in sheet_warnings[:8]:
+            messages.info(request, w)
+        messages.info(request, 'Review the preview, then apply to write the selected SIF semester page.')
+        return redirect(redirect_name)
+
+    matched, skipped_ns, truncated, _rw = _sif_apply_project_title_import(
+        grouped, by_enrollment, section_key, section_meta, sem_choice, updated_by_faculty=faculty
+    )
+    for w in sheet_warnings[:12]:
+        messages.info(request, w)
+    messages.success(
+        request,
+        f'Project titles import finished for {section_meta.get("label") or section_key}: '
+        f'{matched} mentee(s) updated · {skipped_ns} enrollment(s) not in your mentorship list · '
+        f'{truncated} student(s) had more than 10 subjects (only first 10 saved).',
+    )
+    return redirect(redirect_name)
+
+
+@login_required
+def faculty_sif_import_misc_semester_excel(request):
+    """Hostel (34), Co-curricular (35), Scholarship (36/37) — one semester band per upload."""
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context. Use the header switcher or contact admin.')
+        return redirect('core:faculty_dashboard')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_mentorship')
+    if blocked:
+        return blocked
+    if not faculty_sif_enabled_for_department(dept):
+        messages.error(request, 'SIF is not available for this period.')
+        return redirect('core:faculty_dashboard')
+    if request.method != 'POST':
+        return redirect('core:faculty_sif_students')
+
+    action = (request.POST.get('action') or 'apply').strip().lower()
+    redirect_name = 'core:faculty_sif_students'
+    sections = sif_template.load_sif_sections()
+    sec_by_key = {s['key']: s for s in sections}
+    mentees = _faculty_mentorship_students_for_dept(faculty, dept)
+    by_enrollment = _enrollment_map_from_students(mentees)
+    section_key = None
+    section_meta = None
+
+    if action == 'confirm_import':
+        sess = request.session.get(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY)
+        if not isinstance(sess, dict) or sess.get('owner_kind') != 'faculty' or sess.get('owner_id') != faculty.id:
+            messages.error(request, 'Import preview expired or invalid. Upload the file again.')
+            return redirect(redirect_name)
+        page_kind = (sess.get('misc_page_kind') or '').strip().lower()
+        sem_choice = (sess.get('misc_semester') or '').strip()
+        sem_num = sif_misc_semester_excel_import.misc_semester_index(sem_choice)
+        if sem_num is None:
+            messages.error(request, 'Stored preview is invalid. Upload again.')
+            return redirect(redirect_name)
+        path = sess.get('path')
+        if not path or not os.path.isfile(path):
+            request.session.pop(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY, None)
+            messages.error(request, 'Temporary file was removed. Upload again.')
+            return redirect(redirect_name)
+        try:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(path, data_only=True)
+        except Exception as exc:
+            messages.error(request, f'Could not read stored Excel: {exc}')
+            return redirect(redirect_name)
+        records, sheet_warnings = sif_misc_semester_excel_import.parse_student_misc_workbook(wb)
+        wb.close()
+        if not records:
+            messages.error(request, 'No data rows with enrollment numbers found.')
+            return redirect(redirect_name)
+        grouped = sif_misc_semester_excel_import.group_misc_by_enrollment(records)
+        if page_kind == 'all':
+            sk_sch = sif_misc_semester_excel_import.scholarship_section_key_for_semester(sem_num)
+            for sk in (
+                sif_misc_semester_excel_import.HOSTEL_SECTION_KEY,
+                sif_misc_semester_excel_import.CO_CURRICULAR_SECTION_KEY,
+                sk_sch,
+                sif_misc_semester_excel_import.MANISHBHAI_SECTION_KEY,
+            ):
+                if not sk or sk not in sec_by_key:
+                    messages.error(
+                        request,
+                        'SIF template is missing a section needed for combined import (34–37 and page 40).',
+                    )
+                    return redirect(redirect_name)
+            matched, skipped_ns, _rw = _sif_apply_misc_semester_import_all(
+                grouped, by_enrollment, sec_by_key, sem_num, updated_by_faculty=faculty
+            )
+            msg_tail = (
+                f'All pages 34–37 & 40 friends · Sem-{sem_num}: {matched} mentee(s) updated · '
+                f'{skipped_ns} enrollment(s) not in your mentorship list.'
+            )
+        else:
+            section_key, err = sif_misc_semester_excel_import.resolve_misc_import_target(page_kind, sem_choice)
+            if err or not section_key:
+                messages.error(request, 'Stored preview is invalid. Upload again.')
+                return redirect(redirect_name)
+            section_meta = sec_by_key.get(section_key)
+            if not section_meta:
+                messages.error(request, 'SIF template is missing this section.')
+                return redirect(redirect_name)
+            matched, skipped_ns, _rw = _sif_apply_misc_semester_import(
+                grouped, by_enrollment, section_key, section_meta, page_kind, sem_num, updated_by_faculty=faculty
+            )
+            msg_tail = (
+                f'{section_meta.get("label") or section_key} · Sem-{sem_num}: {matched} mentee(s) updated · '
+                f'{skipped_ns} enrollment(s) not in your mentorship list.'
+            )
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        request.session.pop(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY, None)
+        for sw in sheet_warnings[:10]:
+            messages.info(request, sw)
+        messages.success(request, msg_tail)
+        return redirect(redirect_name)
+
+    if action == 'cancel_misc_sem_import':
+        sess = request.session.pop(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY, None)
+        if isinstance(sess, dict):
+            p = sess.get('path')
+            if p and os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        messages.info(request, 'Hostel / co-curricular / scholarship import preview cancelled.')
+        return redirect(redirect_name)
+
+    page_kind = (request.POST.get('misc_page_kind') or '').strip().lower()
+    sem_choice = (request.POST.get('misc_semester') or '').strip()
+    sem_num = sif_misc_semester_excel_import.misc_semester_index(sem_choice)
+    if sem_num is None:
+        messages.error(request, 'Choose semester (Sem-1 … Sem-8).')
+        return redirect(redirect_name)
+    if page_kind == 'all':
+        sk_sch = sif_misc_semester_excel_import.scholarship_section_key_for_semester(sem_num)
+        for sk in (
+            sif_misc_semester_excel_import.HOSTEL_SECTION_KEY,
+            sif_misc_semester_excel_import.CO_CURRICULAR_SECTION_KEY,
+            sk_sch,
+            sif_misc_semester_excel_import.MANISHBHAI_SECTION_KEY,
+        ):
+            if not sk or sk not in sec_by_key:
+                messages.error(
+                    request,
+                    'SIF template is missing a section needed for combined import (34–37 and page 40).',
+                )
+                return redirect(redirect_name)
+    else:
+        section_key, err = sif_misc_semester_excel_import.resolve_misc_import_target(page_kind, sem_choice)
+        if err or not section_key:
+            messages.error(request, f'{err or "Choose a valid page type."}')
+            return redirect(redirect_name)
+        section_meta = sec_by_key.get(section_key)
+        if not section_meta:
+            messages.error(request, 'SIF template is missing this section.')
+            return redirect(redirect_name)
+
+    up = request.FILES.get('misc_details_excel')
+    if not up:
+        messages.error(request, 'Choose an Excel file (.xlsx).')
+        return redirect(redirect_name)
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload a .xlsx file only.')
+        return redirect(redirect_name)
+
+    raw = up.read()
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(raw), data_only=True)
+    except Exception as exc:
+        messages.error(request, f'Could not read Excel: {exc}')
+        return redirect(redirect_name)
+
+    records, sheet_warnings = sif_misc_semester_excel_import.parse_student_misc_workbook(wb)
+    wb.close()
+
+    if not records:
+        messages.error(
+            request,
+            'No data rows found. Expected a header row with ENROLLMENT NO and columns for '
+            'scholarship, co-curricular, hostel, and friends (see institute student-details format).',
+        )
+        return redirect(redirect_name)
+
+    grouped = sif_misc_semester_excel_import.group_misc_by_enrollment(records)
+
+    if action == 'preview_misc_import':
+        old = request.session.get(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY)
+        if isinstance(old, dict) and old.get('path') and os.path.isfile(old['path']):
+            try:
+                os.unlink(old['path'])
+            except OSError:
+                pass
+        if page_kind == 'all':
+            preview_rows = _sif_build_misc_import_preview_all(
+                grouped, by_enrollment, 'your mentorship list', sem_num
+            )
+        else:
+            preview_rows = _sif_build_misc_import_preview(
+                grouped, by_enrollment, 'your mentorship list', page_kind, sem_num
+            )
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        with open(path, 'wb') as fh:
+            fh.write(raw)
+        request.session[SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY] = {
+            'path': path,
+            'owner_kind': 'faculty',
+            'owner_id': faculty.id,
+            'rows': preview_rows,
+            'misc_page_kind': page_kind,
+            'misc_semester': sem_choice,
+        }
+        request.session.modified = True
+        for sw in sheet_warnings[:8]:
+            messages.info(request, sw)
+        messages.info(request, 'Review the preview, then apply to write the selected semester band.')
+        return redirect(redirect_name)
+
+    if page_kind == 'all':
+        matched, skipped_ns, _rw = _sif_apply_misc_semester_import_all(
+            grouped, by_enrollment, sec_by_key, sem_num, updated_by_faculty=faculty
+        )
+        msg_ok = (
+            f'All pages 34–37 & 40 friends · Sem-{sem_num}: {matched} mentee(s) updated · '
+            f'{skipped_ns} enrollment(s) not in your mentorship list.'
+        )
+    else:
+        matched, skipped_ns, _rw = _sif_apply_misc_semester_import(
+            grouped, by_enrollment, section_key, section_meta, page_kind, sem_num, updated_by_faculty=faculty
+        )
+        msg_ok = (
+            f'{section_meta.get("label") or section_key} · Sem-{sem_num}: {matched} mentee(s) updated · '
+            f'{skipped_ns} enrollment(s) not in your mentorship list.'
+        )
+    for sw in sheet_warnings[:10]:
+        messages.info(request, sw)
+    messages.success(request, msg_ok)
+    return redirect(redirect_name)
+
+
+@login_required
+def faculty_sif_import_less_attendance_excel(request):
+    """Week-wise less-attendance calls Excel → SIF pages 18–25 (semester-wise)."""
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context. Use the header switcher or contact admin.')
+        return redirect('core:faculty_dashboard')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_mentorship')
+    if blocked:
+        return blocked
+    if not faculty_sif_enabled_for_department(dept):
+        messages.error(request, 'SIF is not available for this period.')
+        return redirect('core:faculty_dashboard')
+    if request.method != 'POST':
+        return redirect('core:faculty_sif_students')
+
+    action = (request.POST.get('action') or 'apply').strip().lower()
+    redirect_name = 'core:faculty_sif_students'
+    sections = sif_template.load_sif_sections()
+    less_sec_map = _sif_less_attendance_sections_map(sections)
+    if not less_sec_map:
+        messages.error(request, 'SIF template is missing less-attendance call pages (18–25).')
+        return redirect(redirect_name)
+    mentees = _faculty_mentorship_students_for_dept(faculty, dept)
+    by_enrollment = _enrollment_map_from_students(mentees)
+
+    if action == 'confirm_less_import':
+        sess = request.session.get(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY)
+        if not isinstance(sess, dict) or sess.get('owner_kind') != 'faculty' or sess.get('owner_id') != faculty.id:
+            messages.error(request, 'Less-attendance import preview expired or invalid. Upload the file again.')
+            return redirect(redirect_name)
+        sem_choice = (sess.get('less_semester') or '').strip()
+        sem_roman = sif_less_attendance_excel_import.less_semester_choice_to_roman(sem_choice)
+        if not sem_roman:
+            messages.error(request, 'Stored preview semester is invalid. Upload again.')
+            return redirect(redirect_name)
+        path = sess.get('path')
+        if not path or not os.path.isfile(path):
+            request.session.pop(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY, None)
+            messages.error(request, 'Temporary file was removed. Upload again.')
+            return redirect(redirect_name)
+        try:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(path, data_only=True)
+        except Exception as exc:
+            messages.error(request, f'Could not read stored Excel: {exc}')
+            return redirect(redirect_name)
+        records, sheet_warnings, detected = sif_less_attendance_excel_import.parse_less_attendance_workbook(wb)
+        wb.close()
+        if not records:
+            messages.error(request, 'No valid rows with enrollment numbers found in the uploaded workbook.')
+            return redirect(redirect_name)
+        grouped = sif_less_attendance_excel_import.group_less_attendance_by_enrollment(records)
+        matched, skipped_ns, _rw, truncated_students = _sif_apply_less_attendance_import(
+            grouped, by_enrollment, less_sec_map, sem_roman, updated_by_faculty=faculty
+        )
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        request.session.pop(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY, None)
+        for sw in sheet_warnings[:10]:
+            messages.info(request, sw)
+        if detected:
+            labels = ', '.join(f'Sem-{s}' for s in detected)
+            messages.info(request, f'Workbook semester hint(s): {labels}. Applied as Sem-{sem_roman}.')
+        messages.success(
+            request,
+            f'Less-attendance import applied (Sem-{sem_roman}): {matched} mentee(s) updated · '
+            f'{skipped_ns} enrollment(s) not in your mentorship list · '
+            f'{truncated_students} student(s) exceeded page capacity.',
+        )
+        return redirect(redirect_name)
+
+    if action == 'cancel_less_import':
+        sess = request.session.pop(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY, None)
+        if isinstance(sess, dict):
+            p = sess.get('path')
+            if p and os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        messages.info(request, 'Less-attendance import preview cancelled.')
+        return redirect(redirect_name)
+
+    sem_choice = (request.POST.get('less_semester') or '').strip()
+    sem_roman = sif_less_attendance_excel_import.less_semester_choice_to_roman(sem_choice)
+    if not sem_roman:
+        messages.error(request, 'Choose semester (Sem-I … Sem-VIII).')
+        return redirect(redirect_name)
+    up = request.FILES.get('less_attendance_excel')
+    if not up:
+        messages.error(request, 'Choose an Excel file (.xlsx).')
+        return redirect(redirect_name)
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload a .xlsx file only.')
+        return redirect(redirect_name)
+
+    raw = up.read()
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(raw), data_only=True)
+    except Exception as exc:
+        messages.error(request, f'Could not read Excel: {exc}')
+        return redirect(redirect_name)
+    records, sheet_warnings, detected = sif_less_attendance_excel_import.parse_less_attendance_workbook(wb)
+    wb.close()
+    if not records:
+        messages.error(
+            request,
+            'No valid data rows found. Expected columns: Enrollment No, Overall %, CONTACT PERSON, '
+            'DATE OF PHONE CALL, TIME, REMARK(reason for Less attendance), MENTOR NAME, week no.',
+        )
+        return redirect(redirect_name)
+    grouped = sif_less_attendance_excel_import.group_less_attendance_by_enrollment(records)
+
+    if action == 'preview_less_import':
+        old = request.session.get(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY)
+        if isinstance(old, dict) and old.get('path') and os.path.isfile(old['path']):
+            try:
+                os.unlink(old['path'])
+            except OSError:
+                pass
+        preview_rows = _sif_build_less_attendance_preview(
+            grouped, by_enrollment, less_sec_map, sem_roman, 'your mentorship list'
+        )
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        with open(path, 'wb') as fh:
+            fh.write(raw)
+        request.session[SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY] = {
+            'path': path,
+            'owner_kind': 'faculty',
+            'owner_id': faculty.id,
+            'rows': preview_rows,
+            'less_semester': sem_choice,
+            'detected_semesters': detected,
+        }
+        request.session.modified = True
+        for sw in sheet_warnings[:8]:
+            messages.info(request, sw)
+        if detected and sif_less_attendance_excel_import.less_semester_index(sem_choice) not in detected:
+            labels = ', '.join(f'Sem-{s}' for s in detected)
+            messages.warning(request, f'Workbook looks like {labels}, but selected semester is Sem-{sem_roman}.')
+        messages.info(request, 'Review the preview, then click Apply import to write pages 18–25.')
+        return redirect(redirect_name)
+
+    matched, skipped_ns, _rw, truncated_students = _sif_apply_less_attendance_import(
+        grouped, by_enrollment, less_sec_map, sem_roman, updated_by_faculty=faculty
+    )
+    for sw in sheet_warnings[:10]:
+        messages.info(request, sw)
+    if detected and sif_less_attendance_excel_import.less_semester_index(sem_choice) not in detected:
+        labels = ', '.join(f'Sem-{s}' for s in detected)
+        messages.warning(request, f'Workbook looks like {labels}, but selected semester was Sem-{sem_roman}.')
+    messages.success(
+        request,
+        f'Less-attendance import finished (Sem-{sem_roman}): {matched} mentee(s) updated · '
+        f'{skipped_ns} enrollment(s) not in your mentorship list · '
+        f'{truncated_students} student(s) exceeded page capacity.',
+    )
+    return redirect(redirect_name)
+
+
+@login_required
+def admin_sif_bulk_import(request):
+    """HOD / super admin / semester super admin: bulk SIF imports for all students in scope."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    from core.semester_scope import departments_for_admin_request
+
+    depts = list(departments_for_admin_request(request))
+    if not depts:
+        messages.error(request, 'No department in your admin scope.')
+        return redirect('core:admin_dashboard')
+    enabled = [d for d in depts if faculty_sif_enabled_for_department(d)]
+    st_count = (
+        Student.objects.filter(department_id__in=[d.id for d in enabled]).count() if enabled else 0
+    )
+    preview_session = request.session.get(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY)
+    import_preview_rows = None
+    import_preview_path = None
+    if (
+        isinstance(preview_session, dict)
+        and preview_session.get('owner_kind') == 'admin'
+        and preview_session.get('owner_id') == request.user.id
+    ):
+        import_preview_rows = preview_session.get('rows')
+        import_preview_path = preview_session.get('path')
+    mooc_sess = request.session.get(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY)
+    mooc_preview_rows = None
+    mooc_preview_path = None
+    if (
+        isinstance(mooc_sess, dict)
+        and mooc_sess.get('owner_kind') == 'admin'
+        and mooc_sess.get('owner_id') == request.user.id
+    ):
+        mooc_preview_rows = mooc_sess.get('rows')
+        mooc_preview_path = mooc_sess.get('path')
+    proj_sess = request.session.get(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY)
+    project_title_preview_rows = None
+    project_title_preview_path = None
+    project_title_preview_sem = None
+    if (
+        isinstance(proj_sess, dict)
+        and proj_sess.get('owner_kind') == 'admin'
+        and proj_sess.get('owner_id') == request.user.id
+    ):
+        project_title_preview_rows = proj_sess.get('rows')
+        project_title_preview_path = proj_sess.get('path')
+        project_title_preview_sem = proj_sess.get('project_semester')
+    misc_sess = request.session.get(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY)
+    misc_preview_rows = None
+    misc_preview_path = None
+    misc_preview_page = None
+    misc_preview_sem = None
+    if (
+        isinstance(misc_sess, dict)
+        and misc_sess.get('owner_kind') == 'admin'
+        and misc_sess.get('owner_id') == request.user.id
+    ):
+        misc_preview_rows = misc_sess.get('rows')
+        misc_preview_path = misc_sess.get('path')
+        misc_preview_page = misc_sess.get('misc_page_kind')
+        misc_preview_sem = misc_sess.get('misc_semester')
+    less_sess = request.session.get(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY)
+    less_preview_rows = None
+    less_preview_path = None
+    less_preview_sem = None
+    less_preview_detected = None
+    if (
+        isinstance(less_sess, dict)
+        and less_sess.get('owner_kind') == 'admin'
+        and less_sess.get('owner_id') == request.user.id
+    ):
+        less_preview_rows = less_sess.get('rows')
+        less_preview_path = less_sess.get('path')
+        less_preview_sem = less_sess.get('less_semester')
+        less_preview_detected = less_sess.get('detected_semesters') or []
+    poor_sess = request.session.get(SIF_POOR_RESULT_IMPORT_PREVIEW_SESSION_KEY)
+    poor_preview_rows = None
+    poor_preview_path = None
+    poor_preview_sem = None
+    poor_preview_detected = None
+    if (
+        isinstance(poor_sess, dict)
+        and poor_sess.get('owner_kind') == 'admin'
+        and poor_sess.get('owner_id') == request.user.id
+    ):
+        poor_preview_rows = poor_sess.get('rows')
+        poor_preview_path = poor_sess.get('path')
+        poor_preview_sem = poor_sess.get('poor_semester')
+        poor_preview_detected = poor_sess.get('detected_semesters') or []
+    sections = sif_template.load_sif_sections()
+    sif_marksheet_sem_choices = [
+        {'value': sem_no, 'label': f'Sem-{sem_no}'}
+        for sem_no in sorted(
+            {
+                sem_no
+                for s in sections
+                for sem_no in [_sif_semester_marksheet_number_from_key(s.get('key') or '')]
+                if sem_no is not None
+            }
+        )
+    ]
+    academic_semesters = _admin_sif_bulk_allowed_academic_semesters(request)
+    selected_academic_semester_id = str(
+        (request.GET.get('academic_semester') or '').strip()
+        or (academic_semesters[0].id if academic_semesters else '')
+    )
+    ctx = {
+        'departments_n': len(depts),
+        'sif_enabled_departments_n': len(enabled),
+        'student_count': st_count,
+        'import_preview_rows': import_preview_rows,
+        'import_preview_ready': bool(import_preview_path),
+        'mooc_preview_rows': mooc_preview_rows,
+        'mooc_preview_ready': bool(mooc_preview_path),
+        'project_title_preview_rows': project_title_preview_rows,
+        'project_title_preview_ready': bool(project_title_preview_path),
+        'project_title_preview_sem': project_title_preview_sem,
+        'sif_project_semester_choices': sif_project_title_excel_import.project_semester_form_choices(),
+        'misc_preview_rows': misc_preview_rows,
+        'misc_preview_ready': bool(misc_preview_path),
+        'misc_preview_page': misc_preview_page,
+        'misc_preview_sem': misc_preview_sem,
+        'sif_misc_page_choices': sif_misc_semester_excel_import.MISC_PAGE_CHOICES,
+        'sif_misc_semester_choices': sif_misc_semester_excel_import.MISC_SEM_CHOICES,
+        'less_preview_rows': less_preview_rows,
+        'less_preview_ready': bool(less_preview_path),
+        'less_preview_sem': less_preview_sem,
+        'less_preview_detected': less_preview_detected,
+        'sif_less_semester_choices': sif_less_attendance_excel_import.LESS_ATTENDANCE_SEM_CHOICES,
+        'poor_preview_rows': poor_preview_rows,
+        'poor_preview_ready': bool(poor_preview_path),
+        'poor_preview_sem': poor_preview_sem,
+        'poor_preview_detected': poor_preview_detected,
+        'sif_poor_semester_choices': sif_poor_result_excel_import.POOR_RESULT_SEM_CHOICES,
+        'sif_marksheet_sem_choices': sif_marksheet_sem_choices,
+        'sif_academic_semester_choices': academic_semesters,
+        'selected_academic_semester_id': selected_academic_semester_id,
+    }
+    return render(request, 'core/admin/sif_bulk_import.html', ctx)
+
+
+@login_required
+def admin_sif_bulk_fetch_marksheet(request):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:admin_sif_bulk_import')
+
+    raw_sem = (request.POST.get('marksheet_semester') or '').strip()
+    if not raw_sem.isdigit():
+        messages.error(request, 'Select which semester marksheet should be filled.')
+        return redirect('core:admin_sif_bulk_import')
+    target_sem_no = int(raw_sem)
+
+    allowed_academic_sems = _admin_sif_bulk_allowed_academic_semesters(request)
+    allowed_sem_ids = {s.id for s in allowed_academic_sems}
+    raw_academic_sem = (request.POST.get('academic_semester') or '').strip()
+    if not raw_academic_sem.isdigit() or int(raw_academic_sem) not in allowed_sem_ids:
+        messages.error(request, 'Select a valid academic semester from your admin scope.')
+        return redirect('core:admin_sif_bulk_import')
+    academic_sem_id = int(raw_academic_sem)
+    academic_sem = next((s for s in allowed_academic_sems if s.id == academic_sem_id), None)
+
+    sections = sif_template.load_sif_sections()
+    sec_by_key = {s['key']: s for s in sections}
+    marksheet_key_by_sem = {
+        sem_no: s['key']
+        for s in sections
+        for sem_no in [_sif_semester_marksheet_number_from_key(s.get('key') or '')]
+        if sem_no is not None
+    }
+    target_key = marksheet_key_by_sem.get(target_sem_no)
+    target_section = sec_by_key.get(target_key or '')
+    if not target_key or not target_section:
+        messages.error(request, f'Marksheet template for Sem-{target_sem_no} is not available.')
+        return redirect('core:admin_sif_bulk_import')
+
+    students_qs = _admin_sif_import_students_queryset(request).filter(
+        department__institute_semester_id=academic_sem_id
+    )
+    students = list(students_qs.select_related('department'))
+    if not students:
+        messages.warning(
+            request,
+            f'No SIF-enabled students found in "{academic_sem}" for your admin scope.',
+        )
+        return redirect('core:admin_sif_bulk_import')
+
+    updated_students = 0
+    skipped_no_marks = 0
+    try:
+        for stu in students:
+            payload, meta = _sif_fetch_semester_marksheet_payload(
+                student=stu,
+                dept=stu.department,
+                selected_section=target_section,
+                section_storage_key=target_key,
+            )
+            if int(meta.get('subjects_filled') or 0) <= 0:
+                skipped_no_marks += 1
+                continue
+
+            student_sif_record_update_or_create_retry(
+                student=stu,
+                section_key=target_key,
+                defaults={
+                    'department': stu.department,
+                    'section_label': target_section.get('label') or target_key,
+                    'payload': payload,
+                    'updated_by': None,
+                },
+            )
+            updated_students += 1
+    except OperationalError as exc:
+        msg = str(exc).lower()
+        if 'database is locked' in msg or 'database table is locked' in msg:
+            messages.error(
+                request,
+                'Database is busy with another write process. '
+                'Please retry in a few seconds after current imports/saves finish.',
+            )
+            return redirect('core:admin_sif_bulk_import')
+        raise
+
+    messages.success(
+        request,
+        f'Applied marksheet fetch for Sem-{target_sem_no} in "{academic_sem}": '
+        f'{updated_students} student(s) updated, {skipped_no_marks} had no uploaded marks.',
+    )
+    return redirect('core:admin_sif_bulk_import')
+
+
+@login_required
+def admin_sif_bulk_upload_marksheet_excel(request):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:admin_sif_bulk_import')
+
+    raw_sem = (request.POST.get('marksheet_semester') or '').strip()
+    if not raw_sem.isdigit():
+        messages.error(request, 'Select which semester marksheet should be filled.')
+        return redirect('core:admin_sif_bulk_import')
+    target_sem_no = int(raw_sem)
+
+    allowed_academic_sems = _admin_sif_bulk_allowed_academic_semesters(request)
+    allowed_sem_ids = {s.id for s in allowed_academic_sems}
+    raw_academic_sem = (request.POST.get('academic_semester') or '').strip()
+    if not raw_academic_sem.isdigit() or int(raw_academic_sem) not in allowed_sem_ids:
+        messages.error(request, 'Select a valid academic semester from your admin scope.')
+        return redirect('core:admin_sif_bulk_import')
+    academic_sem_id = int(raw_academic_sem)
+
+    up = request.FILES.get('marksheet_excel')
+    if not up:
+        messages.error(request, 'Choose marksheet Excel file (.xlsx).')
+        return redirect('core:admin_sif_bulk_import')
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload .xlsx file only.')
+        return redirect('core:admin_sif_bulk_import')
+
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(up, data_only=True)
+    except Exception as exc:
+        messages.error(request, f'Could not read marksheet Excel: {exc}')
+        return redirect('core:admin_sif_bulk_import')
+    ws = wb[wb.sheetnames[0]]
+    parsed_by_enroll = _parse_marksheet_upload_worksheet(ws)
+    wb.close()
+    if not parsed_by_enroll:
+        messages.error(request, 'No valid enrollment rows found in uploaded marksheet.')
+        return redirect('core:admin_sif_bulk_import')
+
+    sections = sif_template.load_sif_sections()
+    sec_by_key = {s['key']: s for s in sections}
+    marksheet_key_by_sem = {
+        sem_no: s['key']
+        for s in sections
+        for sem_no in [_sif_semester_marksheet_number_from_key(s.get('key') or '')]
+        if sem_no is not None
+    }
+    target_key = marksheet_key_by_sem.get(target_sem_no)
+    target_section = sec_by_key.get(target_key or '')
+    if not target_key or not target_section:
+        messages.error(request, f'Marksheet template for Sem-{target_sem_no} is not available.')
+        return redirect('core:admin_sif_bulk_import')
+
+    students_qs = _admin_sif_import_students_queryset(request).filter(
+        department__institute_semester_id=academic_sem_id
+    )
+    by_enrollment = _enrollment_map_from_students(students_qs)
+    updated = 0
+    skipped_scope = 0
+    for en, row in parsed_by_enroll.items():
+        stu = by_enrollment.get(en)
+        if not stu:
+            skipped_scope += 1
+            continue
+        payload = _sif_apply_uploaded_semester_marksheet_row(
+            stu, target_section, target_key, row
+        )
+        student_sif_record_update_or_create_retry(
+            student=stu,
+            section_key=target_key,
+            defaults={
+                'department': stu.department,
+                'section_label': target_section.get('label') or target_key,
+                'payload': payload,
+                'updated_by': None,
+            },
+        )
+        updated += 1
+
+    messages.success(
+        request,
+        f'Uploaded marksheet applied to SIF Sem-{target_sem_no}: '
+        f'{updated} student(s) updated · {skipped_scope} enrollment(s) outside selected admin scope.',
+    )
+    return redirect('core:admin_sif_bulk_import')
+
+
+@login_required
+def admin_sif_import_personal_excel(request):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:admin_sif_bulk_import')
+    action = (request.POST.get('action') or 'apply').strip().lower()
+    redirect_name = 'core:admin_sif_bulk_import'
+    students_qs = _admin_sif_import_students_queryset(request)
+    if not students_qs.exists():
+        messages.error(request, 'No students in scope with SIF enabled for their department.')
+        return redirect(redirect_name)
+    by_enrollment = _enrollment_map_from_students(students_qs)
+
+    if action == 'confirm_import':
+        sess = request.session.get(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY)
+        if (
+            not isinstance(sess, dict)
+            or sess.get('owner_kind') != 'admin'
+            or sess.get('owner_id') != request.user.id
+        ):
+            messages.error(request, 'Import preview expired or invalid. Upload the file again.')
+            return redirect(redirect_name)
+        path = sess.get('path')
+        if not path or not os.path.isfile(path):
+            request.session.pop(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY, None)
+            messages.error(request, 'Temporary import file was removed. Upload again.')
+            return redirect(redirect_name)
+        sheet_name = (sess.get('sheet_name') or '').strip()
+        try:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(path, data_only=True)
+        except Exception as exc:
+            messages.error(request, f'Could not read stored Excel: {exc}')
+            return redirect(redirect_name)
+        if sheet_name and sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+        else:
+            ws = wb[wb.sheetnames[0]]
+        headers, _cols, rows = parse_d2d_sheet(ws)
+        wb.close()
+        sections = sif_template.load_sif_sections()
+        matched, skipped_no_student, skipped_no_enrollment, sections_touched = _sif_apply_personal_d2d_rows(
+            sections, headers, rows, by_enrollment, updated_by_faculty=None
+        )
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        request.session.pop(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY, None)
+        messages.success(
+            request,
+            f'Personal import applied: {matched} student(s) matched · '
+            f'{sections_touched} section record(s) updated · '
+            f'{skipped_no_student} row(s) skipped (enrollment not in your admin scope) · '
+            f'{skipped_no_enrollment} row(s) skipped (no enrollment in row).',
+        )
+        return redirect(redirect_name)
+
+    if action == 'cancel_import':
+        sess = request.session.pop(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY, None)
+        if isinstance(sess, dict) and sess.get('owner_kind') == 'admin':
+            p = sess.get('path')
+            if p and os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        messages.info(request, 'Import preview cancelled.')
+        return redirect(redirect_name)
+
+    up = request.FILES.get('personal_info_excel')
+    if not up:
+        messages.error(request, 'Choose an Excel file (.xlsx).')
+        return redirect(redirect_name)
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload a .xlsx file only.')
+        return redirect(redirect_name)
+
+    sheet_name = (request.POST.get('sheet_name') or '').strip()
+    raw = up.read()
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(raw), data_only=True)
+    except Exception as exc:
+        messages.error(request, f'Could not read Excel: {exc}')
+        return redirect(redirect_name)
+
+    if sheet_name and sheet_name in wb.sheetnames:
+        ws = wb[sheet_name]
+    else:
+        ws = wb[wb.sheetnames[0]]
+
+    headers, _cols, rows = parse_d2d_sheet(ws)
+    wb.close()
+
+    if not headers or not rows:
+        messages.error(request, 'No data rows found (expected headers on row 4, data from row 5).')
+        return redirect(redirect_name)
+
+    sections = sif_template.load_sif_sections()
+
+    if action == 'preview_import':
+        old = request.session.get(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY)
+        if isinstance(old, dict) and old.get('path') and os.path.isfile(old['path']):
+            try:
+                os.unlink(old['path'])
+            except OSError:
+                pass
+        preview_rows = _sif_build_personal_import_preview(
+            headers, rows, by_enrollment, not_in_scope_label='your admin scope'
+        )
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        with open(path, 'wb') as fh:
+            fh.write(raw)
+        request.session[SIF_D2D_IMPORT_PREVIEW_SESSION_KEY] = {
+            'path': path,
+            'owner_kind': 'admin',
+            'owner_id': request.user.id,
+            'rows': preview_rows,
+            'sheet_name': sheet_name,
+        }
+        request.session.modified = True
+        messages.info(request, 'Review the preview below, then click Apply import.')
+        return redirect(redirect_name)
+
+    matched, skipped_no_student, skipped_no_enrollment, sections_touched = _sif_apply_personal_d2d_rows(
+        sections, headers, rows, by_enrollment, updated_by_faculty=None
+    )
+    messages.success(
+        request,
+        f'Personal import finished: {matched} student(s) matched · '
+        f'{sections_touched} section record(s) updated · '
+        f'{skipped_no_student} row(s) skipped (enrollment not in admin scope) · '
+        f'{skipped_no_enrollment} row(s) skipped (no enrollment in row).',
+    )
+    return redirect(redirect_name)
+
+
+@login_required
+def admin_sif_import_mooc_excel(request):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:admin_sif_bulk_import')
+    action = (request.POST.get('action') or 'apply').strip().lower()
+    redirect_name = 'core:admin_sif_bulk_import'
+    students_qs = _admin_sif_import_students_queryset(request)
+    if not students_qs.exists():
+        messages.error(request, 'No students in scope with SIF enabled for their department.')
+        return redirect(redirect_name)
+    by_enrollment = _enrollment_map_from_students(students_qs)
+
+    sections = sif_template.load_sif_sections()
+    mooc_meta = sif_mooc_excel_import.resolve_mooc_course_section_meta(sections)
+    if not mooc_meta:
+        messages.error(request, 'MOOC section is missing from the SIF template workbook.')
+        return redirect(redirect_name)
+    section_key = mooc_meta['key']
+
+    if action == 'confirm_import':
+        sess = request.session.get(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY)
+        if (
+            not isinstance(sess, dict)
+            or sess.get('owner_kind') != 'admin'
+            or sess.get('owner_id') != request.user.id
+        ):
+            messages.error(request, 'MOOC import preview expired or invalid. Upload the file again.')
+            return redirect(redirect_name)
+        path = sess.get('path')
+        if not path or not os.path.isfile(path):
+            request.session.pop(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY, None)
+            messages.error(request, 'Temporary file was removed. Upload again.')
+            return redirect(redirect_name)
+        sheet_name = (sess.get('sheet_name') or '').strip()
+        try:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(path, data_only=True)
+        except Exception as exc:
+            messages.error(request, f'Could not read stored Excel: {exc}')
+            return redirect(redirect_name)
+        if sheet_name and sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+        else:
+            ws = wb[wb.sheetnames[0]]
+        _hr, _cmap, records, err = sif_mooc_excel_import.parse_mooc_gradebook_sheet(ws)
+        wb.close()
+        if err:
+            messages.error(request, err)
+            return redirect(redirect_name)
+        grouped = sif_mooc_excel_import.group_courses_by_enrollment(records)
+        matched, skipped_ns, truncated, _rw = _sif_apply_mooc_import(
+            grouped, by_enrollment, section_key, mooc_meta, updated_by_faculty=None
+        )
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        request.session.pop(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY, None)
+        messages.success(
+            request,
+            f'MOOC import applied: {matched} student(s) updated · '
+            f'{skipped_ns} enrollment(s) in file outside your admin scope · '
+            f'{truncated} student(s) had more than 8 courses (only first 8 saved).',
+        )
+        return redirect(redirect_name)
+
+    if action == 'cancel_mooc_import':
+        sess = request.session.pop(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY, None)
+        if isinstance(sess, dict) and sess.get('owner_kind') == 'admin':
+            p = sess.get('path')
+            if p and os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        messages.info(request, 'MOOC import preview cancelled.')
+        return redirect(redirect_name)
+
+    up = request.FILES.get('mooc_gradebook_excel')
+    if not up:
+        messages.error(request, 'Choose an Excel file (.xlsx).')
+        return redirect(redirect_name)
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload a .xlsx file only.')
+        return redirect(redirect_name)
+
+    sheet_name = (request.POST.get('mooc_sheet_name') or '').strip()
+    raw = up.read()
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(raw), data_only=True)
+    except Exception as exc:
+        messages.error(request, f'Could not read Excel: {exc}')
+        return redirect(redirect_name)
+
+    if sheet_name and sheet_name in wb.sheetnames:
+        ws = wb[sheet_name]
+    else:
+        ws = wb[wb.sheetnames[0]]
+
+    _hr, _cmap, records, err = sif_mooc_excel_import.parse_mooc_gradebook_sheet(ws)
+    wb.close()
+
+    if err:
+        messages.error(request, err)
+        return redirect(redirect_name)
+    if not records:
+        messages.error(request, 'No data rows with enrollment numbers found under the header row.')
+        return redirect(redirect_name)
+
+    grouped = sif_mooc_excel_import.group_courses_by_enrollment(records)
+
+    if action == 'preview_mooc_import':
+        old = request.session.get(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY)
+        if isinstance(old, dict) and old.get('path') and os.path.isfile(old['path']):
+            try:
+                os.unlink(old['path'])
+            except OSError:
+                pass
+        preview_rows = _sif_build_mooc_import_preview(grouped, by_enrollment, 'your admin scope')
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        with open(path, 'wb') as fh:
+            fh.write(raw)
+        request.session[SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY] = {
+            'path': path,
+            'owner_kind': 'admin',
+            'owner_id': request.user.id,
+            'rows': preview_rows,
+            'sheet_name': sheet_name,
+        }
+        request.session.modified = True
+        messages.info(request, 'Review the MOOC preview, then click Apply MOOC import.')
+        return redirect(redirect_name)
+
+    matched, skipped_ns, truncated, _rw = _sif_apply_mooc_import(
+        grouped, by_enrollment, section_key, mooc_meta, updated_by_faculty=None
+    )
+    messages.success(
+        request,
+        f'MOOC import finished: {matched} student(s) updated · '
+        f'{skipped_ns} enrollment(s) outside admin scope · '
+        f'{truncated} student(s) had more than 8 courses (only first 8 saved).',
+    )
+    return redirect(redirect_name)
+
+
+@login_required
+def admin_sif_import_project_titles_excel(request):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:admin_sif_bulk_import')
+    action = (request.POST.get('action') or 'apply').strip().lower()
+    redirect_name = 'core:admin_sif_bulk_import'
+    students_qs = _admin_sif_import_students_queryset(request)
+    if not students_qs.exists():
+        messages.error(request, 'No students in scope with SIF enabled for their department.')
+        return redirect(redirect_name)
+    by_enrollment = _enrollment_map_from_students(students_qs)
+    sections = sif_template.load_sif_sections()
+
+    if action == 'confirm_import':
+        sess = request.session.get(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY)
+        if (
+            not isinstance(sess, dict)
+            or sess.get('owner_kind') != 'admin'
+            or sess.get('owner_id') != request.user.id
+        ):
+            messages.error(request, 'Import preview expired or invalid. Upload the file again.')
+            return redirect(redirect_name)
+        sem_choice = (sess.get('project_semester') or '').strip()
+        section_key, section_meta = _sif_project_title_section_meta(sections, sem_choice)
+        if not section_key or not section_meta:
+            messages.error(request, 'Stored preview has an invalid semester. Upload again.')
+            return redirect(redirect_name)
+        path = sess.get('path')
+        if not path or not os.path.isfile(path):
+            request.session.pop(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY, None)
+            messages.error(request, 'Temporary file was removed. Upload again.')
+            return redirect(redirect_name)
+        try:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(path, data_only=True)
+        except Exception as exc:
+            messages.error(request, f'Could not read stored Excel: {exc}')
+            return redirect(redirect_name)
+        records, sheet_warnings = sif_project_title_excel_import.parse_project_title_batch_workbook(wb)
+        wb.close()
+        if not records:
+            messages.error(request, 'No project rows found in stored file.')
+            return redirect(redirect_name)
+        grouped = sif_project_title_excel_import.group_entries_by_enrollment(records)
+        matched, skipped_ns, truncated, _rw = _sif_apply_project_title_import(
+            grouped, by_enrollment, section_key, section_meta, sem_choice, updated_by_faculty=None
+        )
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        request.session.pop(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY, None)
+        for w in sheet_warnings[:12]:
+            messages.info(request, w)
+        messages.success(
+            request,
+            f'Project titles import applied for {section_meta.get("label") or section_key}: '
+            f'{matched} student(s) updated · {skipped_ns} enrollment(s) outside admin scope · '
+            f'{truncated} student(s) had more than 10 subjects (only first 10 saved).',
+        )
+        return redirect(redirect_name)
+
+    if action == 'cancel_project_title_import':
+        sess = request.session.pop(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY, None)
+        if isinstance(sess, dict) and sess.get('owner_kind') == 'admin':
+            p = sess.get('path')
+            if p and os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        messages.info(request, 'Project title import preview cancelled.')
+        return redirect(redirect_name)
+
+    sem_choice = (request.POST.get('project_semester') or '').strip()
+    section_key, section_meta = _sif_project_title_section_meta(sections, sem_choice)
+    if not section_key or not section_meta:
+        messages.error(request, 'Choose which SIF semester page (41–47) to fill.')
+        return redirect(redirect_name)
+
+    up = request.FILES.get('project_title_excel')
+    if not up:
+        messages.error(request, 'Choose an Excel file (.xlsx).')
+        return redirect(redirect_name)
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload a .xlsx file only.')
+        return redirect(redirect_name)
+
+    raw = up.read()
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(raw), data_only=True)
+    except Exception as exc:
+        messages.error(request, f'Could not read Excel: {exc}')
+        return redirect(redirect_name)
+
+    records, sheet_warnings = sif_project_title_excel_import.parse_project_title_batch_workbook(wb)
+    wb.close()
+
+    if not records:
+        messages.error(
+            request,
+            'No project rows found. Use the institute batch workbook (one sheet per subject).',
+        )
+        return redirect(redirect_name)
+
+    grouped = sif_project_title_excel_import.group_entries_by_enrollment(records)
+
+    if action == 'preview_project_title_import':
+        old = request.session.get(SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY)
+        if isinstance(old, dict) and old.get('path') and os.path.isfile(old['path']):
+            try:
+                os.unlink(old['path'])
+            except OSError:
+                pass
+        preview_rows = _sif_build_project_title_import_preview(grouped, by_enrollment, 'your admin scope')
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        with open(path, 'wb') as fh:
+            fh.write(raw)
+        request.session[SIF_PROJECT_TITLE_IMPORT_PREVIEW_SESSION_KEY] = {
+            'path': path,
+            'owner_kind': 'admin',
+            'owner_id': request.user.id,
+            'rows': preview_rows,
+            'project_semester': sem_choice,
+        }
+        request.session.modified = True
+        for w in sheet_warnings[:8]:
+            messages.info(request, w)
+        messages.info(request, 'Review the project title preview, then apply.')
+        return redirect(redirect_name)
+
+    matched, skipped_ns, truncated, _rw = _sif_apply_project_title_import(
+        grouped, by_enrollment, section_key, section_meta, sem_choice, updated_by_faculty=None
+    )
+    for w in sheet_warnings[:12]:
+        messages.info(request, w)
+    messages.success(
+        request,
+        f'Project titles import finished for {section_meta.get("label") or section_key}: '
+        f'{matched} student(s) updated · {skipped_ns} enrollment(s) outside admin scope · '
+        f'{truncated} student(s) had more than 10 subjects (only first 10 saved).',
+    )
+    return redirect(redirect_name)
+
+
+@login_required
+def admin_sif_import_misc_semester_excel(request):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:admin_sif_bulk_import')
+    action = (request.POST.get('action') or 'apply').strip().lower()
+    redirect_name = 'core:admin_sif_bulk_import'
+    students_qs = _admin_sif_import_students_queryset(request)
+    if not students_qs.exists():
+        messages.error(request, 'No students in scope with SIF enabled for their department.')
+        return redirect(redirect_name)
+    by_enrollment = _enrollment_map_from_students(students_qs)
+    sections = sif_template.load_sif_sections()
+    sec_by_key = {s['key']: s for s in sections}
+    section_key = None
+    section_meta = None
+
+    if action == 'confirm_import':
+        sess = request.session.get(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY)
+        if (
+            not isinstance(sess, dict)
+            or sess.get('owner_kind') != 'admin'
+            or sess.get('owner_id') != request.user.id
+        ):
+            messages.error(request, 'Import preview expired or invalid. Upload the file again.')
+            return redirect(redirect_name)
+        page_kind = (sess.get('misc_page_kind') or '').strip().lower()
+        sem_choice = (sess.get('misc_semester') or '').strip()
+        sem_num = sif_misc_semester_excel_import.misc_semester_index(sem_choice)
+        if sem_num is None:
+            messages.error(request, 'Stored preview is invalid. Upload again.')
+            return redirect(redirect_name)
+        path = sess.get('path')
+        if not path or not os.path.isfile(path):
+            request.session.pop(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY, None)
+            messages.error(request, 'Temporary file was removed. Upload again.')
+            return redirect(redirect_name)
+        try:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(path, data_only=True)
+        except Exception as exc:
+            messages.error(request, f'Could not read stored Excel: {exc}')
+            return redirect(redirect_name)
+        records, sheet_warnings = sif_misc_semester_excel_import.parse_student_misc_workbook(wb)
+        wb.close()
+        if not records:
+            messages.error(request, 'No data rows in stored file.')
+            return redirect(redirect_name)
+        grouped = sif_misc_semester_excel_import.group_misc_by_enrollment(records)
+        if page_kind == 'all':
+            sk_sch = sif_misc_semester_excel_import.scholarship_section_key_for_semester(sem_num)
+            for sk in (
+                sif_misc_semester_excel_import.HOSTEL_SECTION_KEY,
+                sif_misc_semester_excel_import.CO_CURRICULAR_SECTION_KEY,
+                sk_sch,
+                sif_misc_semester_excel_import.MANISHBHAI_SECTION_KEY,
+            ):
+                if not sk or sk not in sec_by_key:
+                    messages.error(
+                        request,
+                        'SIF template is missing a section needed for combined import (34–37 and page 40).',
+                    )
+                    return redirect(redirect_name)
+            matched, skipped_ns, _rw = _sif_apply_misc_semester_import_all(
+                grouped, by_enrollment, sec_by_key, sem_num, updated_by_faculty=None
+            )
+            msg_tail = (
+                f'All pages 34–37 & 40 friends · Sem-{sem_num}: {matched} student(s) updated · '
+                f'{skipped_ns} enrollment(s) outside admin scope.'
+            )
+        else:
+            section_key, err = sif_misc_semester_excel_import.resolve_misc_import_target(page_kind, sem_choice)
+            if err or not section_key:
+                messages.error(request, 'Stored preview is invalid. Upload again.')
+                return redirect(redirect_name)
+            section_meta = sec_by_key.get(section_key)
+            if not section_meta:
+                messages.error(request, 'SIF template is missing this section.')
+                return redirect(redirect_name)
+            matched, skipped_ns, _rw = _sif_apply_misc_semester_import(
+                grouped, by_enrollment, section_key, section_meta, page_kind, sem_num, updated_by_faculty=None
+            )
+            msg_tail = (
+                f'{section_meta.get("label") or section_key} · Sem-{sem_num}: {matched} student(s) updated · '
+                f'{skipped_ns} enrollment(s) outside admin scope.'
+            )
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        request.session.pop(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY, None)
+        for sw in sheet_warnings[:10]:
+            messages.info(request, sw)
+        messages.success(request, msg_tail)
+        return redirect(redirect_name)
+
+    if action == 'cancel_misc_sem_import':
+        sess = request.session.pop(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY, None)
+        if isinstance(sess, dict) and sess.get('owner_kind') == 'admin':
+            p = sess.get('path')
+            if p and os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        messages.info(request, 'Hostel / co-curricular / scholarship import preview cancelled.')
+        return redirect(redirect_name)
+
+    page_kind = (request.POST.get('misc_page_kind') or '').strip().lower()
+    sem_choice = (request.POST.get('misc_semester') or '').strip()
+    sem_num = sif_misc_semester_excel_import.misc_semester_index(sem_choice)
+    if sem_num is None:
+        messages.error(request, 'Choose semester (Sem-1 … Sem-8).')
+        return redirect(redirect_name)
+    if page_kind == 'all':
+        sk_sch = sif_misc_semester_excel_import.scholarship_section_key_for_semester(sem_num)
+        for sk in (
+            sif_misc_semester_excel_import.HOSTEL_SECTION_KEY,
+            sif_misc_semester_excel_import.CO_CURRICULAR_SECTION_KEY,
+            sk_sch,
+            sif_misc_semester_excel_import.MANISHBHAI_SECTION_KEY,
+        ):
+            if not sk or sk not in sec_by_key:
+                messages.error(
+                    request,
+                    'SIF template is missing a section needed for combined import (34–37 and page 40).',
+                )
+                return redirect(redirect_name)
+    else:
+        section_key, err = sif_misc_semester_excel_import.resolve_misc_import_target(page_kind, sem_choice)
+        if err or not section_key:
+            messages.error(request, f'{err or "Choose a valid page type."}')
+            return redirect(redirect_name)
+        section_meta = sec_by_key.get(section_key)
+        if not section_meta:
+            messages.error(request, 'SIF template is missing this section.')
+            return redirect(redirect_name)
+
+    up = request.FILES.get('misc_details_excel')
+    if not up:
+        messages.error(request, 'Choose an Excel file (.xlsx).')
+        return redirect(redirect_name)
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload a .xlsx file only.')
+        return redirect(redirect_name)
+
+    raw = up.read()
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(raw), data_only=True)
+    except Exception as exc:
+        messages.error(request, f'Could not read Excel: {exc}')
+        return redirect(redirect_name)
+
+    records, sheet_warnings = sif_misc_semester_excel_import.parse_student_misc_workbook(wb)
+    wb.close()
+
+    if not records:
+        messages.error(request, 'No data rows found in Excel.')
+        return redirect(redirect_name)
+
+    grouped = sif_misc_semester_excel_import.group_misc_by_enrollment(records)
+
+    if action == 'preview_misc_import':
+        old = request.session.get(SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY)
+        if isinstance(old, dict) and old.get('path') and os.path.isfile(old['path']):
+            try:
+                os.unlink(old['path'])
+            except OSError:
+                pass
+        if page_kind == 'all':
+            preview_rows = _sif_build_misc_import_preview_all(
+                grouped, by_enrollment, 'your admin scope', sem_num
+            )
+        else:
+            preview_rows = _sif_build_misc_import_preview(
+                grouped, by_enrollment, 'your admin scope', page_kind, sem_num
+            )
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        with open(path, 'wb') as fh:
+            fh.write(raw)
+        request.session[SIF_MISC_SEM_IMPORT_PREVIEW_SESSION_KEY] = {
+            'path': path,
+            'owner_kind': 'admin',
+            'owner_id': request.user.id,
+            'rows': preview_rows,
+            'misc_page_kind': page_kind,
+            'misc_semester': sem_choice,
+        }
+        request.session.modified = True
+        for sw in sheet_warnings[:8]:
+            messages.info(request, sw)
+        messages.info(request, 'Review the preview, then apply.')
+        return redirect(redirect_name)
+
+    if page_kind == 'all':
+        matched, skipped_ns, _rw = _sif_apply_misc_semester_import_all(
+            grouped, by_enrollment, sec_by_key, sem_num, updated_by_faculty=None
+        )
+        msg_ok = (
+            f'All pages 34–37 & 40 friends · Sem-{sem_num}: {matched} student(s) updated · '
+            f'{skipped_ns} enrollment(s) outside admin scope.'
+        )
+    else:
+        matched, skipped_ns, _rw = _sif_apply_misc_semester_import(
+            grouped, by_enrollment, section_key, section_meta, page_kind, sem_num, updated_by_faculty=None
+        )
+        msg_ok = (
+            f'{section_meta.get("label") or section_key} · Sem-{sem_num}: {matched} student(s) updated · '
+            f'{skipped_ns} enrollment(s) outside admin scope.'
+        )
+    for sw in sheet_warnings[:10]:
+        messages.info(request, sw)
+    messages.success(request, msg_ok)
+    return redirect(redirect_name)
+
+
+@login_required
+def admin_sif_import_less_attendance_excel(request):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:admin_sif_bulk_import')
+    action = (request.POST.get('action') or 'apply').strip().lower()
+    redirect_name = 'core:admin_sif_bulk_import'
+    students_qs = _admin_sif_import_students_queryset(request)
+    if not students_qs.exists():
+        messages.error(request, 'No students in scope with SIF enabled for their department.')
+        return redirect(redirect_name)
+    by_enrollment = _enrollment_map_from_students(students_qs)
+    sections = sif_template.load_sif_sections()
+    less_sec_map = _sif_less_attendance_sections_map(sections)
+    if not less_sec_map:
+        messages.error(request, 'SIF template is missing less-attendance call pages (18–25).')
+        return redirect(redirect_name)
+
+    if action == 'confirm_less_import':
+        sess = request.session.get(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY)
+        if (
+            not isinstance(sess, dict)
+            or sess.get('owner_kind') != 'admin'
+            or sess.get('owner_id') != request.user.id
+        ):
+            messages.error(request, 'Less-attendance import preview expired or invalid. Upload the file again.')
+            return redirect(redirect_name)
+        sem_choice = (sess.get('less_semester') or '').strip()
+        sem_roman = sif_less_attendance_excel_import.less_semester_choice_to_roman(sem_choice)
+        if not sem_roman:
+            messages.error(request, 'Stored preview semester is invalid. Upload again.')
+            return redirect(redirect_name)
+        path = sess.get('path')
+        if not path or not os.path.isfile(path):
+            request.session.pop(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY, None)
+            messages.error(request, 'Temporary file was removed. Upload again.')
+            return redirect(redirect_name)
+        try:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(path, data_only=True)
+        except Exception as exc:
+            messages.error(request, f'Could not read stored Excel: {exc}')
+            return redirect(redirect_name)
+        records, sheet_warnings, detected = sif_less_attendance_excel_import.parse_less_attendance_workbook(wb)
+        wb.close()
+        if not records:
+            messages.error(request, 'No valid rows with enrollment numbers found in the uploaded workbook.')
+            return redirect(redirect_name)
+        grouped = sif_less_attendance_excel_import.group_less_attendance_by_enrollment(records)
+        matched, skipped_ns, _rw, truncated_students = _sif_apply_less_attendance_import(
+            grouped, by_enrollment, less_sec_map, sem_roman, updated_by_faculty=None
+        )
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        request.session.pop(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY, None)
+        for sw in sheet_warnings[:10]:
+            messages.info(request, sw)
+        if detected:
+            labels = ', '.join(f'Sem-{s}' for s in detected)
+            messages.info(request, f'Workbook semester hint(s): {labels}. Applied as Sem-{sem_roman}.')
+        messages.success(
+            request,
+            f'Less-attendance import applied (Sem-{sem_roman}): {matched} student(s) updated · '
+            f'{skipped_ns} enrollment(s) outside admin scope · '
+            f'{truncated_students} student(s) exceeded page capacity.',
+        )
+        return redirect(redirect_name)
+
+    if action == 'cancel_less_import':
+        sess = request.session.pop(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY, None)
+        if isinstance(sess, dict) and sess.get('owner_kind') == 'admin':
+            p = sess.get('path')
+            if p and os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        messages.info(request, 'Less-attendance import preview cancelled.')
+        return redirect(redirect_name)
+
+    sem_choice = (request.POST.get('less_semester') or '').strip()
+    sem_roman = sif_less_attendance_excel_import.less_semester_choice_to_roman(sem_choice)
+    if not sem_roman:
+        messages.error(request, 'Choose semester (Sem-I … Sem-VIII).')
+        return redirect(redirect_name)
+    up = request.FILES.get('less_attendance_excel')
+    if not up:
+        messages.error(request, 'Choose an Excel file (.xlsx).')
+        return redirect(redirect_name)
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload a .xlsx file only.')
+        return redirect(redirect_name)
+
+    raw = up.read()
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(raw), data_only=True)
+    except Exception as exc:
+        messages.error(request, f'Could not read Excel: {exc}')
+        return redirect(redirect_name)
+    records, sheet_warnings, detected = sif_less_attendance_excel_import.parse_less_attendance_workbook(wb)
+    wb.close()
+    if not records:
+        messages.error(
+            request,
+            'No valid data rows found. Expected columns: Enrollment No, Overall %, CONTACT PERSON, '
+            'DATE OF PHONE CALL, TIME, REMARK(reason for Less attendance), MENTOR NAME, week no.',
+        )
+        return redirect(redirect_name)
+    grouped = sif_less_attendance_excel_import.group_less_attendance_by_enrollment(records)
+
+    if action == 'preview_less_import':
+        old = request.session.get(SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY)
+        if isinstance(old, dict) and old.get('path') and os.path.isfile(old['path']):
+            try:
+                os.unlink(old['path'])
+            except OSError:
+                pass
+        preview_rows = _sif_build_less_attendance_preview(
+            grouped, by_enrollment, less_sec_map, sem_roman, 'your admin scope'
+        )
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        with open(path, 'wb') as fh:
+            fh.write(raw)
+        request.session[SIF_LESS_ATTD_IMPORT_PREVIEW_SESSION_KEY] = {
+            'path': path,
+            'owner_kind': 'admin',
+            'owner_id': request.user.id,
+            'rows': preview_rows,
+            'less_semester': sem_choice,
+            'detected_semesters': detected,
+        }
+        request.session.modified = True
+        for sw in sheet_warnings[:8]:
+            messages.info(request, sw)
+        if detected and sif_less_attendance_excel_import.less_semester_index(sem_choice) not in detected:
+            labels = ', '.join(f'Sem-{s}' for s in detected)
+            messages.warning(request, f'Workbook looks like {labels}, but selected semester is Sem-{sem_roman}.')
+        messages.info(request, 'Review the preview, then apply.')
+        return redirect(redirect_name)
+
+    matched, skipped_ns, _rw, truncated_students = _sif_apply_less_attendance_import(
+        grouped, by_enrollment, less_sec_map, sem_roman, updated_by_faculty=None
+    )
+    for sw in sheet_warnings[:10]:
+        messages.info(request, sw)
+    if detected and sif_less_attendance_excel_import.less_semester_index(sem_choice) not in detected:
+        labels = ', '.join(f'Sem-{s}' for s in detected)
+        messages.warning(request, f'Workbook looks like {labels}, but selected semester was Sem-{sem_roman}.')
+    messages.success(
+        request,
+        f'Less-attendance import finished (Sem-{sem_roman}): {matched} student(s) updated · '
+        f'{skipped_ns} enrollment(s) outside admin scope · '
+        f'{truncated_students} student(s) exceeded page capacity.',
+    )
+    return redirect(redirect_name)
+
+
+@login_required
+def admin_sif_import_poor_result_excel(request):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:admin_sif_bulk_import')
+    action = (request.POST.get('action') or 'apply').strip().lower()
+    redirect_name = 'core:admin_sif_bulk_import'
+    students_qs = _admin_sif_import_students_queryset(request)
+    if not students_qs.exists():
+        messages.error(request, 'No students in scope with SIF enabled for their department.')
+        return redirect(redirect_name)
+    by_enrollment = _enrollment_map_from_students(students_qs)
+    sections = sif_template.load_sif_sections()
+    poor_sec_map = _sif_poor_result_sections_map(sections)
+    if not poor_sec_map:
+        messages.error(request, 'SIF template is missing poor-result call pages.')
+        return redirect(redirect_name)
+
+    if action == 'confirm_poor_import':
+        sess = request.session.get(SIF_POOR_RESULT_IMPORT_PREVIEW_SESSION_KEY)
+        if (
+            not isinstance(sess, dict)
+            or sess.get('owner_kind') != 'admin'
+            or sess.get('owner_id') != request.user.id
+        ):
+            messages.error(request, 'Poor-result import preview expired or invalid. Upload the file again.')
+            return redirect(redirect_name)
+        sem_choice = (sess.get('poor_semester') or '').strip()
+        sem_roman = sif_poor_result_excel_import.poor_semester_choice_to_roman(sem_choice)
+        if not sem_roman:
+            messages.error(request, 'Stored preview semester is invalid. Upload again.')
+            return redirect(redirect_name)
+        path = sess.get('path')
+        if not path or not os.path.isfile(path):
+            request.session.pop(SIF_POOR_RESULT_IMPORT_PREVIEW_SESSION_KEY, None)
+            messages.error(request, 'Temporary file was removed. Upload again.')
+            return redirect(redirect_name)
+        try:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(path, data_only=True)
+        except Exception as exc:
+            messages.error(request, f'Could not read stored Excel: {exc}')
+            return redirect(redirect_name)
+        records, sheet_warnings, detected = sif_poor_result_excel_import.parse_poor_result_workbook(wb)
+        wb.close()
+        if not records:
+            messages.error(request, 'No valid rows with enrollment numbers found in the uploaded workbook.')
+            return redirect(redirect_name)
+        grouped = sif_poor_result_excel_import.group_poor_result_by_enrollment(records)
+        matched, skipped_ns, _rw, truncated_students = _sif_apply_poor_result_import(
+            grouped, by_enrollment, poor_sec_map, sem_roman, updated_by_faculty=None
+        )
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        request.session.pop(SIF_POOR_RESULT_IMPORT_PREVIEW_SESSION_KEY, None)
+        for sw in sheet_warnings[:10]:
+            messages.info(request, sw)
+        if detected:
+            labels = ', '.join(f'Sem-{s}' for s in detected)
+            messages.info(request, f'Workbook semester hint(s): {labels}. Applied as Sem-{sem_roman}.')
+        messages.success(
+            request,
+            f'Poor-result import applied (Sem-{sem_roman}): {matched} student(s) updated · '
+            f'{skipped_ns} enrollment(s) outside admin scope · '
+            f'{truncated_students} student(s) exceeded page capacity.',
+        )
+        return redirect(redirect_name)
+
+    if action == 'cancel_poor_import':
+        sess = request.session.pop(SIF_POOR_RESULT_IMPORT_PREVIEW_SESSION_KEY, None)
+        if isinstance(sess, dict) and sess.get('owner_kind') == 'admin':
+            p = sess.get('path')
+            if p and os.path.isfile(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        messages.info(request, 'Poor-result import preview cancelled.')
+        return redirect(redirect_name)
+
+    sem_choice = (request.POST.get('poor_semester') or '').strip()
+    sem_roman = sif_poor_result_excel_import.poor_semester_choice_to_roman(sem_choice)
+    if not sem_roman:
+        messages.error(request, 'Choose semester (Sem-I … Sem-VIII).')
+        return redirect(redirect_name)
+    up = request.FILES.get('poor_result_excel')
+    if not up:
+        messages.error(request, 'Choose an Excel file (.xlsx).')
+        return redirect(redirect_name)
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload a .xlsx file only.')
+        return redirect(redirect_name)
+
+    raw = up.read()
+    try:
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(raw), data_only=True)
+    except Exception as exc:
+        messages.error(request, f'Could not read Excel: {exc}')
+        return redirect(redirect_name)
+    records, sheet_warnings, detected = sif_poor_result_excel_import.parse_poor_result_workbook(wb)
+    wb.close()
+    if not records:
+        messages.error(
+            request,
+            'No valid data rows found. Expected columns: Enrollment No, DATE OF PHONE CALL, TIME, '
+            'CONTACT PERSON (FATHER/MOTHER), Name of Exam, MARKS, SUBJECT, '
+            'REMARK(reason for fail in exam), MENTOR NAME.',
+        )
+        return redirect(redirect_name)
+    grouped = sif_poor_result_excel_import.group_poor_result_by_enrollment(records)
+
+    if action == 'preview_poor_import':
+        old = request.session.get(SIF_POOR_RESULT_IMPORT_PREVIEW_SESSION_KEY)
+        if isinstance(old, dict) and old.get('path') and os.path.isfile(old['path']):
+            try:
+                os.unlink(old['path'])
+            except OSError:
+                pass
+        preview_rows = _sif_build_poor_result_preview(
+            grouped, by_enrollment, poor_sec_map, sem_roman, 'your admin scope'
+        )
+        fd, path = tempfile.mkstemp(suffix='.xlsx')
+        os.close(fd)
+        with open(path, 'wb') as fh:
+            fh.write(raw)
+        request.session[SIF_POOR_RESULT_IMPORT_PREVIEW_SESSION_KEY] = {
+            'path': path,
+            'owner_kind': 'admin',
+            'owner_id': request.user.id,
+            'rows': preview_rows,
+            'poor_semester': sem_choice,
+            'detected_semesters': detected,
+        }
+        request.session.modified = True
+        for sw in sheet_warnings[:8]:
+            messages.info(request, sw)
+        if detected and sif_poor_result_excel_import.poor_semester_index(sem_choice) not in detected:
+            labels = ', '.join(f'Sem-{s}' for s in detected)
+            messages.warning(request, f'Workbook looks like {labels}, but selected semester is Sem-{sem_roman}.')
+        messages.info(request, 'Review the preview, then apply.')
+        return redirect(redirect_name)
+
+    matched, skipped_ns, _rw, truncated_students = _sif_apply_poor_result_import(
+        grouped, by_enrollment, poor_sec_map, sem_roman, updated_by_faculty=None
+    )
+    for sw in sheet_warnings[:10]:
+        messages.info(request, sw)
+    if detected and sif_poor_result_excel_import.poor_semester_index(sem_choice) not in detected:
+        labels = ', '.join(f'Sem-{s}' for s in detected)
+        messages.warning(request, f'Workbook looks like {labels}, but selected semester was Sem-{sem_roman}.')
+    messages.success(
+        request,
+        f'Poor-result import finished (Sem-{sem_roman}): {matched} student(s) updated · '
+        f'{skipped_ns} enrollment(s) outside admin scope · '
+        f'{truncated_students} student(s) exceeded page capacity.',
+    )
+    return redirect(redirect_name)
+
+
+def _sif_fetch_phone_workbook_payload(
+    request,
+    *,
+    student,
+    dept,
+    faculty,
+    selected_section,
+    section_storage_key,
+    quiet: bool = False,
+):
+    """
+    Build payload from Risk DB for one phone-call workbook section.
+    Returns dict to persist, or None on error (and sets messages).
+    """
+    srno_row_map = selected_section.get('srno_row_map') or {}
+    editable_keys = set(selected_section.get('editable_keys') or [])
+    if not srno_row_map:
+        messages.error(request, 'Selected SIF section has no Sr No mapping.')
+        return None
+
+    record_for_section = StudentSifRecord.objects.filter(
+        student=student, section_key=section_storage_key
+    ).first()
+    base_payload = (
+        dict(record_for_section.payload)
+        if record_for_section and isinstance(record_for_section.payload, dict)
+        else {}
+    )
+    out = dict(base_payload)
+
+    def set_cell(row: int, col: int, value) -> None:
+        key = f'R{row}C{col}'
+        if key in editable_keys:
+            out[key] = '' if value is None else str(value)
+
+    label = (selected_section.get('label') or '').lower()
+
+    if 'phone call for less attd' in label or 'phone call for less' in label:
+        from core.risk_students_excel import _cum_dates_through_phase_week
+
+        week_map, _, _ = _student_phase_weeks_and_dates(dept, student.batch)
+        phase_week_offsets = _get_phase_week_offsets(week_map)
+        srnos_in_page = sorted(int(x) for x in srno_row_map.keys())
+        min_srno = srnos_in_page[0]
+        max_srno = srnos_in_page[-1]
+
+        logs = RiskStudentMentorLog.objects.filter(
+            student=student,
+            department=dept,
+            kind=RiskStudentMentorLog.KIND_ATTENDANCE_WEEK,
+        ).order_by('-updated_at')
+
+        log_by_global_week = {}
+        for lg in logs:
+            if lg.phase not in phase_week_offsets or lg.week_index is None:
+                continue
+            gw = phase_week_offsets[lg.phase] + int(lg.week_index) + 1
+            if gw < min_srno or gw > max_srno:
+                continue
+            if gw not in log_by_global_week:
+                log_by_global_week[gw] = lg
+
+        str_roll = str(student.roll_no)
+        cancelled_set = get_cancelled_lectures_set(dept)
+        mentor_name = ''
+        if getattr(student, 'mentor_id', None):
+            mentor_name = (student.mentor.short_name or student.mentor.full_name or '').strip()
+        if not mentor_name and faculty:
+            mentor_name = (faculty.short_name or faculty.full_name or '').strip()
+
+        for gw in srnos_in_page:
+            row_num = srno_row_map.get(gw)
+            if not row_num:
+                continue
+            for col in (3, 4, 5, 6, 7, 8, 9, 10):
+                set_cell(row_num, col, '')
+
+        filled_any = False
+        sorted_logs = sorted(log_by_global_week.items(), key=lambda x: x[0])
+        target_rows = [srno_row_map[k] for k in srnos_in_page if k in srno_row_map]
+        for row_num, (gw, lg) in zip(target_rows, sorted_logs):
+            phase = lg.phase
+            week_index = lg.week_index
+            if phase not in phase_week_offsets or week_index is None:
+                continue
+            weeks = week_map.get(phase, []) or []
+            if week_index < 0 or week_index >= len(weeks):
+                continue
+
+            # Same cumulative date range as Risk student info (through this global week):
+            # all prior phases fully + current phase weeks 0..week_index inclusive.
+            cum_dates = _cum_dates_through_phase_week(week_map, phase, week_index)
+            batch_scheduled = set()
+            _add_batch_schedule_pairs_for_attendance(dept, student.batch, cum_dates, batch_scheduled, cancelled_set)
+            batch_att_map = {}
+            for att in FacultyAttendance.objects.filter(batch=student.batch, date__in=cum_dates).only(
+                'date', 'lecture_slot', 'absent_roll_numbers'
+            ):
+                batch_att_map[(att.date, att.lecture_slot)] = set(
+                    x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()
+                )
+            held = len(batch_scheduled)
+            attended = sum(
+                1
+                for (d, slot) in batch_scheduled
+                if (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)]
+            )
+            pct = round(attended / held * 100, 2) if held else 0
+
+            set_cell(row_num, 3, lg.call_date.strftime('%d-%m-%Y') if lg.call_date else '')
+            set_cell(row_num, 4, lg.call_time.strftime('%H:%M') if lg.call_time else '')
+            set_cell(row_num, 5, lg.contact_person or '')
+            set_cell(row_num, 6, gw)
+            set_cell(row_num, 7, f'{pct:.2f}')
+            set_cell(row_num, 8, (lg.remarks or '').strip())
+            set_cell(row_num, 10, mentor_name)
+            filled_any = True
+
+        if not filled_any and not quiet:
+            messages.info(
+                request,
+                'No week-wise attendance call logs found yet in Risk student info for this student.',
+            )
+        return out
+
+    if 'phone call for poor' in label:
+        from core.sif_risk_sync import poor_marks_exam_cell_text
+
+        import re as _re
+
+        m = _re.search(r'rslt\s*(\d+)', label)
+        rslt_n = int(m.group(1)) if m else None
+        phase = None
+        if rslt_n is not None:
+            phase = ['T1', 'T2', 'T3', 'T4'][(rslt_n - 1) % 4]
+
+        if not phase:
+            latest = RiskStudentMentorLog.objects.filter(
+                student=student,
+                department=dept,
+                kind=RiskStudentMentorLog.KIND_MARKS_SUBJECT,
+            ).order_by('-updated_at').first()
+            if latest:
+                phase = latest.phase
+
+        log_qs = RiskStudentMentorLog.objects.filter(
+            student=student,
+            department=dept,
+            kind=RiskStudentMentorLog.KIND_MARKS_SUBJECT,
+        ).order_by('-updated_at')
+        if phase:
+            log_qs = log_qs.filter(phase=phase)
+        log_row = log_qs.select_related().first()
+
+        target_row = srno_row_map.get(min(srno_row_map.keys()))
+        if log_row:
+            ph = phase or log_row.phase
+            exam_txt = poor_marks_exam_cell_text(dept, student, ph, log_row.subject_name or '')
+            set_cell(target_row, 2, '')
+            set_cell(target_row, 3, log_row.call_date.strftime('%d-%m-%Y') if log_row.call_date else '')
+            set_cell(target_row, 4, log_row.call_time.strftime('%H:%M') if log_row.call_time else '')
+            set_cell(target_row, 5, log_row.contact_person or '')
+            set_cell(target_row, 6, exam_txt)
+            set_cell(target_row, 7, log_row.subject_name or '')
+            set_cell(target_row, 8, (log_row.remarks or '').strip())
+            fn = (faculty.short_name or faculty.full_name or '') if faculty else ''
+            set_cell(target_row, 9, fn)
+        return out
+
+    messages.error(
+        request,
+        'Fetch is supported for Phone Call (Less attendance) and Phone Call (Poor result) sheets only for now.',
+    )
+    return None
+
+
+def _sif_semester_marksheet_number_from_key(section_key: str) -> int | None:
+    m = re.search(r'_sem_(\d+)_marksheet_', (section_key or '').lower())
+    if not m:
+        return None
+    try:
+        return int(m.group(1))
+    except (TypeError, ValueError):
+        return None
+
+
+def _sif_format_mark_value(v) -> str:
+    if v is None:
+        return ''
+    try:
+        dv = Decimal(str(v))
+    except Exception:
+        return str(v)
+    if dv == dv.to_integral():
+        return str(int(dv))
+    return format(dv.normalize(), 'f')
+
+
+def _sif_fetch_semester_marksheet_payload(
+    *,
+    student,
+    dept,
+    selected_section,
+    section_storage_key: str,
+) -> tuple[dict, dict]:
+    """
+    Fill one semester marksheet sheet from StudentMark:
+    - Subject names in column A
+    - T1/T2/T3/SEE marks in columns C/D/E/F
+    - Attendance % in column I, cumulative till latest fetched phase
+    """
+    editable_keys = set(selected_section.get('editable_keys') or [])
+    record_for_section = StudentSifRecord.objects.filter(
+        student=student, section_key=section_storage_key
+    ).first()
+    base_payload = (
+        dict(record_for_section.payload)
+        if record_for_section and isinstance(record_for_section.payload, dict)
+        else {}
+    )
+    out = dict(base_payload)
+
+    def cell_key(r: int, c: int) -> str:
+        return f'R{r}C{c}'
+
+    def set_cell(r: int, c: int, value) -> None:
+        key = cell_key(r, c)
+        if key in editable_keys:
+            out[key] = '' if value is None else str(value)
+
+    subject_rows = sorted(
+        {
+            int(m.group(1))
+            for k in editable_keys
+            for m in [re.match(r'^R(\d+)C1$', k)]
+            if m and int(m.group(1)) >= 6
+        }
+    )
+    if not subject_rows:
+        return out, {'subjects_filled': 0, 'latest_phase': ''}
+
+    # Clear only auto-fill columns (subject + T1/T2/T3/SEE + attendance%).
+    for r in subject_rows:
+        for c in (1, 3, 4, 5, 6, 9):
+            set_cell(r, c, '')
+
+    phase_col = {'T1': 3, 'T2': 4, 'T3': 5, 'SEE': 6}
+    marks_qs = (
+        StudentMark.objects.filter(
+            student=student,
+            exam_phase__department=dept,
+            exam_phase__name__in=list(phase_col.keys()),
+        )
+        .select_related('subject', 'exam_phase')
+        .order_by('subject__name', 'exam_phase__name')
+    )
+
+    # Keep workbook row order stable: existing names first, then new subjects.
+    row_to_subject_norm: dict[int, str] = {}
+    subject_norm_to_row: dict[str, int] = {}
+    for r in subject_rows:
+        raw = (base_payload.get(cell_key(r, 1)) or '').strip()
+        n = re.sub(r'\s+', ' ', raw).strip().upper()
+        if n:
+            row_to_subject_norm[r] = n
+            subject_norm_to_row.setdefault(n, r)
+
+    used_rows = set(subject_norm_to_row.values())
+
+    marks_by_subject: dict[str, dict] = defaultdict(dict)
+    subject_label_by_norm: dict[str, str] = {}
+    seen_phases: set[str] = set()
+    for mk in marks_qs:
+        subj_label = (mk.subject.name or '').strip()
+        n = re.sub(r'\s+', ' ', subj_label).strip().upper()
+        if not n:
+            continue
+        subject_label_by_norm[n] = subj_label
+        marks_by_subject[n][mk.exam_phase.name] = mk.marks_obtained
+        seen_phases.add(mk.exam_phase.name)
+
+    ordered_subject_norms = list(subject_norm_to_row.keys())
+    for n in sorted(marks_by_subject.keys()):
+        if n not in ordered_subject_norms:
+            ordered_subject_norms.append(n)
+
+    filled_subject_rows: list[tuple[int, str]] = []
+    for n in ordered_subject_norms:
+        row = subject_norm_to_row.get(n)
+        if row is None:
+            row = next((r for r in subject_rows if r not in used_rows), None)
+            if row is None:
+                break
+            subject_norm_to_row[n] = row
+            used_rows.add(row)
+        label = subject_label_by_norm.get(n) or n
+        set_cell(row, 1, label)
+        for ph, col in phase_col.items():
+            if ph in marks_by_subject.get(n, {}):
+                set_cell(row, col, _sif_format_mark_value(marks_by_subject[n][ph]))
+        filled_subject_rows.append((row, n))
+
+    latest_phase = ''
+    phase_att_order = {'T1': 1, 'T2': 2, 'T3': 3, 'SEE': 4}
+    if seen_phases:
+        latest_phase = max(seen_phases, key=lambda p: phase_att_order.get(p, 0))
+
+    # Attendance% cumulative through latest phase (SEE -> T4 term phase).
+    if latest_phase:
+        att_phase = 'T4' if latest_phase == 'SEE' else latest_phase
+        week_map, _, phase_dates = _student_phase_weeks_and_dates(dept, student.batch)
+        phase_chain = ['T1', 'T2', 'T3', 'T4']
+        cum_dates = set()
+        if att_phase in phase_chain:
+            upto_idx = phase_chain.index(att_phase)
+            for i in range(upto_idx + 1):
+                cum_dates.update(phase_dates.get(phase_chain[i], []))
+
+        if cum_dates:
+            cancelled_set = get_cancelled_lectures_set(dept)
+            batch_scheduled = set()
+            _add_batch_schedule_pairs_for_attendance(
+                dept, student.batch, cum_dates, batch_scheduled, cancelled_set
+            )
+            batch_att_map = {}
+            for att in FacultyAttendance.objects.filter(
+                batch=student.batch, date__in=cum_dates
+            ).only('date', 'lecture_slot', 'absent_roll_numbers'):
+                batch_att_map[(att.date, att.lecture_slot)] = set(
+                    x.strip()
+                    for x in (att.absent_roll_numbers or '').split(',')
+                    if x.strip()
+                )
+            slot_subj_cache = _build_slot_subject_cache(student.batch, cum_dates, batch_scheduled)
+            str_roll = str(student.roll_no)
+            subj_held_att = defaultdict(lambda: {'held': 0, 'attended': 0})
+            for d0, slot in batch_scheduled:
+                subj = (slot_subj_cache.get((d0, slot), '') or '').strip()
+                nsub = re.sub(r'\s+', ' ', subj).strip().upper()
+                if not nsub:
+                    continue
+                subj_held_att[nsub]['held'] += 1
+                if (d0, slot) in batch_att_map and str_roll not in batch_att_map[(d0, slot)]:
+                    subj_held_att[nsub]['attended'] += 1
+
+            for row, n in filled_subject_rows:
+                stats = subj_held_att.get(n, {'held': 0, 'attended': 0})
+                held = int(stats['held'] or 0)
+                attd = int(stats['attended'] or 0)
+                pct = round((attd / held) * 100, 2) if held else 0.0
+                set_cell(row, 9, f'{pct:.2f}')
+
+    return out, {'subjects_filled': len(filled_subject_rows), 'latest_phase': latest_phase}
+
+
+def _sif_unlock_session_key(scope: str, scope_id: int, section_key: str) -> str:
+    return f'sif_unlock_{scope}_{int(scope_id)}_{(section_key or "").strip()}'
+
+
+def _batch_year_guess_for_sif_student(student) -> str:
+    """Best-effort batch year for admission-style SIF masthead (matches draft 20__ replacement)."""
+    if not student or not getattr(student, 'batch', None):
+        return ''
+    m = re.search(r'(20\d{2})', str(student.batch.name or ''))
+    return m.group(1) if m else ''
+
+
+def _effective_sif_page_lock_for_department(dept, section_key: str):
+    """
+    Returns lock context for a SIF page key.
+    Precedence: semester-level lock (all departments) > department-level lock.
+    """
+    if not dept or not getattr(dept, 'institute_semester_id', None):
+        return {
+            'is_locked': False,
+            'unlock_session_key': '',
+            'unlock_password_hash': '',
+        }
+    sk = (section_key or '').strip()
+    if not sk:
+        return {
+            'is_locked': False,
+            'unlock_session_key': '',
+            'unlock_password_hash': '',
+        }
+    sem_id = dept.institute_semester_id
+    sem_lock = SifPageLock.objects.filter(
+        institute_semester_id=sem_id,
+        department__isnull=True,
+        section_key=sk,
+        is_locked=True,
+    ).first()
+    if sem_lock:
+        return {
+            'is_locked': True,
+            'unlock_session_key': _sif_unlock_session_key('sem', sem_id, sk),
+            'unlock_password_hash': sif_unlock_password_hash_for_department(dept),
+        }
+    dept_lock = SifPageLock.objects.filter(
+        institute_semester_id=sem_id,
+        department_id=dept.id,
+        section_key=sk,
+        is_locked=True,
+    ).first()
+    if dept_lock:
+        return {
+            'is_locked': True,
+            'unlock_session_key': _sif_unlock_session_key('dept', dept.id, sk),
+            'unlock_password_hash': sif_unlock_password_hash_for_department(dept),
+        }
+    return {
+        'is_locked': False,
+        'unlock_session_key': '',
+        'unlock_password_hash': '',
+    }
+
+
+def _merged_sif_page_lock_for_student(dept, student, section_key: str):
+    """Semester/dept SifPageLock first; then approved-admission intake locks for merit-matched students."""
+    base = _effective_sif_page_lock_for_department(dept, section_key)
+    if base.get('is_locked'):
+        return base
+    adm = admission_views.admission_merit_sif_lock_for_student_portal(dept, student, section_key)
+    if adm.get('is_locked'):
+        return adm
+    return base
+
+
+def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch_faculty, routes):
+    """Shared SIF editor/reader for faculty and admin; routes maps detail/list/pdf URL names."""
+    workbook_sections = sif_template.load_sif_sections()
+    if not workbook_sections:
+        messages.error(request, 'SIF template workbook is missing or has no fillable sections.')
+        return redirect(reverse(routes['list']))
+
+    sec_by_key = {s['key']: s for s in workbook_sections}
+    marksheet_key_by_sem = {
+        sem_no: s['key']
+        for s in workbook_sections
+        for sem_no in [_sif_semester_marksheet_number_from_key(s.get('key') or '')]
+        if sem_no is not None
+    }
+
+    all_records = list(
+        StudentSifRecord.objects.filter(student=student).select_related('updated_by')
+    )
+    record_map = {r.section_key: r for r in all_records}
+
+    def _sif_record_has_data(rec):
+        if not rec:
+            return False
+        p = rec.payload
+        return isinstance(p, dict) and len(p) > 0
+
+    sif_nav_sections = []
+    nav_n = 0
+    seen_phone_merge = set()
+    portal_sections = sif_template.filter_sif_sections_for_portal(workbook_sections)
+    for sec in portal_sections:
+        wk = sec['key']
+        mk = sif_template.sif_phone_merge_ui_key_for_workbook_key(wk)
+        if mk:
+            if mk in seen_phone_merge:
+                continue
+            seen_phone_merge.add(mk)
+            slug, group_keys, merge_label = sif_template.sif_phone_merge_ui_meta(mk)
+            has_data = any(_sif_record_has_data(record_map.get(gk)) for gk in group_keys)
+            group_recs = [record_map[gk] for gk in group_keys if record_map.get(gk)]
+            updated_at = max((r.updated_at for r in group_recs), default=None)
+            # The PDF prints a fixed number of pages per phone-call group
+            # (5 less / 3 poor / 2 other). Mirror those counts in the on-screen
+            # navigator so the page-count badge matches the printed/downloaded
+            # SIF and the user can see "Page X of Y" cards. All sub-cards
+            # navigate to the SAME merged scrollable grid.
+            sub_pages = sif_template.SIF_PHONE_PDF_PAGE_COUNT_BY_SLUG.get(slug, 1)
+            entries_per_page = sif_template.SIF_PHONE_PDF_ENTRIES_PER_PAGE
+            for sub_idx in range(1, sub_pages + 1):
+                nav_n += 1
+                if sub_pages > 1:
+                    sr_lo = (sub_idx - 1) * entries_per_page + 1
+                    sr_hi = sub_idx * entries_per_page
+                    label = f'{merge_label} — Page {sub_idx} of {sub_pages} (Sr {sr_lo}-{sr_hi})'
+                else:
+                    label = merge_label
+                sif_nav_sections.append(
+                    {
+                        'key': mk,
+                        'label': label,
+                        'index': nav_n,
+                        'has_data': has_data,
+                        'updated_at': updated_at,
+                        'theme_idx': (nav_n - 1) % 8,
+                        'phone_sub_page': sub_idx if sub_pages > 1 else None,
+                        'phone_sub_total': sub_pages if sub_pages > 1 else None,
+                    }
+                )
+        else:
+            rec = record_map.get(wk)
+            nav_n += 1
+            nav_entry = {
+                'key': wk,
+                'label': sec['label'],
+                'index': nav_n,
+                'has_data': _sif_record_has_data(rec),
+                'updated_at': rec.updated_at if rec else None,
+                'theme_idx': (nav_n - 1) % 8,
+            }
+            if wk in admission_views.ADMISSION_SIF_SECTION_KEYS:
+                adm_idx = admission_views.ADMISSION_SIF_SECTION_KEYS.index(wk) + 1
+                dh = admission_views.ADMISSION_SIF_DISPLAY_HEADING.get(wk, sec['label'])
+                nav_entry['nav_label_short'] = f'Page {adm_idx}'
+                nav_entry['nav_title'] = dh
+                nav_entry['jump_label'] = f'Page {adm_idx} — {dh}'
+            sif_nav_sections.append(nav_entry)
+
+    nav_key_set = {n['key'] for n in sif_nav_sections}
+    reader_nav_keys = [n['key'] for n in sif_nav_sections]
+    detail_base_pk = routes['detail']
+
+    if request.method == 'POST':
+        action = (request.POST.get('action') or 'save').strip().lower()
+        posted_key = (request.POST.get('section_key') or '').strip()
+        if posted_key not in nav_key_set:
+            messages.error(request, 'Invalid SIF section selected.')
+            return redirect(
+                f'{reverse(detail_base_pk, args=[student.id])}?section={sif_nav_sections[0]["key"]}'
+            )
+
+        lock_ctx = _merged_sif_page_lock_for_student(dept, student, posted_key)
+        page_locked = bool(lock_ctx.get('is_locked'))
+        unlock_key = lock_ctx.get('unlock_session_key') or ''
+        page_unlocked = bool(unlock_key and request.session.get(unlock_key))
+        if action == 'unlock_page':
+            entered = (request.POST.get('unlock_password') or '').strip()
+            pwd_hash = (lock_ctx.get('unlock_password_hash') or '').strip()
+            if not page_locked:
+                messages.info(request, 'This SIF page is already unlocked.')
+            elif not pwd_hash:
+                messages.error(request, 'Unlock password is not configured for this page scope.')
+            elif entered and check_password(entered, pwd_hash):
+                request.session[unlock_key] = True
+                request.session.modified = True
+                messages.success(request, 'SIF page unlocked for this session.')
+            else:
+                messages.error(request, 'Invalid unlock password.')
+            return redirect(f'{reverse(detail_base_pk, args=[student.id])}?section={posted_key}')
+
+        if page_locked and not page_unlocked and action in {'save', 'delete_section', 'fetch'}:
+            messages.error(request, 'This SIF page is locked. Enter unlock password first.')
+            return redirect(f'{reverse(detail_base_pk, args=[student.id])}?section={posted_key}')
+
+        merge_meta = sif_template.sif_phone_merge_ui_meta(posted_key)
+        if merge_meta:
+            slug, group_keys, merge_label = merge_meta
+            detail_base = f'{reverse(detail_base_pk, args=[student.id])}?section={posted_key}'
+            if action == 'delete_section':
+                deleted, _ = student_sif_queryset_delete_retry(
+                    StudentSifRecord.objects.filter(
+                        student=student, section_key__in=group_keys
+                    )
+                )
+                if deleted:
+                    messages.success(
+                        request,
+                        f'Saved data for "{merge_label}" was removed. You can enter fresh values and save again.',
+                    )
+                else:
+                    messages.info(request, 'There was no saved data to remove for this group.')
+                return redirect(detail_base)
+            if action == 'fetch':
+                if slug == 'other':
+                    messages.error(
+                        request,
+                        'Fetch from DB is not available for “other reasons” phone calls.',
+                    )
+                    return redirect(detail_base)
+                any_ok = False
+                for sk in group_keys:
+                    sec = sec_by_key[sk]
+                    out = _sif_fetch_phone_workbook_payload(
+                        request,
+                        student=student,
+                        dept=dept,
+                        faculty=fetch_faculty,
+                        selected_section=sec,
+                        section_storage_key=sk,
+                        quiet=True,
+                    )
+                    if out is not None:
+                        any_ok = True
+                        student_sif_record_update_or_create_retry(
+                            student=student,
+                            section_key=sk,
+                            defaults={
+                                'department': dept,
+                                'section_label': sec['label'],
+                                'payload': out,
+                                'updated_by': save_updated_by,
+                            },
+                        )
+                if any_ok:
+                    messages.success(
+                        request,
+                        f'Fetched DB details into "{merge_label}" (all underlying sheets in this group).',
+                    )
+                else:
+                    messages.info(
+                        request,
+                        'Nothing to fetch into this group from Risk student info for the underlying sheets.',
+                    )
+                return redirect(detail_base)
+
+            for sk in group_keys:
+                sec = sec_by_key[sk]
+                editable = sec.get('editable_keys') or []
+                out = {}
+                for ek in editable:
+                    raw = (request.POST.get(f'field_{sk}|{ek}') or '').strip()
+                    if raw:
+                        out[ek] = raw.upper()
+                val_errs = sif_template.sif_validate_payload_for_section(sec, out)
+                if val_errs:
+                    messages.error(
+                        request,
+                        f'Please fix validation errors in "{sec["label"]}": ' + ' | '.join(val_errs),
+                    )
+                    return redirect(detail_base)
+                student_sif_record_update_or_create_retry(
+                    student=student,
+                    section_key=sk,
+                    defaults={
+                        'department': dept,
+                        'section_label': sec['label'],
+                        'payload': out,
+                        'updated_by': save_updated_by,
+                    },
+                )
+            messages.success(request, f'SIF section "{merge_label}" saved.')
+            return redirect(detail_base)
+
+        selected_key = posted_key
+        selected_section = sec_by_key[selected_key]
+        if action == 'delete_section':
+            deleted, _ = student_sif_queryset_delete_retry(
+                StudentSifRecord.objects.filter(student=student, section_key=selected_key)
+            )
+            if deleted:
+                messages.success(
+                    request,
+                    f'Saved data for "{selected_section["label"]}" was removed. You can enter fresh values and save again.',
+                )
+            else:
+                messages.info(request, 'There was no saved data to remove for this section.')
+            return redirect(
+                f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}'
+            )
+        if action == 'fetch':
+            sem_no_selected = _sif_semester_marksheet_number_from_key(selected_key)
+            if sem_no_selected is not None:
+                raw_sem = (request.POST.get('fetch_semester') or '').strip()
+                sem_no_target = sem_no_selected
+                if raw_sem.isdigit():
+                    sem_no_target = int(raw_sem)
+                target_key = marksheet_key_by_sem.get(sem_no_target, selected_key)
+                target_section = sec_by_key.get(target_key, selected_section)
+                out, meta = _sif_fetch_semester_marksheet_payload(
+                    student=student,
+                    dept=dept,
+                    selected_section=target_section,
+                    section_storage_key=target_key,
+                )
+                student_sif_record_update_or_create_retry(
+                    student=student,
+                    section_key=target_key,
+                    defaults={
+                        'department': dept,
+                        'section_label': target_section['label'],
+                        'payload': out,
+                        'updated_by': save_updated_by,
+                    },
+                )
+                if int(meta.get('subjects_filled') or 0) > 0:
+                    latest_phase = meta.get('latest_phase') or 'N/A'
+                    messages.success(
+                        request,
+                        f'Fetched marksheet data into Sem-{sem_no_target}: '
+                        f'{meta["subjects_filled"]} subject(s) filled; attendance cumulative till {latest_phase}.',
+                    )
+                else:
+                    messages.info(
+                        request,
+                        f'No uploaded marks found for Sem-{sem_no_target} (T1/T2/T3/SEE).',
+                    )
+                return redirect(
+                    f'{reverse(detail_base_pk, args=[student.id])}?section={target_key}'
+                )
+            out = _sif_fetch_phone_workbook_payload(
+                request,
+                student=student,
+                dept=dept,
+                faculty=fetch_faculty,
+                selected_section=selected_section,
+                section_storage_key=selected_key,
+                quiet=False,
+            )
+            if out is None:
+                return redirect(
+                    f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}'
+                )
+            student_sif_record_update_or_create_retry(
+                student=student,
+                section_key=selected_key,
+                defaults={
+                    'department': dept,
+                    'section_label': selected_section['label'],
+                    'payload': out,
+                    'updated_by': save_updated_by,
+                },
+            )
+            messages.success(request, f'Fetched DB details into "{selected_section["label"]}".')
+            return redirect(
+                f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}'
+            )
+
+        out = {}
+        for key in selected_section.get('editable_keys', []):
+            raw = (request.POST.get(f'field_{key}') or '').strip()
+            if raw:
+                out[key] = raw.upper()
+        val_errs = sif_template.sif_validate_payload_for_section(selected_section, out)
+        if val_errs:
+            messages.error(request, 'Please fix validation errors: ' + ' | '.join(val_errs))
+            return redirect(f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}')
+        student_sif_record_update_or_create_retry(
+            student=student,
+            section_key=selected_key,
+            defaults={
+                'department': dept,
+                'section_label': selected_section['label'],
+                'payload': out,
+                'updated_by': save_updated_by,
+            },
+        )
+        messages.success(request, f'SIF section "{selected_section["label"]}" saved.')
+        return redirect(f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}')
+
+    detail_url_base = reverse(detail_base_pk, args=[student.id])
+    q_strip = request.GET.copy()
+    if (q_strip.get('mode') or '').strip().lower() == 'view':
+        q_strip.pop('mode', None)
+        return redirect(f'{detail_url_base}?{q_strip.urlencode()}' if len(q_strip) else detail_url_base)
+
+    raw_page = (request.GET.get('page') or '').strip()
+    page_int = int(raw_page) if raw_page.isdigit() else None
+
+    selected_key = (request.GET.get('section') or sif_nav_sections[0]['key']).strip()
+    merge_redirect = sif_template.sif_phone_merge_ui_key_for_workbook_key(selected_key)
+    if merge_redirect:
+        q_pairs = [('section', merge_redirect)]
+        if page_int is not None:
+            q_pairs.append(('page', str(page_int)))
+        return redirect(f'{detail_url_base}?{urlencode(q_pairs)}')
+
+    if selected_key not in nav_key_set:
+        selected_key = sif_nav_sections[0]['key']
+
+    selected_lock_page_no = None
+    is_page_locked = False
+    is_page_unlocked = False
+    lock_ctx = _merged_sif_page_lock_for_student(dept, student, selected_key)
+    is_page_locked = bool(lock_ctx.get('is_locked'))
+    unlock_key = lock_ctx.get('unlock_session_key') or ''
+    if unlock_key:
+        is_page_unlocked = bool(request.session.get(unlock_key))
+
+    payload_by_key = {
+        r.section_key: dict(r.payload) for r in all_records if isinstance(r.payload, dict)
+    }
+
+    merge_meta = sif_template.sif_phone_merge_ui_meta(selected_key)
+    payload = {}
+    sif_is_form_fit = False
+    selected_phone_sub_page: int | None = None
+    if merge_meta:
+        slug, group_keys, label = merge_meta
+        phone_limit = sif_template.SIF_PHONE_PDF_PAGE_COUNT_BY_SLUG.get(slug, 1)
+        pn = page_int if page_int is not None else 1
+        selected_phone_sub_page = max(1, min(pn, phone_limit))
+        selected_section = {
+            'key': selected_key,
+            'label': label,
+            'is_phone_merge': True,
+            'merge_slug': slug,
+            'merge_workbook_keys': list(group_keys),
+            'editable_keys': [],
+        }
+        selected_rows, ekeys, _ = sif_template.build_sif_merged_phone_ui_rows(
+            slug, sec_by_key, payload_by_key
+        )
+        selected_section['editable_keys'] = ekeys
+        group_recs = [record_map[k] for k in group_keys if record_map.get(k)]
+        selected_record = max(group_recs, key=lambda r: r.updated_at) if group_recs else None
+        _sif_grid_cap = None
+        total_editable_keys = len(ekeys)
+        filled_key_count = 0
+        for fn in ekeys:
+            sk, _, ck = fn.partition('|')
+            if (payload_by_key.get(sk) or {}).get(ck, '').strip():
+                filled_key_count += 1
+        sif_layout_preset = 'phone_wide'
+        sif_show_fetch_db = slug != 'other'
+        important_field_keys = []
+        aadhar_field_keys = []
+        mobile10_field_keys = []
+    else:
+        selected_section = sec_by_key[selected_key]
+        record = record_map.get(selected_key)
+        payload = dict(record.payload) if record and isinstance(record.payload, dict) else {}
+        selected_rows = sif_template.build_sif_view_rows_for_section(selected_section, payload)
+        if selected_key in admission_views.ADMISSION_SIF_SECTION_KEYS:
+            admission_views._strip_admission_workbook_footer_row(selected_rows, selected_key)
+            admission_views._apply_batch_year_in_rows(
+                selected_rows, _batch_year_guess_for_sif_student(student)
+            )
+        important_field_keys = sif_template.sif_section_important_field_keys(selected_section)
+        field_rules = sif_template.sif_section_validation_rules(selected_section)
+        aadhar_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 12]
+        mobile10_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 10]
+        _sif_grid_cap = sif_template.sif_fixed_grid_max_cols(selected_key)
+        selected_record = record
+        total_editable_keys = len(selected_section.get('editable_keys') or [])
+        filled_key_count = (
+            len(selected_record.payload)
+            if selected_record and isinstance(selected_record.payload, dict)
+            else 0
+        )
+        if _sif_grid_cap is not None:
+            vis_keys = {
+                c['key']
+                for row in selected_rows
+                for c in row.get('cells', [])
+                if not c.get('skip') and c.get('editable')
+            }
+            total_editable_keys = len(vis_keys)
+            filled_key_count = sum(1 for k in vis_keys if (payload.get(k) or '').strip())
+        sif_layout_preset = sif_template.sif_section_field_layout_preset(selected_key)
+        sif_show_fetch_db = selected_key != sif_template.SIF_FEES_DATA_SECTION_KEY
+        # Sheets 28–46 + 50: Project Seminar / Internship / Placement / MOOC /
+        # Apology / Assurance / Hostel / Higher-Edu — print as full-page
+        # landscape "handwriting forms" matching the Home Visit / PTM look.
+        # Mirror that look on the on-screen view via the form-fit class.
+        sif_is_form_fit = sif_template._section_key_uses_pdf_form_fit(selected_key)
+
+    if merge_meta:
+        selected_display_heading = selected_section['label']
+        selected_display_subheading = ''
+        show_admission_photo_placeholder = False
+        admission_sif_form_title = None
+        admission_style_page_progress = False
+        admission_page_index = None
+        admission_page_total = None
+    else:
+        sk = selected_key
+        selected_display_heading = admission_views.ADMISSION_SIF_DISPLAY_HEADING.get(
+            sk, selected_section['label']
+        )
+        selected_display_subheading = admission_views.ADMISSION_SIF_DISPLAY_SUBHEADING.get(sk, '')
+        show_admission_photo_placeholder = sk == '1_personal_info1_l'
+        if sk in admission_views.ADMISSION_SIF_SECTION_KEYS:
+            y = _batch_year_guess_for_sif_student(student)
+            admission_sif_form_title = (
+                f"Student's Information Form ( L J I E T - {y or '20__'} Batch )"
+            )
+            admission_style_page_progress = True
+            admission_page_index = admission_views.ADMISSION_SIF_SECTION_KEYS.index(sk) + 1
+            admission_page_total = len(admission_views.ADMISSION_SIF_SECTION_KEYS)
+        else:
+            admission_sif_form_title = None
+            admission_style_page_progress = False
+            admission_page_index = None
+            admission_page_total = None
+
+    selected_section_sem_no = _sif_semester_marksheet_number_from_key(selected_section.get('key') or '')
+    marksheet_semester_options = [
+        {'value': sem_no, 'label': f'Sem-{sem_no}'}
+        for sem_no in sorted(marksheet_key_by_sem.keys())
+    ]
+
+    selected_section_index = next(
+        (i for i, k in enumerate(reader_nav_keys) if k == selected_key),
+        0,
+    )
+
+    list_url = reverse(routes['list'])
+    if routes['list'] == 'core:admin_sif_students':
+        keep = {k: v for k, v in request.GET.items() if k in ('dept', 'batch', 'mentor', 'q') and v}
+        if keep:
+            list_url = f'{list_url}?{urlencode(keep)}'
+    elif routes['list'] == 'core:faculty_sif_students':
+        keep = {k: v for k, v in request.GET.items() if k in ('batch', 'q', 'sort') and v}
+        if keep:
+            list_url = f'{list_url}?{urlencode(keep)}'
+
+    pdf_url = reverse(routes['pdf'], args=[student.id])
+    pdf_print_url = f'{pdf_url}?inline=1'
+    sif_view_url = reverse(routes['view'], args=[student.id])
+
+    sif_admission_ditto_ui = bool(
+        not merge_meta and selected_key in admission_views.ADMISSION_SIF_SECTION_KEYS
+    )
+
+    return render(
+        request,
+        'core/faculty/sif_student_detail.html',
+        {
+            'faculty': save_updated_by or fetch_faculty,
+            'student': student,
+            'sections': portal_sections,
+            'sif_nav_section_count': len(sif_nav_sections),
+            'selected_section': selected_section,
+            'selected_rows': selected_rows,
+            'selected_record': selected_record,
+            'filled_sections_count': len(all_records),
+            'sections_with_data_count': sum(1 for n in sif_nav_sections if n['has_data']),
+            'sif_nav_sections': sif_nav_sections,
+            'selected_section_index': selected_section_index,
+            'selected_theme_idx': selected_section_index % 8,
+            'total_editable_keys': total_editable_keys,
+            'filled_key_count': filled_key_count,
+            'sif_layout_preset': sif_layout_preset,
+            'sif_show_fetch_db': sif_show_fetch_db,
+            'mode': 'edit',
+            'sif_list_url': list_url,
+            'sif_pdf_url': pdf_url,
+            'sif_pdf_print_url': pdf_print_url,
+            'sif_view_url': sif_view_url,
+            'selected_phone_sub_page': selected_phone_sub_page,
+            'sif_phone_entries_per_page': sif_template.SIF_PHONE_PDF_ENTRIES_PER_PAGE,
+            'sif_is_form_fit': sif_is_form_fit,
+            'important_field_keys': important_field_keys,
+            'aadhar_field_keys': aadhar_field_keys,
+            'mobile10_field_keys': mobile10_field_keys,
+            'selected_section_sem_no': selected_section_sem_no,
+            'marksheet_semester_options': marksheet_semester_options,
+            'selected_lock_page_no': selected_lock_page_no,
+            'is_page_locked': is_page_locked,
+            'is_page_unlocked': is_page_unlocked,
+            'selected_display_heading': selected_display_heading,
+            'selected_display_subheading': selected_display_subheading,
+            'show_admission_photo_placeholder': show_admission_photo_placeholder,
+            'admission_sif_form_title': admission_sif_form_title,
+            'admission_style_page_progress': admission_style_page_progress,
+            'admission_page_index': admission_page_index,
+            'admission_page_total': admission_page_total,
+            'sif_admission_ditto_ui': sif_admission_ditto_ui,
+        },
+    )
+
+
+@login_required
+def admin_sif_lock_settings(request):
+    """Role-scoped SIF page lock manager: HOD -> own department, semester/super admin -> whole semester."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+
+    from core.semester_scope import (
+        can_set_sif_unlock_password,
+        departments_for_institute_semester,
+        get_active_institute_semester,
+        get_managed_institute_semester,
+        is_full_institute_super_admin,
+        is_semester_super_admin,
+    )
+
+    scope_kind = ''
+    scope_dept = None
+    scope_sem = None
+    if is_hod(request):
+        scope_kind = 'department'
+        scope_dept = get_admin_department(request)
+        scope_sem = scope_dept.institute_semester if scope_dept else None
+    elif is_super_admin(request) or is_semester_super_admin(request):
+        scope_kind = 'semester'
+        managed_sem = get_managed_institute_semester(request)
+        if managed_sem and not is_full_institute_super_admin(request):
+            scope_sem = managed_sem
+        else:
+            scope_sem = get_active_institute_semester(request)
+    else:
+        messages.error(request, 'Only HOD, semester super admin, or super admin can manage SIF locks.')
+        return redirect('core:admin_dashboard')
+
+    if not scope_sem:
+        messages.error(request, 'No academic semester context available for SIF lock settings.')
+        return redirect('core:admin_dashboard')
+    if scope_kind == 'department' and not scope_dept:
+        messages.error(request, 'No department assigned to this HOD.')
+        return redirect('core:admin_dashboard')
+
+    sections = sif_template.filter_sif_sections_for_portal(sif_template.load_sif_sections())
+    sec_map = {s.get('key'): s.get('label') for s in sections}
+    lock_qs = SifPageLock.objects.filter(institute_semester=scope_sem)
+    if scope_kind == 'department':
+        own_locks = {r.section_key: r for r in lock_qs.filter(department=scope_dept)}
+        sem_locks = {r.section_key: r for r in lock_qs.filter(department__isnull=True, is_locked=True)}
+    else:
+        own_locks = {r.section_key: r for r in lock_qs.filter(department__isnull=True)}
+        sem_locks = {}
+    hod_effective_unlock_configured = False
+    if scope_kind == 'department' and scope_dept:
+        hod_effective_unlock_configured = bool(sif_unlock_password_hash_for_department(scope_dept))
+
+    department_password_rows = []
+    if scope_kind == 'semester':
+        for d in departments_for_institute_semester(scope_sem):
+            department_password_rows.append(
+                {
+                    'department': d,
+                    'override_set': bool((d.sif_page_unlock_password_hash or '').strip()),
+                }
+            )
+
+    if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip().lower()
+        if action == 'set_unlock_password':
+            if not can_set_sif_unlock_password(request):
+                messages.error(request, 'Only institute super admin can set SIF unlock passwords.')
+                return redirect('core:admin_sif_lock_settings')
+            if scope_kind != 'semester':
+                messages.error(
+                    request,
+                    'Semester default unlock password is managed from semester scope only.',
+                )
+                return redirect('core:admin_sif_lock_settings')
+            pwd = (request.POST.get('unlock_password') or '').strip()
+            pwd2 = (request.POST.get('unlock_password_confirm') or '').strip()
+            if not pwd:
+                messages.error(request, 'Unlock password is required.')
+                return redirect('core:admin_sif_lock_settings')
+            if len(pwd) < 4:
+                messages.error(request, 'Unlock password must be at least 4 characters.')
+                return redirect('core:admin_sif_lock_settings')
+            if pwd != pwd2:
+                messages.error(request, 'Unlock password confirmation does not match.')
+                return redirect('core:admin_sif_lock_settings')
+            scope_sem.sif_page_unlock_password_hash = make_password(pwd)
+            scope_sem.save(update_fields=['sif_page_unlock_password_hash'])
+            messages.success(request, 'Semester default SIF unlock password updated.')
+            return redirect('core:admin_sif_lock_settings')
+
+        if action == 'set_dept_unlock_password':
+            if not can_set_sif_unlock_password(request) or scope_kind != 'semester':
+                messages.error(request, 'Only institute super admin can set department SIF unlock passwords.')
+                return redirect('core:admin_sif_lock_settings')
+            raw_did = (request.POST.get('department_id') or '').strip()
+            if not raw_did.isdigit():
+                messages.error(request, 'Invalid department.')
+                return redirect('core:admin_sif_lock_settings')
+            dept_obj = Department.objects.filter(pk=int(raw_did), institute_semester=scope_sem).first()
+            if not dept_obj:
+                messages.error(request, 'Department not found in this semester.')
+                return redirect('core:admin_sif_lock_settings')
+            pwd = (request.POST.get('unlock_password') or '').strip()
+            pwd2 = (request.POST.get('unlock_password_confirm') or '').strip()
+            if not pwd:
+                messages.error(request, 'Unlock password is required.')
+                return redirect('core:admin_sif_lock_settings')
+            if len(pwd) < 4:
+                messages.error(request, 'Unlock password must be at least 4 characters.')
+                return redirect('core:admin_sif_lock_settings')
+            if pwd != pwd2:
+                messages.error(request, 'Unlock password confirmation does not match.')
+                return redirect('core:admin_sif_lock_settings')
+            dept_obj.sif_page_unlock_password_hash = make_password(pwd)
+            dept_obj.save(update_fields=['sif_page_unlock_password_hash'])
+            messages.success(request, f'SIF unlock password updated for {dept_obj.name}.')
+            return redirect('core:admin_sif_lock_settings')
+
+        if action == 'toggle_page_lock':
+            section_key = (request.POST.get('section_key') or '').strip()
+            lock_mode = (request.POST.get('lock_mode') or '').strip().lower()
+            if section_key not in sec_map:
+                messages.error(request, 'Invalid SIF page key.')
+                return redirect('core:admin_sif_lock_settings')
+            if lock_mode not in {'on', 'off'}:
+                messages.error(request, 'Invalid lock mode.')
+                return redirect('core:admin_sif_lock_settings')
+            if scope_kind == 'department' and section_key in sem_locks and lock_mode == 'off':
+                messages.error(request, 'This page is locked semester-wide; department cannot unlock it.')
+                return redirect('core:admin_sif_lock_settings')
+            lock_obj, _ = SifPageLock.objects.get_or_create(
+                institute_semester=scope_sem,
+                department=scope_dept if scope_kind == 'department' else None,
+                section_key=section_key,
+                defaults={'section_label': sec_map.get(section_key) or section_key},
+            )
+            lock_obj.section_label = sec_map.get(section_key) or section_key
+            lock_obj.is_locked = lock_mode == 'on'
+            lock_obj.save(update_fields=['section_label', 'is_locked', 'updated_at'])
+            if scope_kind == 'semester' and section_key in admission_views.ADMISSION_SIF_SECTION_KEYS:
+                page_no = admission_views.ADMISSION_SIF_SECTION_KEYS.index(section_key) + 1
+                field = f'sif_page_{page_no}_locked'
+                ay_ids = list(
+                    AdmissionSifDraft.objects.filter(
+                        institute_semester_id=scope_sem.id,
+                        is_approved=True,
+                    ).values_list('admission_year_id', flat=True).distinct()
+                )
+                if ay_ids:
+                    AdmissionYear.objects.filter(pk__in=ay_ids).update(**{field: lock_obj.is_locked})
+            messages.success(
+                request,
+                f'SIF page "{sec_map.get(section_key) or section_key}" is now {"locked" if lock_obj.is_locked else "unlocked"}.',
+            )
+            return redirect('core:admin_sif_lock_settings')
+
+    rows = []
+    for sec in sections:
+        key = sec.get('key') or ''
+        own = own_locks.get(key)
+        forced = sem_locks.get(key) if scope_kind == 'department' else None
+        effective_locked = bool((forced and forced.is_locked) or (own and own.is_locked))
+        rows.append(
+            {
+                'key': key,
+                'label': sec.get('label') or key,
+                'locked': effective_locked,
+                'forced_by_semester': bool(forced and forced.is_locked),
+                'scope_locked': bool(own and own.is_locked),
+            }
+        )
+    return render(
+        request,
+        'core/admin/sif_lock_settings.html',
+        {
+            'scope_kind': scope_kind,
+            'scope_department': scope_dept,
+            'scope_semester': scope_sem,
+            'rows': rows,
+            'unlock_password_set': bool((scope_sem.sif_page_unlock_password_hash or '').strip()),
+            'can_configure_sif_unlock_password': can_set_sif_unlock_password(request),
+            'hod_effective_unlock_configured': hod_effective_unlock_configured,
+            'department_password_rows': department_password_rows,
+        },
+    )
+
+
+@login_required
+def admin_sif_students(request):
+    """HOD / super admin / semester super admin: list students in scope; filter by dept, batch, mentor; open SIF."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    from core.semester_scope import (
+        departments_for_admin_request,
+        get_active_institute_semester,
+        is_full_institute_super_admin,
+        is_semester_super_admin,
+    )
+
+    depts = list(departments_for_admin_request(request).order_by('name'))
+    if not depts:
+        messages.error(request, 'No department in your admin scope.')
+        return redirect('core:admin_dashboard')
+
+    dept_ids_scope = [d.id for d in depts]
+    multi_dept = len(depts) > 1
+    active_sem = get_active_institute_semester(request)
+    show_semester_banner = is_full_institute_super_admin(request) or is_semester_super_admin(request)
+
+    getp = request.GET
+    if request.method == 'POST':
+        op = (request.POST.get('op') or '').strip().lower()
+        section_key = (request.POST.get('section_key') or '').strip()
+        next_qs = (request.POST.get('next_qs') or '').strip()
+        sections = sif_template.filter_sif_sections_for_portal(sif_template.load_sif_sections())
+        allowed_keys = {s.get('key') for s in sections if s.get('key')}
+        if section_key not in allowed_keys:
+            messages.error(request, 'Choose a valid SIF page for bulk action.')
+            return redirect(f'{reverse("core:admin_sif_students")}?{next_qs}' if next_qs else reverse('core:admin_sif_students'))
+
+        sel_dept_raw_post = (request.POST.get('dept') or '').strip()
+        batch_id_post = (request.POST.get('batch') or '').strip()
+        mentor_id_post = (request.POST.get('mentor') or '').strip()
+        q_post = (request.POST.get('q') or '').strip()
+        selected_dept_post = None
+        if sel_dept_raw_post:
+            try:
+                did = int(sel_dept_raw_post)
+                if did in dept_ids_scope:
+                    selected_dept_post = next((x for x in depts if x.id == did), None)
+            except (ValueError, TypeError):
+                selected_dept_post = None
+        scope_qs = _admin_sif_import_students_queryset(request)
+        if selected_dept_post:
+            scope_qs = scope_qs.filter(department_id=selected_dept_post.id)
+        if batch_id_post:
+            try:
+                scope_qs = scope_qs.filter(batch_id=int(batch_id_post))
+            except (ValueError, TypeError):
+                pass
+        if mentor_id_post:
+            try:
+                scope_qs = scope_qs.filter(mentor_id=int(mentor_id_post))
+            except (ValueError, TypeError):
+                pass
+        if q_post:
+            scope_qs = scope_qs.filter(
+                Q(name__icontains=q_post) | Q(roll_no__icontains=q_post) | Q(enrollment_no__icontains=q_post)
+            )
+        students_scope = list(scope_qs.select_related('department', 'mentor')[:2500])
+        if not students_scope:
+            messages.error(request, 'No students match current filters for bulk action.')
+            return redirect(f'{reverse("core:admin_sif_students")}?{next_qs}' if next_qs else reverse('core:admin_sif_students'))
+        section_label = next((s.get('label') for s in sections if s.get('key') == section_key), section_key)
+        if op == 'clear_page':
+            deleted, _ = student_sif_queryset_delete_retry(
+                StudentSifRecord.objects.filter(
+                    student__in=students_scope, section_key=section_key
+                )
+            )
+            messages.success(
+                request,
+                f'Cleared page "{section_label}" for {len(students_scope)} student(s). '
+                f'{deleted} record row(s) removed.',
+            )
+        elif op == 'copy_page':
+            try:
+                src_id = int(request.POST.get('source_student_id') or '0')
+            except (TypeError, ValueError):
+                src_id = 0
+            src = next((s for s in students_scope if s.id == src_id), None)
+            if not src:
+                messages.error(request, 'Select a valid source student from current filtered list.')
+                return redirect(f'{reverse("core:admin_sif_students")}?{next_qs}' if next_qs else reverse('core:admin_sif_students'))
+            src_rec = StudentSifRecord.objects.filter(student=src, section_key=section_key).first()
+            src_payload = dict(src_rec.payload) if src_rec and isinstance(src_rec.payload, dict) else {}
+            if not src_payload:
+                messages.error(request, 'Source student has no saved data on that page.')
+                return redirect(f'{reverse("core:admin_sif_students")}?{next_qs}' if next_qs else reverse('core:admin_sif_students'))
+            touched = 0
+            for stu in students_scope:
+                student_sif_record_update_or_create_retry(
+                    student=stu,
+                    section_key=section_key,
+                    defaults={
+                        'department': stu.department,
+                        'section_label': section_label,
+                        'payload': dict(src_payload),
+                        'updated_by': None,
+                    },
+                )
+                touched += 1
+            messages.success(
+                request,
+                f'Applied page "{section_label}" from {src.name} to {touched} student(s).',
+            )
+        else:
+            messages.error(request, 'Unknown bulk SIF operation.')
+        return redirect(f'{reverse("core:admin_sif_students")}?{next_qs}' if next_qs else reverse('core:admin_sif_students'))
+    sel_dept_raw = (getp.get('dept') or '').strip()
+    batch_id = (getp.get('batch') or '').strip()
+    mentor_id = (getp.get('mentor') or '').strip()
+    q = (getp.get('q') or '').strip()
+
+    selected_dept = None
+    if sel_dept_raw:
+        try:
+            did = int(sel_dept_raw)
+            if did in dept_ids_scope:
+                selected_dept = next((x for x in depts if x.id == did), None)
+        except (ValueError, TypeError):
+            pass
+
+    base_qs = _admin_sif_import_students_queryset(request)
+    if selected_dept:
+        base_qs = base_qs.filter(department_id=selected_dept.id)
+    if batch_id:
+        try:
+            base_qs = base_qs.filter(batch_id=int(batch_id))
+        except (ValueError, TypeError):
+            pass
+    if mentor_id:
+        try:
+            base_qs = base_qs.filter(mentor_id=int(mentor_id))
+        except (ValueError, TypeError):
+            pass
+    if q:
+        base_qs = base_qs.filter(
+            Q(name__icontains=q) | Q(roll_no__icontains=q) | Q(enrollment_no__icontains=q)
+        )
+
+    students = list(
+        base_qs.select_related('batch', 'department', 'mentor')
+        .annotate(roll_no_int=Cast('roll_no', IntegerField()))
+        .order_by('department__name', 'batch__name', 'roll_no_int', 'roll_no')[:2500]
+    )
+
+    dept_for_batches = [selected_dept.id] if selected_dept else dept_ids_scope
+    batch_choices = (
+        Batch.objects.filter(department_id__in=dept_for_batches)
+        .select_related('department')
+        .order_by('department__name', 'name')
+    )
+
+    scope_for_mentors = _admin_sif_import_students_queryset(request)
+    if selected_dept:
+        scope_for_mentors = scope_for_mentors.filter(department_id=selected_dept.id)
+    mentor_pks = scope_for_mentors.exclude(mentor_id__isnull=True).values_list(
+        'mentor_id', flat=True
+    ).distinct()
+    mentor_choices = Faculty.objects.filter(pk__in=mentor_pks).order_by('full_name')
+
+    ctx = {
+        'students': students,
+        'departments': depts,
+        'multi_dept': multi_dept,
+        'selected_dept_id': str(selected_dept.id) if selected_dept else '',
+        'batch_choices': batch_choices,
+        'mentor_choices': mentor_choices,
+        'filter_batch': batch_id,
+        'filter_mentor': mentor_id,
+        'filter_q': q,
+        'active_institute_semester': active_sem,
+        'show_semester_banner': show_semester_banner,
+        'sif_section_choices': _sif_portal_section_choices(),
+    }
+    return render(request, 'core/admin/sif_students.html', ctx)
+
+
+@login_required
+def admin_sif_student_detail(request, student_id):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    student = get_object_or_404(Student.objects.select_related('department', 'mentor'), pk=student_id)
+    if not _admin_sif_import_students_queryset(request).filter(pk=student_id).exists():
+        messages.error(request, 'Student is outside your admin scope or SIF is off for their department.')
+        return redirect('core:admin_sif_students')
+    dept = student.department
+    if not faculty_sif_enabled_for_department(dept):
+        messages.error(request, 'SIF is not available for this department period.')
+        return redirect('core:admin_sif_students')
+    fetch_faculty = student.mentor
+    routes = {
+        'detail': 'core:admin_sif_student_detail',
+        'list': 'core:admin_sif_students',
+        'pdf': 'core:admin_sif_student_pdf',
+        'view': 'core:admin_sif_student_view',
+    }
+    return _sif_student_detail_workspace(
+        request, student, dept, save_updated_by=None, fetch_faculty=fetch_faculty, routes=routes
+    )
+
+
+def _sif_student_full_web_view_response(
+    request,
+    *,
+    student,
+    dept,
+    faculty_for_pdf_ctx,
+    detail_route: str,
+    pdf_route: str,
+):
+    """Read-only HTML that mirrors the full SIF PDF (portrait 1–4 + landscape tail)."""
+    from django.urls import reverse
+
+    record_map = {
+        r.section_key: r
+        for r in StudentSifRecord.objects.filter(student=student).only('section_key', 'payload')
+    }
+    payload_by_key = {
+        sk: (dict(rec.payload) if isinstance(rec.payload, dict) else {})
+        for sk, rec in record_map.items()
+    }
+    ctx = build_sif_full_web_view_context(
+        student=student,
+        dept=dept,
+        payload_by_key=payload_by_key,
+        faculty=faculty_for_pdf_ctx,
+    )
+    if ctx is None:
+        messages.error(
+            request,
+            'SIF workbook is missing or has no fillable sections; nothing to display.',
+        )
+        return redirect(reverse(detail_route, args=[student.id]))
+    ctx['sif_detail_back_url'] = reverse(detail_route, args=[student.id])
+    pdf_url = reverse(pdf_route, args=[student.id])
+    ctx['sif_pdf_url'] = pdf_url
+    ctx['sif_pdf_print_url'] = f'{pdf_url}?inline=1'
+    # Warm PDF cache in background so Download/Print feels faster after opening view.
+    prewarm_sif_full_pdf_async(
+        student=student,
+        dept=dept,
+        payload_by_key=payload_by_key,
+        faculty=faculty_for_pdf_ctx,
+    )
+    return render(request, 'core/faculty/sif_full_web_view.html', ctx)
+
+
+@login_required
+def admin_sif_student_view(request, student_id):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    student = get_object_or_404(Student.objects.select_related('department', 'mentor'), pk=student_id)
+    if not _admin_sif_import_students_queryset(request).filter(pk=student_id).exists():
+        messages.error(request, 'Student is outside your admin scope or SIF is off for their department.')
+        return redirect('core:admin_sif_students')
+    dept = student.department
+    if not faculty_sif_enabled_for_department(dept):
+        messages.error(request, 'SIF is not available for this department period.')
+        return redirect('core:admin_sif_students')
+    return _sif_student_full_web_view_response(
+        request,
+        student=student,
+        dept=dept,
+        faculty_for_pdf_ctx=student.mentor,
+        detail_route='core:admin_sif_student_detail',
+        pdf_route='core:admin_sif_student_pdf',
+    )
+
+
+@login_required
+def admin_sif_student_pdf(request, student_id):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    student = get_object_or_404(Student, pk=student_id)
+    if not _admin_sif_import_students_queryset(request).filter(pk=student_id).exists():
+        messages.error(request, 'Student is outside your admin scope.')
+        return redirect('core:admin_sif_students')
+    dept = student.department
+    if not faculty_sif_enabled_for_department(dept):
+        messages.error(request, 'SIF is not available for this department period.')
+        return redirect('core:admin_sif_students')
+
+    record_map = {
+        r.section_key: r
+        for r in StudentSifRecord.objects.filter(student=student).only('section_key', 'payload')
+    }
+    payload_by_key = {
+        sk: (dict(rec.payload) if isinstance(rec.payload, dict) else {})
+        for sk, rec in record_map.items()
+    }
+
+    pdf_bytes, warning = build_sif_full_pdf_bytes(
+        student=student,
+        dept=dept,
+        payload_by_key=payload_by_key,
+        faculty=student.mentor,
+    )
+    if warning:
+        messages.warning(request, warning)
+
+    if pdf_bytes is None:
+        messages.error(
+            request,
+            'Could not generate the PDF. Please try again or contact support if this persists.',
+        )
+        return redirect(reverse('core:admin_sif_student_detail', args=[student.id]))
+
+    roll = re.sub(r'[^\w\-.]+', '_', str(student.roll_no or '').strip() or 'roll')
+    name_slug = slugify(student.name or '') or 'student'
+    filename = f'SIF_{roll}_{name_slug}.pdf'
+    inline = (request.GET.get('inline') or '').strip().lower() in ('1', 'true', 'yes', 'inline')
+    disp = 'inline' if inline else 'attachment'
+    response = HttpResponse(pdf_bytes, content_type='application/pdf')
+    response['Content-Disposition'] = f'{disp}; filename="{filename}"'
+    return response
 
 
 @login_required
@@ -11626,322 +21294,48 @@ def faculty_sif_student_detail(request, student_id):
         messages.error(request, 'Student not found in your mentorship list.')
         return redirect('core:faculty_sif_students')
 
-    sections = load_sif_sections()
-    if not sections:
-        messages.error(request, 'SIF template workbook is missing or has no fillable sections.')
-        return redirect('core:faculty_sif_students')
-
-    section_keys = [s['key'] for s in sections]
-    selected_key = (request.GET.get('section') or sections[0]['key']).strip()
-    if selected_key not in section_keys:
-        selected_key = sections[0]['key']
-    selected_section = next(s for s in sections if s['key'] == selected_key)
-    record = StudentSifRecord.objects.filter(student=student, section_key=selected_key).first()
-    payload = dict(record.payload) if record and isinstance(record.payload, dict) else {}
-    selected_rows = build_sif_view_rows_for_section(selected_section, payload)
-
-    _sif_grid_cap = sif_fixed_grid_max_cols(selected_key)
-
-    if request.method == 'POST':
-        action = (request.POST.get('action') or 'save').strip().lower()
-        posted_key = (request.POST.get('section_key') or '').strip()
-        if posted_key not in section_keys:
-            messages.error(request, 'Invalid SIF section selected.')
-            return redirect(f'{reverse("core:faculty_sif_student_detail", args=[student.id])}?section={selected_key}')
-        selected_key = posted_key
-        selected_section = next(s for s in sections if s['key'] == selected_key)
-        if action == 'delete_section':
-            deleted, _ = StudentSifRecord.objects.filter(
-                student=student, section_key=selected_key
-            ).delete()
-            if deleted:
-                messages.success(
-                    request,
-                    f'Saved data for "{selected_section["label"]}" was removed. You can enter fresh values and save again.',
-                )
-            else:
-                messages.info(request, 'There was no saved data to remove for this section.')
-            return redirect(
-                f'{reverse("core:faculty_sif_student_detail", args=[student.id])}?section={selected_key}&mode=edit'
-            )
-        if action == 'fetch':
-            srno_row_map = selected_section.get('srno_row_map') or {}
-            editable_keys = set(selected_section.get('editable_keys') or [])
-            if not srno_row_map:
-                messages.error(request, 'Selected SIF section has no Sr No mapping.')
-                return redirect(f'{reverse("core:faculty_sif_student_detail", args=[student.id])}?section={selected_key}')
-
-            record_for_section = StudentSifRecord.objects.filter(student=student, section_key=selected_key).first()
-            base_payload = dict(record_for_section.payload) if record_for_section and isinstance(record_for_section.payload, dict) else {}
-            out = dict(base_payload)
-
-            def set_cell(row: int, col: int, value) -> None:
-                key = f'R{row}C{col}'
-                if key in editable_keys:
-                    out[key] = '' if value is None else str(value)
-
-            label = (selected_section.get('label') or '').lower()
-
-            # Semester mapping used in the SIF templates for these sections.
-            phase_to_sem = {'T1': 'Sem-1-2', 'T2': 'Sem-3-4', 'T3': 'Sem-5-6', 'T4': 'Sem-7-8'}
-
-            if 'phone call for less attd' in label or 'phone call for less' in label:
-                import re as _re
-                m = _re.search(r'attd\s*(\d+)', label)
-                week_map, _, _ = _student_phase_weeks_and_dates(dept, student.batch)
-                phase_week_offsets = _get_phase_week_offsets(week_map)
-                srnos_in_page = sorted(int(x) for x in srno_row_map.keys())
-                min_srno = srnos_in_page[0]
-                max_srno = srnos_in_page[-1]
-
-                logs = RiskStudentMentorLog.objects.filter(
-                    student=student,
-                    department=dept,
-                    kind=RiskStudentMentorLog.KIND_ATTENDANCE_WEEK,
-                ).order_by('-updated_at')
-
-                # Build map: global_week_num -> latest log for that week.
-                log_by_global_week = {}
-                for lg in logs:
-                    if lg.phase not in phase_week_offsets or lg.week_index is None:
-                        continue
-                    gw = phase_week_offsets[lg.phase] + int(lg.week_index) + 1
-                    if gw < min_srno or gw > max_srno:
-                        continue
-                    if gw not in log_by_global_week:
-                        log_by_global_week[gw] = lg
-
-                # Fill only weeks that have saved logs (user-entered in Risk student info).
-                str_roll = str(student.roll_no)
-                cancelled_set = get_cancelled_lectures_set(dept)
-                mentor_name = ''
-                if getattr(student, 'mentor_id', None):
-                    mentor_name = (student.mentor.short_name or student.mentor.full_name or '').strip()
-                if not mentor_name:
-                    mentor_name = (faculty.short_name or faculty.full_name or '').strip()
-
-                # Reset fetched columns for this page so only currently saved logs are reflected.
-                # Keep Sem manual (col 2) untouched.
-                for gw in srnos_in_page:
-                    row_num = srno_row_map.get(gw)
-                    if not row_num:
-                        continue
-                    for col in (3, 4, 5, 6, 7, 8, 9, 10):
-                        set_cell(row_num, col, '')
-
-                # Render saved calls sequentially from first visible row (row1, row2, ...).
-                # Teaching week number remains the actual week in column 6.
-                filled_any = False
-                sorted_logs = sorted(log_by_global_week.items(), key=lambda x: x[0])
-                target_rows = [srno_row_map[k] for k in srnos_in_page if k in srno_row_map]
-                for row_num, (gw, lg) in zip(target_rows, sorted_logs):
-                    phase = lg.phase
-                    week_index = lg.week_index
-                    if phase not in phase_week_offsets or week_index is None:
-                        continue
-                    weeks = week_map.get(phase, []) or []
-                    if week_index < 0 or week_index >= len(weeks):
-                        continue
-
-                    week_dates = weeks[week_index]
-                    batch_scheduled = set()
-                    _add_batch_schedule_pairs_for_attendance(dept, student.batch, week_dates, batch_scheduled, cancelled_set)
-                    batch_att_map = {}
-                    for att in FacultyAttendance.objects.filter(batch=student.batch, date__in=week_dates).only(
-                        'date', 'lecture_slot', 'absent_roll_numbers'
-                    ):
-                        batch_att_map[(att.date, att.lecture_slot)] = set(
-                            x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()
-                        )
-                    held = len(batch_scheduled)
-                    attended = sum(
-                        1 for (d, slot) in batch_scheduled
-                        if (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)]
-                    )
-                    pct = round(attended / held * 100, 2) if held else 0
-
-                    # Do not auto-fill semester (Sem column); faculty writes manually.
-                    set_cell(row_num, 3, lg.call_date.strftime('%d-%m-%Y') if lg.call_date else '')
-                    set_cell(row_num, 4, lg.call_time.strftime('%H:%M') if lg.call_time else '')
-                    set_cell(row_num, 5, lg.contact_person or '')
-                    set_cell(row_num, 6, gw)
-                    set_cell(row_num, 7, f'{pct:.2f}')
-                    set_cell(row_num, 8, (lg.remarks or '').strip())
-                    set_cell(row_num, 10, mentor_name)
-                    filled_any = True
-
-                if not filled_any:
-                    messages.info(request, 'No week-wise attendance call logs found yet in Risk student info for this student.')
-
-            elif 'phone call for poor' in label:
-                import re as _re
-                m = _re.search(r'rslt\s*(\d+)', label)
-                rslt_n = int(m.group(1)) if m else None
-                phase = None
-                if rslt_n == 2:
-                    phase = 'T2'
-                elif rslt_n == 3:
-                    phase = 'T3'
-                elif rslt_n == 4:
-                    phase = 'T4'
-
-                # If the sheet title doesn't include Rslt number (e.g. "Phone Call For Poor  D"),
-                # fall back to the latest saved DB log for this student.
-                if not phase:
-                    latest = RiskStudentMentorLog.objects.filter(
-                        student=student,
-                        department=dept,
-                        kind=RiskStudentMentorLog.KIND_MARKS_SUBJECT,
-                    ).order_by('-updated_at').first()
-                    if latest:
-                        phase = latest.phase
-
-                log_row = (
-                    RiskStudentMentorLog.objects.filter(
-                        student=student,
-                        department=dept,
-                        kind=RiskStudentMentorLog.KIND_MARKS_SUBJECT,
-                        phase=phase,
-                    )
-                    .select_related()
-                    .order_by('-updated_at')
-                    .first()
-                )
-
-                sem_val = phase_to_sem.get(phase, '')
-                exam_name = phase  # Simplified value for the template cell
-                target_row = srno_row_map.get(min(srno_row_map.keys()))
-                if log_row:
-                    # Poor result phone-call sheet columns (Rslt2/3/4 pages)
-                    set_cell(target_row, 2, sem_val)
-                    set_cell(target_row, 3, log_row.call_date.strftime('%d-%m-%Y') if log_row.call_date else '')
-                    set_cell(target_row, 4, log_row.call_time.strftime('%H:%M') if log_row.call_time else '')
-                    set_cell(target_row, 5, log_row.contact_person or '')
-                    set_cell(target_row, 6, exam_name)
-                    set_cell(target_row, 7, log_row.subject_name or '')
-                    set_cell(target_row, 8, (log_row.remarks or '').strip())
-                    set_cell(target_row, 9, faculty.short_name or faculty.full_name or '')
-                else:
-                    set_cell(target_row, 2, sem_val)
-            else:
-                messages.error(request, 'Fetch is supported for Phone Call (Less attendance) and Phone Call (Poor result) sheets only for now.')
-                return redirect(f'{reverse("core:faculty_sif_student_detail", args=[student.id])}?section={selected_key}')
-
-            StudentSifRecord.objects.update_or_create(
-                student=student,
-                section_key=selected_key,
-                defaults={
-                    'department': dept,
-                    'section_label': selected_section['label'],
-                    'payload': out,
-                    'updated_by': faculty,
-                },
-            )
-            messages.success(request, f'Fetched DB details into "{selected_section["label"]}".')
-            return redirect(f'{reverse("core:faculty_sif_student_detail", args=[student.id])}?section={selected_key}&mode=edit')
-
-        # Default: save typed values.
-        out = {}
-        for key in selected_section.get('editable_keys', []):
-            raw = (request.POST.get(f'field_{key}') or '').strip()
-            if raw:
-                out[key] = raw
-        StudentSifRecord.objects.update_or_create(
-            student=student,
-            section_key=selected_key,
-            defaults={
-                'department': dept,
-                'section_label': selected_section['label'],
-                'payload': out,
-                'updated_by': faculty,
-            },
-        )
-        messages.success(request, f'SIF section "{selected_section["label"]}" saved.')
-        return redirect(f'{reverse("core:faculty_sif_student_detail", args=[student.id])}?section={selected_key}')
-
-    all_records = list(
-        StudentSifRecord.objects.filter(student=student).select_related('updated_by')
-    )
-    record_map = {r.section_key: r for r in all_records}
-    selected_record = record_map.get(selected_key)
-    mode = (request.GET.get('mode') or 'edit').strip().lower()
-    if mode not in ('edit', 'view'):
-        mode = 'edit'
-
-    def _sif_record_has_data(rec):
-        if not rec:
-            return False
-        p = rec.payload
-        return isinstance(p, dict) and len(p) > 0
-
-    sif_nav_sections = []
-    for i, sec in enumerate(sections):
-        rk = sec['key']
-        rec = record_map.get(rk)
-        sif_nav_sections.append(
-            {
-                'key': rk,
-                'label': sec['label'],
-                'index': i + 1,
-                'has_data': _sif_record_has_data(rec),
-                'updated_at': rec.updated_at if rec else None,
-                'theme_idx': i % 8,
-            }
-        )
-    selected_section_index = next(
-        (i for i, s in enumerate(sections) if s['key'] == selected_key), 0
-    )
-    total_editable_keys = len(selected_section.get('editable_keys') or [])
-    filled_key_count = (
-        len(selected_record.payload)
-        if selected_record and isinstance(selected_record.payload, dict)
-        else 0
-    )
-    if _sif_grid_cap is not None:
-        vis_keys = {
-            c['key']
-            for row in selected_rows
-            for c in row.get('cells', [])
-            if not c.get('skip') and c.get('editable')
-        }
-        total_editable_keys = len(vis_keys)
-        if isinstance(payload, dict):
-            filled_key_count = sum(1 for k in vis_keys if (payload.get(k) or '').strip())
-    sif_layout_preset = sif_section_field_layout_preset(selected_key)
-
-    sif_reader_prev_key = (
-        sections[selected_section_index - 1]['key'] if selected_section_index > 0 else None
-    )
-    sif_reader_next_key = (
-        sections[selected_section_index + 1]['key']
-        if selected_section_index < len(sections) - 1
-        else None
-    )
-
-    return render(
+    routes = {
+        'detail': 'core:faculty_sif_student_detail',
+        'list': 'core:faculty_sif_students',
+        'pdf': 'core:faculty_sif_student_pdf',
+        'view': 'core:faculty_sif_student_view',
+    }
+    return _sif_student_detail_workspace(
         request,
-        'core/faculty/sif_student_detail.html',
-        {
-            'faculty': faculty,
-            'student': student,
-            'sections': sections,
-            'selected_section': selected_section,
-            'selected_rows': selected_rows,
-            'selected_record': selected_record,
-            'filled_sections_count': len(all_records),
-            'sections_with_data_count': sum(1 for n in sif_nav_sections if n['has_data']),
-            'sif_nav_sections': sif_nav_sections,
-            'selected_section_index': selected_section_index,
-            'selected_theme_idx': selected_section_index % 8,
-            'total_editable_keys': total_editable_keys,
-            'filled_key_count': filled_key_count,
-            'sif_layout_preset': sif_layout_preset,
-            'mode': mode,
-            'sif_reader_prev_key': sif_reader_prev_key,
-            'sif_reader_next_key': sif_reader_next_key,
-            'sif_reader_page': selected_section_index + 1,
-            'sif_reader_total': len(sections),
-        },
+        student,
+        dept,
+        save_updated_by=faculty,
+        fetch_faculty=faculty,
+        routes=routes,
+    )
+
+
+@login_required
+def faculty_sif_student_view(request, student_id):
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    faculty, dept, student = _faculty_allowed_sif_student(request, student_id)
+    if not faculty:
+        return redirect('accounts:logout')
+    if not dept:
+        messages.error(request, 'No department context. Use the header switcher or contact admin.')
+        return redirect('core:faculty_dashboard')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_mentorship')
+    if blocked:
+        return blocked
+    if not faculty_sif_enabled_for_department(dept):
+        messages.error(request, 'SIF is not available for this period.')
+        return redirect('core:faculty_dashboard')
+    if not student:
+        messages.error(request, 'Student not found in your mentorship list.')
+        return redirect('core:faculty_sif_students')
+    return _sif_student_full_web_view_response(
+        request,
+        student=student,
+        dept=dept,
+        faculty_for_pdf_ctx=faculty,
+        detail_route='core:faculty_sif_student_detail',
+        pdf_route='core:faculty_sif_student_pdf',
     )
 
 
@@ -11965,47 +21359,25 @@ def faculty_sif_student_pdf(request, student_id):
         messages.error(request, 'Student not found in your mentorship list.')
         return redirect('core:faculty_sif_students')
 
-    sections = load_sif_sections()
-    if not sections:
-        messages.error(request, 'SIF template workbook is missing or has no fillable sections.')
-        return redirect('core:faculty_sif_students')
-
     record_map = {
         r.section_key: r
         for r in StudentSifRecord.objects.filter(student=student).only('section_key', 'payload')
     }
-    pdf_sections = []
-    for idx, sec in enumerate(sections):
-        rec = record_map.get(sec['key'])
-        payload = dict(rec.payload) if rec and isinstance(rec.payload, dict) else {}
-        rows = build_sif_view_rows_for_section(sec, payload)
-        pdf_cap = sif_fixed_grid_max_cols(sec['key'])
-        if pdf_cap is not None:
-            apply_fixed_grid_pdf_export_clamp(rows, pdf_cap)
-        preset = sif_section_field_layout_preset(sec['key'])
-        pdf_sections.append(
-            {
-                'key': sec['key'],
-                'label': sec['label'],
-                'index': idx + 1,
-                'rows': rows,
-                'sif_layout_preset': preset,
-                'pdf_dense': sif_pdf_section_is_dense_grid(sec['key']),
-                'pdf_table_fixed_grid': preset
-                in ('project_seminar', 'internship_details', 'placement_details'),
-            }
-        )
-
-    context = {
-        'student': student,
-        'faculty': faculty,
-        'dept': dept,
-        'pdf_sections': pdf_sections,
-        'generated_at': timezone.now(),
+    payload_by_key = {
+        sk: (dict(rec.payload) if isinstance(rec.payload, dict) else {})
+        for sk, rec in record_map.items()
     }
-    html = render_to_string('core/faculty/sif_full_pdf.html', context, request=request)
-    pdf_bytes, err = sif_html_to_pdf_bytes(html)
-    if pdf_bytes is None or err:
+
+    pdf_bytes, warning = build_sif_full_pdf_bytes(
+        student=student,
+        dept=dept,
+        payload_by_key=payload_by_key,
+        faculty=faculty,
+    )
+    if warning:
+        messages.warning(request, warning)
+
+    if pdf_bytes is None:
         messages.error(
             request,
             'Could not generate the PDF. Please try again or contact support if this persists.',
@@ -12015,8 +21387,10 @@ def faculty_sif_student_pdf(request, student_id):
     roll = re.sub(r'[^\w\-.]+', '_', str(student.roll_no or '').strip() or 'roll')
     name_slug = slugify(student.name or '') or 'student'
     filename = f'SIF_{roll}_{name_slug}.pdf'
+    inline = (request.GET.get('inline') or '').strip().lower() in ('1', 'true', 'yes', 'inline')
+    disp = 'inline' if inline else 'attachment'
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
-    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    response['Content-Disposition'] = f'{disp}; filename="{filename}"'
     return response
 
 
@@ -12204,8 +21578,8 @@ def _risk_student_info_build_context(
     }
 
 
-def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, str]:
-    """Validate POST and save one log. Stores student's mentor on the log row. Returns (ok, redirect_qs)."""
+def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, str, bool]:
+    """Validate POST and save one log. Returns (ok, redirect_qs, sif_synced=False)."""
     from core.risk_students_excel import mentee_phase_fail_rows
 
     kind = request.POST.get('kind', '')
@@ -12217,9 +21591,9 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
     except ValueError:
         sid = 0
     q_fallback = request.POST.get('next_qs') or ''
-    student = Student.objects.filter(pk=sid, department=dept).select_related('mentor').first()
+    student = Student.objects.filter(pk=sid, department=dept).select_related('mentor', 'batch').first()
     if not student or not student.mentor_id or student.mentor_id not in m_ids_allow:
-        return False, q_fallback
+        return False, q_fallback, False
 
     cp_raw = (request.POST.get('contact_person') or '').strip()
     if cp_raw in (RiskStudentMentorLog.CONTACT_FATHER, RiskStudentMentorLog.CONTACT_MOTHER, RiskStudentMentorLog.CONTACT_OTHER):
@@ -12249,7 +21623,7 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
     remarks = (request.POST.get('remarks') or '').strip()
     mentor_f = student.mentor
     if not mentor_f:
-        return False, q_fallback
+        return False, q_fallback, False
 
     duration_minutes = None
     dm_raw = (request.POST.get('duration_minutes') or '').strip()
@@ -12277,7 +21651,7 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
                 'remarks': remarks,
             },
         )
-        return True, q_fallback
+        return True, q_fallback, False
 
     phases = {'T1', 'T2', 'T3', 'T4'}
     if phase not in phases:
@@ -12287,7 +21661,7 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
         fails = mentee_phase_fail_rows(dept, [student.id], phase)
         subj_ok = {r['subject'] for r in fails}
         if subject_name not in subj_ok:
-            return False, q_fallback
+            return False, q_fallback, False
         RiskStudentMentorLog.objects.update_or_create(
             student=student,
             kind=RiskStudentMentorLog.KIND_MARKS_SUBJECT,
@@ -12312,7 +21686,7 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
         week_map, _, _ = _student_phase_weeks_and_dates(dept, student.batch)
         weeks = week_map.get(phase, [])
         if widx < 0 or widx >= len(weeks):
-            return False, q_fallback
+            return False, q_fallback, False
         RiskStudentMentorLog.objects.update_or_create(
             student=student,
             kind=RiskStudentMentorLog.KIND_ATTENDANCE_WEEK,
@@ -12330,9 +21704,11 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
             },
         )
     else:
-        return False, q_fallback
+        return False, q_fallback, False
 
-    return True, q_fallback
+    # Row-wise save only stores Risk log data; SIF writes are explicit via
+    # "Save to SIF" bulk action for the currently selected phase/week.
+    return True, q_fallback, False
 
 
 @login_required
@@ -12467,6 +21843,73 @@ def admin_risk_student_info_excel(request):
     return resp
 
 
+def _risk_student_info_save_to_sif_commit(request, dept, scope_faculty, m_ids_allow) -> tuple[bool, str, int]:
+    """
+    Push selected Risk logs to SIF for current filter selection.
+    Returns (ok, redirect_qs, synced_students_count).
+    """
+    mode = (request.POST.get('mode') or '').strip().lower()
+    phase = (request.POST.get('phase') or 'T1').strip().upper()
+    q_fallback = request.POST.get('next_qs') or ''
+    if mode not in {'attendance', 'marks'}:
+        return False, q_fallback, 0
+    if phase not in {'T1', 'T2', 'T3', 'T4'}:
+        phase = 'T1'
+
+    if mode == 'attendance':
+        kind = RiskStudentMentorLog.KIND_ATTENDANCE_WEEK
+        try:
+            widx = int(request.POST.get('log_week_idx', ''))
+        except (TypeError, ValueError):
+            return False, q_fallback, 0
+        logs_qs = RiskStudentMentorLog.objects.filter(
+            department=dept,
+            kind=kind,
+            phase=phase,
+            week_index=widx,
+            student__mentor_id__in=m_ids_allow,
+        )
+    else:
+        kind = RiskStudentMentorLog.KIND_MARKS_SUBJECT
+        widx = None
+        logs_qs = RiskStudentMentorLog.objects.filter(
+            department=dept,
+            kind=kind,
+            phase=phase,
+            student__mentor_id__in=m_ids_allow,
+        )
+
+    student_ids = list(logs_qs.values_list('student_id', flat=True).distinct())
+    if not student_ids:
+        return True, q_fallback, 0
+
+    from core.sif_risk_sync import sync_sif_from_risk_save
+
+    students = {
+        s.id: s
+        for s in Student.objects.filter(
+            id__in=student_ids,
+            department=dept,
+            mentor_id__in=m_ids_allow,
+        ).select_related('mentor', 'batch')
+    }
+    synced_n = 0
+    for sid in student_ids:
+        stu = students.get(sid)
+        if not stu:
+            continue
+        if sync_sif_from_risk_save(
+            stu,
+            dept,
+            scope_faculty,
+            kind=kind,
+            phase=phase,
+            week_index=widx,
+        ):
+            synced_n += 1
+    return True, q_fallback, synced_n
+
+
 @login_required
 @require_POST
 def faculty_risk_student_info_save(request):
@@ -12484,7 +21927,7 @@ def faculty_risk_student_info_save(request):
         return blocked
 
     m_ids = set(faculty_ids_equivalent_for_portal(faculty))
-    ok, q = _risk_student_info_save_commit(request, dept, m_ids)
+    ok, q, sif_synced = _risk_student_info_save_commit(request, dept, m_ids)
     if not ok:
         err = 'Invalid student, mentee, or subject/week for this save.'
         k = request.POST.get('kind', '')
@@ -12497,6 +21940,11 @@ def faculty_risk_student_info_save(request):
         return redirect(url)
 
     messages.success(request, 'Saved contact log.')
+    if sif_synced:
+        messages.info(
+            request,
+            'The same contact details were also written to this student’s SIF phone-call pages (less attendance / poor marks), in order across the relevant sheets.',
+        )
     q = request.POST.get('next_qs') or ''
     if q:
         return redirect(f'{reverse("core:faculty_risk_student_info")}?{q}')
@@ -12526,7 +21974,7 @@ def admin_risk_student_info_save(request):
         return redirect(reverse('core:admin_risk_student_info'))
 
     m_ids = set(faculty_ids_equivalent_for_portal(ctx_faculty))
-    ok, q = _risk_student_info_save_commit(request, dept, m_ids)
+    ok, q, sif_synced = _risk_student_info_save_commit(request, dept, m_ids)
     if not ok:
         messages.error(
             request,
@@ -12536,7 +21984,75 @@ def admin_risk_student_info_save(request):
         return redirect(url)
 
     messages.success(request, 'Saved contact log.')
+    if sif_synced:
+        messages.info(
+            request,
+            'The same contact details were also written to this student’s SIF phone-call pages (less attendance / poor marks), in order across the relevant sheets.',
+        )
     q = request.POST.get('next_qs') or ''
+    if q:
+        return redirect(f'{reverse("core:admin_risk_student_info")}?{q}')
+    return redirect(reverse('core:admin_risk_student_info'))
+
+
+@login_required
+@require_POST
+def faculty_risk_student_info_save_to_sif(request):
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context.')
+        return redirect(reverse('core:faculty_risk_student_info'))
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_save')
+    if blocked:
+        return blocked
+
+    m_ids = set(faculty_ids_equivalent_for_portal(faculty))
+    ok, q, synced_n = _risk_student_info_save_to_sif_commit(request, dept, faculty, m_ids)
+    if not ok:
+        messages.error(request, 'Invalid phase/week selection for Save to SIF.')
+    elif synced_n == 0:
+        messages.info(request, 'No saved rows found for this selected phase/week to push into SIF.')
+    else:
+        messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
+    if q:
+        return redirect(f'{reverse("core:faculty_risk_student_info")}?{q}')
+    return redirect(reverse('core:faculty_risk_student_info'))
+
+
+@login_required
+@require_POST
+def admin_risk_student_info_save_to_sif(request):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'No department selected.')
+        return redirect(reverse('core:admin_risk_student_info'))
+    blocked = _admin_risk_student_features_guard_redirect(request)
+    if blocked:
+        return blocked
+    try:
+        ctx_fid = int(request.POST.get('context_faculty_id', '0'))
+    except ValueError:
+        ctx_fid = 0
+    ctx_faculty = Faculty.objects.filter(pk=ctx_fid, department=dept).first()
+    if not ctx_faculty:
+        messages.error(request, 'Invalid faculty context.')
+        return redirect(reverse('core:admin_risk_student_info'))
+
+    m_ids = set(faculty_ids_equivalent_for_portal(ctx_faculty))
+    ok, q, synced_n = _risk_student_info_save_to_sif_commit(request, dept, ctx_faculty, m_ids)
+    if not ok:
+        messages.error(request, 'Invalid phase/week selection for Save to SIF.')
+    elif synced_n == 0:
+        messages.info(request, 'No saved rows found for this selected phase/week to push into SIF.')
+    else:
+        messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
     if q:
         return redirect(f'{reverse("core:admin_risk_student_info")}?{q}')
     return redirect(reverse('core:admin_risk_student_info'))

@@ -1,4 +1,5 @@
 from django.urls import path
+from . import admission_views
 from . import dr_facilities_views
 from . import exam_coordination_views
 from . import paper_duty_views
@@ -11,11 +12,79 @@ urlpatterns = [
     path('', views.portal_root, name='portal_root'),
     path('home/', views.home, name='home'),
 
+    # Admission (pre-enrollment SIF drafts)
+    path('admission/', admission_views.admission_dashboard, name='admission_dashboard'),
+    path('admission/users/', admission_views.admission_manage_users, name='admission_manage_users'),
+    path('admission/new/', admission_views.admission_draft_new, name='admission_draft_new'),
+    path(
+        'admission/export-excel/',
+        admission_views.admission_drafts_excel_export,
+        name='admission_drafts_excel',
+    ),
+    path(
+        'admission/export-extra-information-excel/',
+        admission_views.admission_extra_information_excel_export,
+        name='admission_extra_information_excel',
+    ),
+    path('admission/<int:pk>/', admission_views.admission_draft_edit, name='admission_draft_edit'),
+    path('admission/<int:pk>/delete/', admission_views.admission_draft_delete, name='admission_draft_delete'),
+    path('admission/<int:pk>/print/', admission_views.admission_draft_print, name='admission_draft_print'),
+    path('admission/<int:pk>/pdf/', admission_views.admission_draft_pdf, name='admission_draft_pdf'),
+    path(
+        'admin/admission-user/create/',
+        admission_views.super_admin_admission_user_create,
+        name='super_admin_admission_user_create',
+    ),
+
     # Admin
     path('admin-dashboard/', views.admin_dashboard, name='admin_dashboard'),
+    path('admin/sif-bulk-import/', views.admin_sif_bulk_import, name='admin_sif_bulk_import'),
+    path(
+        'admin/sif-bulk-import/fetch-marksheet/',
+        views.admin_sif_bulk_fetch_marksheet,
+        name='admin_sif_bulk_fetch_marksheet',
+    ),
+    path(
+        'admin/sif-bulk-import/upload-marksheet/',
+        views.admin_sif_bulk_upload_marksheet_excel,
+        name='admin_sif_bulk_upload_marksheet',
+    ),
+    path('admin/sif-bulk-import/personal/', views.admin_sif_import_personal_excel, name='admin_sif_import_personal'),
+    path('admin/sif-bulk-import/mooc/', views.admin_sif_import_mooc_excel, name='admin_sif_import_mooc'),
+    path(
+        'admin/sif-bulk-import/project-titles/',
+        views.admin_sif_import_project_titles_excel,
+        name='admin_sif_import_project_titles',
+    ),
+    path(
+        'admin/sif-bulk-import/misc-semester/',
+        views.admin_sif_import_misc_semester_excel,
+        name='admin_sif_import_misc_semester',
+    ),
+    path(
+        'admin/sif-bulk-import/less-attendance/',
+        views.admin_sif_import_less_attendance_excel,
+        name='admin_sif_import_less_attendance',
+    ),
+    path(
+        'admin/sif-bulk-import/poor-result/',
+        views.admin_sif_import_poor_result_excel,
+        name='admin_sif_import_poor_result',
+    ),
+    path('admin/sif-students/', views.admin_sif_students, name='admin_sif_students'),
+    path('admin/sif-lock-settings/', views.admin_sif_lock_settings, name='admin_sif_lock_settings'),
+    path('admin/sif-students/<int:student_id>/', views.admin_sif_student_detail, name='admin_sif_student_detail'),
+    path('admin/sif-students/<int:student_id>/pdf/', views.admin_sif_student_pdf, name='admin_sif_student_pdf'),
+    path('admin/sif-students/<int:student_id>/view/', views.admin_sif_student_view, name='admin_sif_student_view'),
     path('admin/analytics/', views.admin_analytics_dashboard, name='admin_analytics_dashboard'),
     path('admin/analytics/at-risk-excel/', views.admin_analytics_at_risk_excel, name='admin_analytics_at_risk_excel'),
     path('admin/institute-semesters/', views.admin_institute_semester_list, name='admin_semester_list'),
+    path('admin/admission-years/', views.admin_admission_years, name='admin_admission_years'),
+    path(
+        'admin/institute-semesters/<int:semester_pk>/dr-effective-load-rules/',
+        views.admin_dr_effective_load_rules,
+        name='admin_dr_effective_load_rules',
+    ),
     path('admin/departments/', views.department_list, name='department_list'),
     path('admin/departments/add/', views.department_add, name='department_add'),
     path('admin/departments/<int:pk>/edit/', views.department_edit, name='department_edit'),
@@ -30,6 +99,9 @@ urlpatterns = [
     path('admin/hod/doubt-requests/', views.hod_doubt_requests, name='hod_doubt_requests'),
     path('admin/hod/doubt-requests/<int:pk>/review/', views.hod_doubt_request_review, name='hod_doubt_request_review'),
     path('admin/hod/doubt-requests/<int:pk>/delete/', views.hod_doubt_request_delete, name='hod_doubt_request_delete'),
+    path('admin/hod/project-requests/', views.hod_project_requests, name='hod_project_requests'),
+    path('admin/hod/project-requests/<int:pk>/review/', views.hod_project_request_review, name='hod_project_request_review'),
+    path('admin/hod/project-requests/<int:pk>/delete/', views.hod_project_request_delete, name='hod_project_request_delete'),
     path('admin/hod/extra-lecture-requests/', views.hod_extra_lecture_requests, name='hod_extra_lecture_requests'),
     path(
         'admin/hod/extra-lecture-requests/<int:pk>/review/',
@@ -38,6 +110,17 @@ urlpatterns = [
     ),
     path('admin/hod/doubt-reports/excel/', views.hod_doubt_reports_excel, name='hod_doubt_reports_excel'),
     path('admin/faculty-teaching-ds-load/', views.admin_faculty_teaching_ds_load, name='admin_faculty_teaching_ds_load'),
+    path(
+        'admin/faculty-teaching-ds-load/export-excel/',
+        views.admin_faculty_teaching_ds_load_excel,
+        name='admin_faculty_teaching_ds_load_excel',
+    ),
+    path(
+        'admin/faculty-teaching-ds-load/export-excel-detail/',
+        views.admin_faculty_teaching_ds_load_excel_detail,
+        name='admin_faculty_teaching_ds_load_excel_detail',
+    ),
+    path('admin/risky-dr-report/', views.admin_risky_dr_report, name='admin_risky_dr_report'),
     path('admin/daily-report/', views.daily_report_export, name='daily_report_export'),
     path('admin/daily-report/excel/', views.daily_report_excel, name='daily_report_excel'),
     path('admin/batches/', views.batch_list, name='batch_list'),
@@ -109,7 +192,15 @@ urlpatterns = [
     path('admin/risk-student-info/', views.admin_risk_student_info, name='admin_risk_student_info'),
     path('admin/risk-student-info/excel/', views.admin_risk_student_info_excel, name='admin_risk_student_info_excel'),
     path('admin/risk-student-info/save/', views.admin_risk_student_info_save, name='admin_risk_student_info_save'),
+    path(
+        'admin/risk-student-info/save-to-sif/',
+        views.admin_risk_student_info_save_to_sif,
+        name='admin_risk_student_info_save_to_sif',
+    ),
     path('admin/performance-students/', views.admin_performance_students, name='admin_performance_students'),
+    path('admin/export-student-data/', views.admin_export_student_data, name='admin_export_student_data'),
+    path('admin/export-student-data/csv/', views.admin_export_student_data_csv, name='admin_export_student_data_csv'),
+    path('admin/export-student-data/excel/', views.admin_export_student_data_excel, name='admin_export_student_data_excel'),
     path('admin/exam-management/', views.admin_exam_management, name='admin_exam_management'),
     path('admin/faculty-portal-management/', views.admin_faculty_portal_management, name='admin_faculty_portal_management'),
     path('admin/institute-risk-criteria/', views.admin_institute_risk_criteria, name='admin_institute_risk_criteria'),
@@ -136,6 +227,16 @@ urlpatterns = [
         'admin/mark-analytics/compile/phase-wise/',
         views.admin_marks_compile_phase_wise_excel,
         name='admin_marks_compile_phase_wise_excel',
+    ),
+    path(
+        'admin/mark-analytics/compile/marksheet-report/',
+        views.admin_marksheet_report_excel,
+        name='admin_marksheet_report_excel',
+    ),
+    path(
+        'admin/mark-analytics/compile/marksheet-report-all-departments/',
+        views.admin_marksheet_report_all_departments_excel,
+        name='admin_marksheet_report_all_departments_excel',
     ),
     path(
         'admin/mark-analytics/compile/all-departments/',
@@ -443,8 +544,10 @@ urlpatterns = [
         name='faculty_extra_lecture_requests',
     ),
     path('faculty/doubt-solving/', views.faculty_doubt_solving, name='faculty_doubt_solving'),
+    path('faculty/project-solving/', views.faculty_project_solving, name='faculty_project_solving'),
     path('faculty/dr-load/', views.faculty_dr_load, name='faculty_dr_load'),
     path('faculty/doubt-solving/students.json', views.faculty_doubt_students_data, name='faculty_doubt_students_data'),
+    path('faculty/project-solving/students.json', views.faculty_project_students_data, name='faculty_project_students_data'),
     path('faculty/mentorship/', views.faculty_mentorship, name='faculty_mentorship'),
     path('faculty/mentorship/sif/', views.faculty_sif_students, name='faculty_sif_students'),
     path(
@@ -458,9 +561,34 @@ urlpatterns = [
         name='faculty_sif_import_personal',
     ),
     path(
+        'faculty/mentorship/sif/import-mooc/',
+        views.faculty_sif_import_mooc_excel,
+        name='faculty_sif_import_mooc',
+    ),
+    path(
+        'faculty/mentorship/sif/import-project-titles/',
+        views.faculty_sif_import_project_titles_excel,
+        name='faculty_sif_import_project_titles',
+    ),
+    path(
+        'faculty/mentorship/sif/import-misc-semester/',
+        views.faculty_sif_import_misc_semester_excel,
+        name='faculty_sif_import_misc_semester',
+    ),
+    path(
+        'faculty/mentorship/sif/import-less-attendance/',
+        views.faculty_sif_import_less_attendance_excel,
+        name='faculty_sif_import_less_attendance',
+    ),
+    path(
         'faculty/mentorship/sif/<int:student_id>/pdf/',
         views.faculty_sif_student_pdf,
         name='faculty_sif_student_pdf',
+    ),
+    path(
+        'faculty/mentorship/sif/<int:student_id>/view/',
+        views.faculty_sif_student_view,
+        name='faculty_sif_student_view',
     ),
     path(
         'faculty/mentorship/sif/<int:student_id>/',
@@ -470,6 +598,11 @@ urlpatterns = [
     path('faculty/risk-student-info/', views.faculty_risk_student_info, name='faculty_risk_student_info'),
     path('faculty/risk-student-info/excel/', views.faculty_risk_student_info_excel, name='faculty_risk_student_info_excel'),
     path('faculty/risk-student-info/save/', views.faculty_risk_student_info_save, name='faculty_risk_student_info_save'),
+    path(
+        'faculty/risk-student-info/save-to-sif/',
+        views.faculty_risk_student_info_save_to_sif,
+        name='faculty_risk_student_info_save_to_sif',
+    ),
     path('faculty/attendance/save/', views.faculty_attendance_save, name='faculty_attendance_save'),
     path('faculty/report/excel/', views.faculty_report_excel, name='faculty_report_excel'),
     path('faculty/batchwise-attendance/excel/', views.faculty_batchwise_attendance_excel, name='faculty_batchwise_attendance_excel'),

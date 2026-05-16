@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="300" viewBox="0 0 560 300" role="img" aria-labelledby="title desc">
+  <title id="title">LJ University Logo</title>
+  <desc id="desc">Stylized LJ University logo badge.</desc>
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#172554"/>
+      <stop offset="55%" stop-color="#1e3a8a"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+  <rect width="560" height="300" rx="26" fill="url(#bg2)"/>
+  <g transform="translate(44 36)">
+    <rect x="0" y="0" width="228" height="228" rx="26" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.3)"/>
+    <circle cx="114" cy="114" r="74" fill="none" stroke="#bfdbfe" stroke-width="8"/>
+    <path d="M78 138V78h20v42h30v18zM138 78h20v42c0 22-14 36-36 36-21 0-36-14-36-36h20c0 10 6 17 16 17 11 0 16-7 16-17z" fill="#e0f2fe"/>
+    <rect x="80" y="170" width="68" height="16" rx="8" fill="#93c5fd"/>
+  </g>
+  <g fill="#ffffff" font-family="Segoe UI, Arial, sans-serif">
+    <text x="300" y="118" font-size="58" font-weight="800" letter-spacing="1">LJ UNIVERSITY</text>
+    <text x="300" y="160" font-size="24" font-weight="600" fill="#dbeafe">Admission &amp; Enrollment Portal</text>
+    <text x="300" y="191" font-size="22" font-weight="500" fill="#e0f2fe">Excellence in Higher Education</text>
+  </g>
+</svg>

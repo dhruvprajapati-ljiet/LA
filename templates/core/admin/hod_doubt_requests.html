@@ -65,10 +65,10 @@
             <div class="col-lg-6">
                 <div class="hod-section-label">Main downloads</div>
                 <div class="d-flex flex-wrap gap-2 align-items-center">
-                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=full" class="btn btn-success hod-btn-primary text-white">
+                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=full" class="btn btn-success hod-btn-primary text-white report-export-busy">
                         <i class="fas fa-download me-2"></i>Full workbook
                     </a>
-                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=semester" class="btn btn-primary hod-btn-primary">
+                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=semester" class="btn btn-primary hod-btn-primary report-export-busy">
                         <i class="fas fa-calendar-alt me-2"></i>Semester summary
                     </a>
                 </div>
@@ -77,10 +77,10 @@
             <div class="col-lg-6">
                 <div class="hod-section-label">Phase-wise sheet (single phase)</div>
                 <div class="d-flex flex-wrap gap-2 align-items-center" role="group" aria-label="Download phase">
-                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=phase&phase=T1" class="btn btn-outline-primary hod-btn-phase">T1</a>
-                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=phase&phase=T2" class="btn btn-outline-primary hod-btn-phase">T2</a>
-                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=phase&phase=T3" class="btn btn-outline-primary hod-btn-phase">T3</a>
-                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=phase&phase=T4" class="btn btn-outline-primary hod-btn-phase">T4</a>
+                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=phase&phase=T1" class="btn btn-outline-primary hod-btn-phase report-export-busy">T1</a>
+                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=phase&phase=T2" class="btn btn-outline-primary hod-btn-phase report-export-busy">T2</a>
+                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=phase&phase=T3" class="btn btn-outline-primary hod-btn-phase report-export-busy">T3</a>
+                    <a href="{% url 'core:hod_doubt_reports_excel' %}?report=phase&phase=T4" class="btn btn-outline-primary hod-btn-phase report-export-busy">T4</a>
                 </div>
                 <p class="hod-hint mb-0">Each file: <strong>week-by-week detail</strong> (date, batches, start/end, location, clock minutes, effective hours, rolls, names, phones) + week subtotals, then faculty × week summary and department totals.</p>
             </div>
@@ -113,7 +113,7 @@
                     <td class="small">{% if req.location %}{{ req.location }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
                     <td class="small">
                         {% for line in req.student_lines.all %}
-                        <div>{{ line.student.roll_no }} — {{ line.student.name }} · {{ line.student.student_phone_number|default:"—" }}</div>
+                        <div>{% firstof line.student.enrollment_no line.student.roll_no "—" %} — {{ line.student.name }} · {{ line.student.student_phone_number|default:"—" }}</div>
                         {% endfor %}
                     </td>
                     <td>
@@ -174,7 +174,13 @@
                         {% elif req.status == 'rejected' %}<span class="badge bg-secondary">Rejected</span>
                         {% else %}{{ req.get_status_display }}{% endif %}
                     </td>
-                    <td class="small">{{ req.student_lines.count }} student(s)</td>
+                    <td class="small">
+                        {% for line in req.student_lines.all %}
+                        <div>{% firstof line.student.enrollment_no line.student.roll_no "—" %} — {{ line.student.name }} · {{ line.student.student_phone_number|default:"—" }}</div>
+                        {% empty %}
+                        <span class="text-muted">—</span>
+                        {% endfor %}
+                    </td>
                     <td class="small">{% if req.reviewed_at %}{{ req.reviewed_at|date:"d M Y H:i" }}{% else %}—{% endif %}</td>
                     <td class="text-end small">{{ req.duration_hours|floatformat:2 }}</td>
                     <td>
@@ -194,4 +200,5 @@
         </table>
     </div>
 </div>
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
 {% endblock %}

@@ -1,0 +1,289 @@
+{% comment %}Shared by admission draft print and student full-SIF PDF (first five sheets).{% endcomment %}
+        /* Match circulated PDF (SIF 2025_9-JUL-25): A4, black grid, formal title, page footers */
+        @page { margin: 10mm 11mm; size: A4; }
+        html, body { margin: 0; padding: 0; }
+        body {
+            font-family: Arial, Helvetica, "DejaVu Sans", sans-serif;
+            font-size: 9.5pt;
+            color: #000;
+            line-height: 1.25;
+        }
+        /* xhtml2pdf defaults unknown display to "inline"; page-break-* only applies to block (see parser.py). */
+        .sif-masthead {
+            display: block;
+            text-align: center;
+            margin-bottom: 8px;
+            padding-bottom: 6px;
+            border-bottom: 2px solid #000;
+        }
+        .sif-masthead .sif-form-title {
+            font-size: 12pt;
+            font-weight: 800;
+            margin: 0;
+            /* xhtml2pdf cannot resolve `em` for letter-spacing; use absolute pt. */
+            letter-spacing: 0.36pt;
+        }
+
+        .block {
+            display: block;
+            clear: both;
+            page-break-after: always;
+            margin: 0;
+            padding-top: 6px;
+        }
+        .block:last-child { page-break-after: auto; }
+
+        /* Personal pages: NEVER shrink the whole block — that warps table column widths in xhtml2pdf. */
+        .block__sheet {
+            display: block;
+            -pdf-keep-in-frame-mode: overflow;
+        }
+        .block__sheet-wide {
+            display: block;
+        }
+
+        .sif-section-head {
+            display: block;
+            margin: 8px 0 6px;
+        }
+        .sif-section-head h2 {
+            display: block;
+            font-size: 11pt;
+            font-weight: 800;
+            margin: 0;
+            text-align: center;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+        .sif-section-sub {
+            display: block;
+            font-size: 8pt;
+            margin: 6px 12px 8px;
+            text-align: center;
+            line-height: 1.35;
+            color: #222;
+        }
+
+        .sif-photo-strip-wrap {
+            text-align: center;
+            margin: 6px 0 12px;
+        }
+        /* Full row = 12 units: margin 0.5 + photo 3 + gap 1 + photo 3 + gap 1 + photo 3 + margin 0.5 */
+        .sif-photo-strip {
+            width: 100%;
+            max-width: 100%;
+            margin: 0 auto;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+        .sif-photo-strip col.sif-photo-col-margin { width: 4.167%; }
+        .sif-photo-strip col.sif-photo-col-slot { width: 25%; }
+        .sif-photo-strip col.sif-photo-col-gap { width: 8.333%; }
+        .sif-photo-strip td.sif-photo-gutter {
+            border: none !important;
+            padding: 0 !important;
+            background: transparent !important;
+            font-size: 0 !important;
+            line-height: 0 !important;
+        }
+        .sif-photo-strip td.sif-photo-slot {
+            border: none !important;
+            padding: 1mm 0 !important;
+            vertical-align: middle !important;
+            text-align: center !important;
+            background: transparent !important;
+            -pdf-keep-in-frame-mode: overflow !important;
+        }
+        /*
+         * Nested table: xhtml2pdf often stretches block-level frames to the full column width,
+         * producing wide squat boxes. Fixed 35×45 mm table cells match ICAO passport photo size.
+         */
+        .sif-photo-strip .sif-photo-frame-wrap {
+            width: 35mm !important;
+            height: 45mm !important;
+            max-width: 35mm !important;
+            max-height: 45mm !important;
+            margin: 0 auto !important;
+            border-collapse: collapse !important;
+            table-layout: fixed !important;
+            -pdf-keep-in-frame-mode: overflow !important;
+        }
+        .sif-photo-strip .sif-photo-frame-cell {
+            width: 35mm !important;
+            height: 45mm !important;
+            max-width: 35mm !important;
+            max-height: 45mm !important;
+            min-width: 35mm !important;
+            min-height: 45mm !important;
+            box-sizing: border-box !important;
+            border: 1px solid #000 !important;
+            padding: 2mm 1.25mm !important;
+            vertical-align: middle !important;
+            text-align: center !important;
+            background: #fff !important;
+            font-size: 8pt !important;
+            font-weight: 800 !important;
+            line-height: 1.15 !important;
+            -pdf-keep-in-frame-mode: overflow !important;
+        }
+        .sif-photo-strip .sif-photo-hint {
+            display: block;
+            font-size: 7pt;
+            font-weight: 600;
+            margin-top: 4px;
+            color: #333;
+        }
+        .sif-photo-strip td.sif-photo-sign-slot {
+            padding: 2mm 0 0 !important;
+            vertical-align: top !important;
+        }
+        .sif-photo-strip .sif-photo-sign-stack {
+            width: 35mm !important;
+            margin: 0 auto !important;
+            border-collapse: collapse !important;
+            table-layout: fixed !important;
+            -pdf-keep-in-frame-mode: overflow !important;
+        }
+        .sif-photo-strip .sif-photo-sign-label {
+            border: none !important;
+            padding: 0 0 1mm !important;
+            text-align: center !important;
+            font-size: 7pt !important;
+            font-weight: 700 !important;
+            color: #000 !important;
+            vertical-align: bottom !important;
+        }
+        .sif-photo-strip .sif-photo-sign-area {
+            width: 35mm !important;
+            height: 12mm !important;
+            min-height: 12mm !important;
+            border: 1px solid #000 !important;
+            box-sizing: border-box !important;
+            padding: 0 !important;
+            vertical-align: middle !important;
+            background: #fff !important;
+            font-size: 0 !important;
+            line-height: 0 !important;
+            -pdf-keep-in-frame-mode: overflow !important;
+        }
+
+        table.sif {
+            display: table;
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 8.5pt;
+            table-layout: auto;
+        }
+        table.sif td {
+            border: 1px solid #000;
+            padding: 2px 4px;
+            vertical-align: top;
+            word-wrap: break-word;
+            overflow-wrap: anywhere;
+        }
+        table.sif .label-cell { background: #e8e8e8; font-weight: 700; color: #000; }
+        table.sif .value-cell { background: #fff; min-height: 1.1rem; font-weight: 600; }
+        table.sif .plain-cell { background: #fff; font-weight: 600; }
+
+        table.sif.sif-print-personal { table-layout: fixed; width: 100%; }
+        table.sif.sif-print-personal td,
+        table.sif.sif-print-personal th {
+            -pdf-keep-in-frame-mode: overflow !important;
+        }
+        /* Invisible row: primes colWidths (colgroup is ignored by xhtml2pdf). */
+        table.sif.sif-print-personal thead.sif-print-coldef td {
+            border: none !important;
+            padding: 0 !important;
+            font-size: 0.1pt !important;
+            line-height: 0 !important;
+            height: 0 !important;
+            color: #fff !important;
+        }
+        table.sif.sif-print-personal td.sif-print-sr {
+            width: 4% !important;
+            min-width: 0 !important;
+            text-align: center;
+            font-weight: 800;
+            background: #f0f0f0 !important;
+            padding: 2px 1px !important;
+            white-space: nowrap !important;
+        }
+        table.sif.sif-print-personal td.sif-print-label { font-weight: 700; }
+        table.sif.sif-print-personal td.sif-print-fullrow {
+            text-align: center;
+            font-weight: 800;
+            background: #f5f5f5 !important;
+        }
+        table.sif.sif-print-personal td.value-cell { font-weight: 600; }
+
+        /*
+         * Mentor sheet: many columns. xhtml2pdf wraps EVERY <td> in KeepInFrame default mode "shrink",
+         * which squishes the whole grid into one vertical strip. Force overflow on table + cells.
+         */
+        table.sif.sif-print-mentor {
+            font-size: 6.5pt;
+            width: 100%;
+            max-width: 100%;
+            table-layout: auto;
+            -pdf-keep-in-frame-mode: overflow;
+            page-break-inside: avoid;
+        }
+        table.sif.sif-print-mentor td,
+        table.sif.sif-print-mentor th {
+            padding: 1px 3px;
+            vertical-align: top;
+            white-space: normal;
+            word-break: break-word;
+            -pdf-keep-in-frame-mode: overflow;
+        }
+
+        table.sif tfoot.sif-print-tfoot td {
+            text-align: center;
+            font-size: 8.5pt;
+            padding: 6px 4px 4px;
+            color: #333;
+            font-weight: 600;
+            border: 1px solid #000;
+            vertical-align: middle;
+            background: #fafafa;
+        }
+
+        table.sif.sif-print-mentor tfoot.sif-print-tfoot td {
+            -pdf-keep-in-frame-mode: overflow;
+        }
+
+        .adm-print-toolbar {
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            background: #f5f5f5;
+            border-bottom: 1px solid #ccc;
+            padding: 0.65rem 1rem;
+            margin: 0 0 1rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .adm-print-toolbar .btn-pdf {
+            background: #111;
+            color: #fff;
+            border: none;
+            font-weight: 700;
+        }
+        .adm-print-toolbar .btn-pdf:hover { color: #fff; filter: brightness(1.1); }
+
+        @media print {
+            .no-print, .adm-print-toolbar { display: none !important; }
+            body { font-size: 9pt; }
+            table.sif.sif-print-personal { table-layout: fixed !important; }
+            table.sif tfoot.sif-print-tfoot tr {
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+            .block {
+                display: block !important;
+                page-break-after: always;
+            }
+            .block:last-child { page-break-after: auto; }
+        }

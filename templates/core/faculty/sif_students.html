@@ -7,9 +7,9 @@
 .sif-list-hero {
     border-radius: 20px;
     padding: 1.35rem 1.5rem;
-    background: linear-gradient(125deg, #312e81 0%, #4c1d95 38%, #0e7490 100%);
+    background: linear-gradient(135deg, #1e293b 0%, #0f172a 50%, #1e3a8a 115%);
     color: #fff;
-    box-shadow: 0 16px 48px rgba(49, 46, 129, 0.25);
+    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(59, 130, 246, 0.18);
     margin-bottom: 1.5rem;
 }
 .sif-list-hero .page-title { color: #fff !important; margin-bottom: 0.25rem; }
@@ -39,20 +39,20 @@
 }
 .sif-student-card .card-banner {
     height: 6px;
-    background: linear-gradient(90deg, #6366f1, #8b5cf6, #06b6d4);
+    background: linear-gradient(90deg, #3b82f6, #2563eb);
 }
-.sif-student-card:nth-child(6n+2) .card-banner { background: linear-gradient(90deg, #0ea5e9, #6366f1); }
-.sif-student-card:nth-child(6n+3) .card-banner { background: linear-gradient(90deg, #10b981, #14b8a6); }
-.sif-student-card:nth-child(6n+4) .card-banner { background: linear-gradient(90deg, #f59e0b, #ef4444); }
-.sif-student-card:nth-child(6n+5) .card-banner { background: linear-gradient(90deg, #ec4899, #a855f7); }
-.sif-student-card:nth-child(6n) .card-banner { background: linear-gradient(90deg, #22c55e, #84cc16); }
+.sif-student-card:nth-child(6n+2) .card-banner { background: linear-gradient(90deg, #2563eb, #1d4ed8); }
+.sif-student-card:nth-child(6n+3) .card-banner { background: linear-gradient(90deg, #1e40af, #2563eb); }
+.sif-student-card:nth-child(6n+4) .card-banner { background: linear-gradient(90deg, #3b82f6, #1e3a8a); }
+.sif-student-card:nth-child(6n+5) .card-banner { background: linear-gradient(90deg, #60a5fa, #2563eb); }
+.sif-student-card:nth-child(6n) .card-banner { background: linear-gradient(90deg, #2563eb, #3b82f6); }
 .sif-student-card .card-body { padding: 1.1rem 1.2rem; }
 .sif-student-roll {
     font-size: 0.75rem;
     font-weight: 800;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #6366f1;
+    color: #2563eb;
 }
 .sif-student-name { font-size: 1.05rem; font-weight: 700; color: #0f172a; }
 .sif-student-batch { font-size: 0.85rem; color: #64748b; }
@@ -61,18 +61,25 @@
     border-radius: 12px;
     font-weight: 700;
     padding: 0.5rem 1rem;
-    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
     border: none;
-    box-shadow: 0 4px 14px rgba(79, 70, 229, 0.35);
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+    color: #fff !important;
 }
 .sif-open-btn:hover {
-    background: linear-gradient(135deg, #4338ca 0%, #6d28d9 100%);
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+    color: #fff !important;
 }
 .sif-list-toolbar .form-control, .sif-list-toolbar .form-select { font-size: 0.875rem; }
 .sif-layout-table-wrap { display: none; }
 body.sif-list-layout--table .sif-layout-cards-wrap { display: none; }
 body.sif-list-layout--table .sif-layout-table-wrap { display: block; }
 .sif-preview-table { font-size: 0.85rem; }
+@media (max-width: 767.98px) {
+    .sif-list-hero { padding: 1rem 1.1rem; border-radius: 16px; }
+    .sif-list-hero .page-title { font-size: 1.25rem !important; }
+    .sif-layout-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+}
 </style>
 {% endblock %}
 {% block content %}
@@ -126,13 +133,55 @@ body.sif-list-layout--table .sif-layout-table-wrap { display: block; }
                     <button type="button" class="btn btn-outline-secondary sif-layout-btn" data-sif-layout="cards" title="Card layout"><i class="fas fa-th-large"></i></button>
                     <button type="button" class="btn btn-outline-secondary sif-layout-btn" data-sif-layout="table" title="Table layout"><i class="fas fa-list"></i></button>
                 </div>
-                <a href="{% url 'core:faculty_sif_students_export_csv' %}?{{ request.GET.urlencode }}" class="btn btn-outline-success btn-sm">
+                <a href="{% url 'core:faculty_sif_students_export_csv' %}?{{ request.GET.urlencode }}" class="btn btn-outline-primary btn-sm">
                     <i class="fas fa-file-csv me-1"></i>Export CSV
                 </a>
             </div>
         </div>
     </div>
 </form>
+
+<div class="card border-0 shadow-sm rounded-3 mb-4 overflow-hidden">
+    <div class="card-header bg-white border-0 py-3">
+        <h2 class="h6 mb-1"><i class="fas fa-layer-group text-primary me-2"></i>Bulk page-wise SIF actions (filtered students)</h2>
+        <p class="small text-secondary mb-0">Use current filters and run page-level operation for all listed mentees.</p>
+    </div>
+    <div class="card-body pt-0">
+        <form method="post" action="{% url 'core:faculty_sif_students' %}" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <input type="hidden" name="next_qs" value="{{ request.GET.urlencode }}">
+            <input type="hidden" name="q" value="{{ filter_q }}">
+            <input type="hidden" name="batch" value="{{ filter_batch }}">
+            <input type="hidden" name="sort" value="{{ filter_sort }}">
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold">SIF page</label>
+                <select name="section_key" class="form-select form-select-sm" required>
+                    <option value="">Select page</option>
+                    {% for s in sif_section_choices %}
+                    <option value="{{ s.key }}">{{ s.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold">Source student (for Apply)</label>
+                <select name="source_student_id" class="form-select form-select-sm">
+                    <option value="">Select source</option>
+                    {% for s in students %}
+                    <option value="{{ s.id }}">{{ s.roll_no }} · {{ s.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 col-lg-6 d-flex flex-wrap gap-2">
+                <button type="submit" name="op" value="copy_page" class="btn btn-primary btn-sm flex-grow-1">
+                    <i class="fas fa-clone me-1"></i>Apply page to all students
+                </button>
+                <button type="submit" name="op" value="clear_page" class="btn btn-outline-danger btn-sm flex-grow-1" onclick="return confirm('Delete this selected SIF page data for all filtered students?');">
+                    <i class="fas fa-trash-alt me-1"></i>Delete page data for all
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
 
 <div class="card border-0 shadow-sm rounded-3 mb-4 overflow-hidden">
     <div class="card-header bg-white border-0 py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
@@ -209,6 +258,331 @@ body.sif-list-layout--table .sif-layout-table-wrap { display: block; }
     </div>
 </div>
 
+<div class="card border-0 shadow-sm rounded-3 mb-4 overflow-hidden">
+    <div class="card-header bg-white border-0 py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+            <h2 class="h6 mb-1"><i class="fas fa-laptop-code text-primary me-2"></i>Import MOOC / Coursera (page 31)</h2>
+            <p class="small text-secondary mb-0">
+                Same layout as the <strong>Coursera / MOOC gradebook</strong> (header row with ENROLLMENT NO, Type of Course, Semester, … Result, optional <strong>Course certificate</strong> URL column).
+                Match by <strong>LJU enrollment</strong>; fills up to <strong>8 courses</strong> per student on SIF page 31.
+            </p>
+        </div>
+    </div>
+    <div class="card-body pt-0">
+        <form method="post" action="{% url 'core:faculty_sif_import_mooc' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-5 col-lg-4">
+                <label class="form-label small fw-semibold">Excel file (.xlsx)</label>
+                <input type="file" name="mooc_gradebook_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" {% if not mooc_preview_ready %}required{% endif %}>
+            </div>
+            <div class="col-md-4 col-lg-4">
+                <label class="form-label small fw-semibold">Sheet name <span class="text-secondary fw-normal">(optional)</span></label>
+                <input type="text" name="mooc_sheet_name" class="form-control form-control-sm" placeholder="First sheet if blank">
+            </div>
+            <div class="col-md-3 col-lg-4 d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="preview_mooc_import" class="btn btn-outline-primary flex-grow-1">
+                    <i class="fas fa-eye me-1"></i>Preview
+                </button>
+                <button type="submit" name="action" value="apply" class="btn btn-primary flex-grow-1">
+                    <i class="fas fa-cloud-upload-alt me-1"></i>Upload &amp; fill
+                </button>
+            </div>
+        </form>
+        {% if mooc_preview_rows %}
+        <div class="mt-4 border-top pt-3">
+            <h3 class="h6">MOOC import preview</h3>
+            <p class="small text-secondary">Rows grouped by enrollment. Applying writes page 31 for matched mentees only.</p>
+            <div class="table-responsive rounded border sif-preview-table">
+                <table class="table table-sm table-striped mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Enrollment</th>
+                            <th>Student</th>
+                            <th class="text-end">Courses in file</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in mooc_preview_rows %}
+                        <tr>
+                            <td class="font-monospace">{{ row.enrollment }}</td>
+                            <td>{% if row.in_scope %}<span class="text-success fw-semibold">{{ row.student_name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end">{{ row.course_count }}</td>
+                            <td class="small">{% if row.warnings %}{% for w in row.warnings %}<span class="d-block text-warning-emphasis">{{ w }}</span>{% endfor %}{% else %}<span class="text-muted">OK</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if mooc_preview_ready %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <form method="post" action="{% url 'core:faculty_sif_import_mooc' %}" class="d-inline">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="confirm_import" class="btn btn-success"><i class="fas fa-check me-1"></i>Apply MOOC import</button>
+                </form>
+                <form method="post" action="{% url 'core:faculty_sif_import_mooc' %}" class="d-inline">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="cancel_mooc_import" class="btn btn-outline-secondary">Cancel</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm rounded-3 mb-4 overflow-hidden">
+    <div class="card-header bg-white border-0 py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+            <h2 class="h6 mb-1"><i class="fas fa-project-diagram text-primary me-2"></i>Import project titles (pages 41–47)</h2>
+            <p class="small text-secondary mb-0">
+                Institute batch workbook: <strong>one sheet per subject</strong> (e.g. PYTHON-1, FSD-1) with
+                <strong>Group ID</strong>, <strong>CASE</strong>, <strong>Enrollment No</strong>, <strong>Project Title</strong>.
+                Choose which <strong>SIF semester page</strong> to fill (Sem-1 … Sem-7/8). Match by enrollment; mentees only.
+            </p>
+        </div>
+    </div>
+    <div class="card-body pt-0">
+        <form method="post" action="{% url 'core:faculty_sif_import_project_titles' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold">Target SIF semester</label>
+                <select name="project_semester" class="form-select form-select-sm" required>
+                    {% for val, label in sif_project_semester_choices %}
+                    <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5 col-lg-4">
+                <label class="form-label small fw-semibold">Excel (.xlsx)</label>
+                <input type="file" name="project_title_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" {% if not project_title_preview_ready %}required{% endif %}>
+            </div>
+            <div class="col-md-3 col-lg-5 d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="preview_project_title_import" class="btn btn-outline-primary flex-grow-1">
+                    <i class="fas fa-eye me-1"></i>Preview
+                </button>
+                <button type="submit" name="action" value="apply" class="btn btn-primary flex-grow-1">
+                    <i class="fas fa-cloud-upload-alt me-1"></i>Upload &amp; fill
+                </button>
+            </div>
+        </form>
+        {% if project_title_preview_rows %}
+        <div class="mt-4 border-top pt-3">
+            <h3 class="h6">Project title import preview{% if project_title_preview_sem %} · {% for val, label in sif_project_semester_choices %}{% if val == project_title_preview_sem %}{{ label }}{% endif %}{% endfor %}{% endif %}</h3>
+            <p class="small text-secondary">Rows grouped by enrollment. Applying writes the selected Project &amp; Seminar page for matched mentees only.</p>
+            <div class="table-responsive rounded border sif-preview-table">
+                <table class="table table-sm table-striped mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Enrollment</th>
+                            <th>Student</th>
+                            <th class="text-end">Subject rows</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in project_title_preview_rows %}
+                        <tr>
+                            <td class="font-monospace">{{ row.enrollment }}</td>
+                            <td>{% if row.in_scope %}<span class="text-success fw-semibold">{{ row.student_name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end">{{ row.entry_count }}</td>
+                            <td class="small">{% if row.warnings %}{% for w in row.warnings %}<span class="d-block text-warning-emphasis">{{ w }}</span>{% endfor %}{% else %}<span class="text-muted">OK</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if project_title_preview_ready %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <form method="post" action="{% url 'core:faculty_sif_import_project_titles' %}" class="d-inline">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="confirm_import" class="btn btn-success"><i class="fas fa-check me-1"></i>Apply import</button>
+                </form>
+                <form method="post" action="{% url 'core:faculty_sif_import_project_titles' %}" class="d-inline">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="cancel_project_title_import" class="btn btn-outline-secondary">Cancel</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm rounded-3 mb-4 overflow-hidden">
+    <div class="card-header bg-white border-0 py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+            <h2 class="h6 mb-1"><i class="fas fa-bed text-primary me-2"></i>Import hostel, co-curricular, scholarship &amp; friends (34–37 &amp; 40)</h2>
+            <p class="small text-secondary mb-0">
+                Wide workbook like <strong>formate of studenst details.xlsx</strong> (one sheet): <strong>ENROLLMENT NO</strong>, scholarship, co-curricular, hostel, and <strong>Friend 1 / 2</strong> columns (name, enroll, mob, CPI).
+                Choose <strong>All</strong> to fill pages 34–37 <em>and</em> page 40 (Manishbhai L friends row for the chosen semester), or one page only. Scholarship: Sem 1–4 → 36 (L), Sem 5–8 → 37 (R). Mentees only.
+            </p>
+        </div>
+    </div>
+    <div class="card-body pt-0">
+        <form method="post" action="{% url 'core:faculty_sif_import_misc_semester' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold">SIF page</label>
+                <select name="misc_page_kind" class="form-select form-select-sm" required>
+                    {% for val, label in sif_misc_page_choices %}
+                    <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label small fw-semibold">Semester band</label>
+                <select name="misc_semester" class="form-select form-select-sm" required>
+                    {% for val, label in sif_misc_semester_choices %}
+                    <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5 col-lg-4">
+                <label class="form-label small fw-semibold">Excel (.xlsx)</label>
+                <input type="file" name="misc_details_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" {% if not misc_preview_ready %}required{% endif %}>
+            </div>
+            <div class="col-md-12 col-lg-3 d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="preview_misc_import" class="btn btn-outline-primary flex-grow-1">
+                    <i class="fas fa-eye me-1"></i>Preview
+                </button>
+                <button type="submit" name="action" value="apply" class="btn btn-primary flex-grow-1">
+                    <i class="fas fa-cloud-upload-alt me-1"></i>Upload &amp; fill
+                </button>
+            </div>
+        </form>
+        {% if misc_preview_rows %}
+        <div class="mt-4 border-top pt-3">
+            <h3 class="h6">Misc import preview
+                {% if misc_preview_page %} · {% for val, label in sif_misc_page_choices %}{% if val == misc_preview_page %}{{ label }}{% endif %}{% endfor %}{% endif %}
+                {% if misc_preview_sem %} · {% for val, label in sif_misc_semester_choices %}{% if val == misc_preview_sem %}{{ label }}{% endif %}{% endfor %}{% endif %}
+            </h3>
+            <p class="small text-secondary">Non-empty cells mapped for the selected page and semester (including friends on page 40 when <strong>All</strong> is chosen). Applying updates matched mentees only.</p>
+            <div class="table-responsive rounded border sif-preview-table">
+                <table class="table table-sm table-striped mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Enrollment</th>
+                            <th>Student</th>
+                            <th class="text-end">Cells</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in misc_preview_rows %}
+                        <tr>
+                            <td class="font-monospace">{{ row.enrollment }}</td>
+                            <td>{% if row.in_scope %}<span class="text-success fw-semibold">{{ row.student_name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end">{{ row.field_count }}</td>
+                            <td class="small">{% if row.warnings %}{% for w in row.warnings %}<span class="d-block text-warning-emphasis">{{ w }}</span>{% endfor %}{% else %}<span class="text-muted">OK</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if misc_preview_ready %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <form method="post" action="{% url 'core:faculty_sif_import_misc_semester' %}" class="d-inline">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="confirm_import" class="btn btn-success"><i class="fas fa-check me-1"></i>Apply import</button>
+                </form>
+                <form method="post" action="{% url 'core:faculty_sif_import_misc_semester' %}" class="d-inline">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="cancel_misc_sem_import" class="btn btn-outline-secondary">Cancel</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm rounded-3 mb-4 overflow-hidden">
+    <div class="card-header bg-white border-0 py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+            <h2 class="h6 mb-1"><i class="fas fa-phone-volume text-primary me-2"></i>Import less-attendance calls (pages 18–25)</h2>
+            <p class="small text-secondary mb-0">
+                Upload workbook like <strong>LESS_ATTENDANCE_DATA_SEM ...xlsx</strong> (all WEEK sheets are read).
+                Mapping: <strong>DATE OF PHONE CALL</strong> → Date, <strong>TIME</strong> → Time (rounded to minutes),
+                <strong>CONTACT PERSON</strong> → Relation, <strong>week no</strong> → Teaching Week,
+                <strong>Overall %</strong> → % of Attend., <strong>REMARK(reason for Less attendance)</strong> → Parents Remarks,
+                <strong>MENTOR NAME</strong> → Faculty Name &amp; Sign. Semester column is set from selected Sem (Roman I–VIII).
+            </p>
+        </div>
+    </div>
+    <div class="card-body pt-0">
+        <form method="post" action="{% url 'core:faculty_sif_import_less_attendance' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label small fw-semibold">Semester</label>
+                <select name="less_semester" class="form-select form-select-sm" required>
+                    {% for val, label in sif_less_semester_choices %}
+                    <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5 col-lg-6">
+                <label class="form-label small fw-semibold">Excel (.xlsx)</label>
+                <input type="file" name="less_attendance_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" {% if not less_preview_ready %}required{% endif %}>
+            </div>
+            <div class="col-md-4 col-lg-4 d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="preview_less_import" class="btn btn-outline-primary flex-grow-1">
+                    <i class="fas fa-eye me-1"></i>Preview
+                </button>
+                <button type="submit" name="action" value="apply" class="btn btn-primary flex-grow-1">
+                    <i class="fas fa-cloud-upload-alt me-1"></i>Upload &amp; fill
+                </button>
+            </div>
+        </form>
+        {% if less_preview_rows %}
+        <div class="mt-4 border-top pt-3">
+            <h3 class="h6">Less-attendance preview{% if less_preview_sem %} · {% for val, label in sif_less_semester_choices %}{% if val == less_preview_sem %}{{ label }}{% endif %}{% endfor %}{% endif %}</h3>
+            {% if less_preview_detected %}
+            <p class="small text-secondary mb-2">Workbook semester hint(s):
+                {% for s in less_preview_detected %}Sem-{{ s }}{% if not forloop.last %}, {% endif %}{% endfor %}
+            </p>
+            {% endif %}
+            <div class="table-responsive rounded border sif-preview-table">
+                <table class="table table-sm table-striped mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Enrollment</th>
+                            <th>Student</th>
+                            <th class="text-end">Rows in file</th>
+                            <th class="text-end">Rows written</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in less_preview_rows %}
+                        <tr>
+                            <td class="font-monospace">{{ row.enrollment }}</td>
+                            <td>{% if row.in_scope %}<span class="text-success fw-semibold">{{ row.student_name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end">{{ row.entry_count }}</td>
+                            <td class="text-end">{{ row.written_count }}</td>
+                            <td class="small">{% if row.warnings %}{% for w in row.warnings %}<span class="d-block text-warning-emphasis">{{ w }}</span>{% endfor %}{% else %}<span class="text-muted">OK</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if less_preview_ready %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <form method="post" action="{% url 'core:faculty_sif_import_less_attendance' %}" class="d-inline">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="confirm_less_import" class="btn btn-success"><i class="fas fa-check me-1"></i>Apply import</button>
+                </form>
+                <form method="post" action="{% url 'core:faculty_sif_import_less_attendance' %}" class="d-inline">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="cancel_less_import" class="btn btn-outline-secondary">Cancel</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
 <div class="sif-layout-cards-wrap">
 <div class="row g-3">
     {% for s in students %}
@@ -231,6 +605,7 @@ body.sif-list-layout--table .sif-layout-table-wrap { display: block; }
                     <a href="{% url 'core:faculty_sif_student_detail' s.id %}" class="btn btn-primary sif-open-btn flex-grow-1">
                         <i class="fas fa-id-card me-2"></i>Open SIF
                     </a>
+                    <a href="{% url 'core:faculty_sif_student_view' s.id %}" class="btn btn-outline-primary btn-sm" title="Full SIF view (read-only)" target="_blank" rel="noopener">View</a>
                     <a href="{% url 'core:faculty_sif_student_pdf' s.id %}" class="btn btn-outline-secondary btn-sm" title="Download PDF"><i class="fas fa-file-pdf"></i></a>
                 </div>
             </div>
@@ -269,7 +644,8 @@ body.sif-list-layout--table .sif-layout-table-wrap { display: block; }
                         <td class="text-end">{{ s.sif_sections_n }}</td>
                         <td class="small text-secondary">{% if s.sif_last %}{{ s.sif_last|date:"d M Y H:i" }}{% else %}—{% endif %}</td>
                         <td class="text-end text-nowrap">
-                            <a href="{% url 'core:faculty_sif_student_detail' s.id %}" class="btn btn-sm btn-primary">Open</a>
+                            <a href="{% url 'core:faculty_sif_student_detail' s.id %}" class="btn btn-sm btn-primary">Open SIF</a>
+                            <a href="{% url 'core:faculty_sif_student_view' s.id %}" class="btn btn-sm btn-outline-primary" title="Full SIF view" target="_blank" rel="noopener">View</a>
                             <a href="{% url 'core:faculty_sif_student_pdf' s.id %}" class="btn btn-sm btn-outline-secondary" title="PDF"><i class="fas fa-file-pdf"></i></a>
                         </td>
                     </tr>

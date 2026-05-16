@@ -1,0 +1,347 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Admission portal — Sign in · LJIET_Attendance{% endblock %}
+{% block body_class %}admission-login-page{% endblock %}
+{% block extra_head %}
+<style>
+    /* Slate + blue — same primary palette as main attendance portal */
+    .admission-login-page {
+        --adm-primary: #2563eb;
+        --adm-primary-bright: #3b82f6;
+        --adm-primary-dark: #1d4ed8;
+        --adm-slate: #0f172a;
+        --adm-header-from: #eff6ff;
+        --adm-header-to: #e0e7ff;
+    }
+    .admission-login-page .main-content {
+        background: #f1f5f9 !important;
+        flex: 1;
+        min-height: calc(100vh - 56px);
+        min-height: calc(100dvh - 56px);
+        padding-bottom: 2.5rem !important;
+    }
+    body.admission-login-page > .d-flex {
+        min-height: calc(100vh - 56px);
+        min-height: calc(100dvh - 56px);
+    }
+
+    .adm-login-shell {
+        max-width: 1120px;
+        margin: 0 auto;
+    }
+    .adm-login-layout {
+        display: grid;
+        grid-template-columns: minmax(340px, 540px) minmax(300px, 1fr);
+        gap: 1.25rem;
+        align-items: stretch;
+    }
+    @media (max-width: 991.98px) {
+        .adm-login-layout {
+            grid-template-columns: 1fr;
+        }
+    }
+    .adm-login-main {
+        min-width: 0;
+    }
+
+    .adm-login-hero {
+        background: linear-gradient(135deg, #1e293b 0%, #0f172a 45%, #1e3a8a 115%);
+        border-radius: 18px;
+        padding: 1.35rem 1.5rem;
+        margin-bottom: 1.25rem;
+        color: #fff;
+        box-shadow: 0 16px 40px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(59, 130, 246, 0.2);
+    }
+    .adm-login-hero__row {
+        display: flex;
+        align-items: flex-start;
+        gap: 1rem;
+    }
+    .adm-login-hero__icon {
+        width: 48px;
+        height: 48px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.15);
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.25rem;
+        flex-shrink: 0;
+    }
+    .adm-login-hero h1 {
+        font-size: 1.35rem;
+        font-weight: 700;
+        margin: 0 0 0.35rem;
+        color: #fff !important;
+        line-height: 1.25;
+    }
+    .adm-login-hero p {
+        margin: 0;
+        font-size: 0.9rem;
+        color: rgba(255, 255, 255, 0.9);
+        line-height: 1.45;
+    }
+    .adm-login-hero .adm-login-badge {
+        display: inline-block;
+        margin-top: 0.75rem;
+        background: rgba(255, 255, 255, 0.14);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        color: #fff;
+        font-weight: 600;
+        font-size: 0.78rem;
+        padding: 0.35rem 0.75rem;
+        border-radius: 999px;
+    }
+
+    .adm-login-card {
+        border: none;
+        border-radius: 16px;
+        box-shadow: 0 4px 24px rgba(15, 23, 42, 0.08);
+        overflow: hidden;
+        border-top: 4px solid var(--adm-primary);
+        background: #fff;
+    }
+    .adm-login-card .adm-login-card-head {
+        background: linear-gradient(90deg, var(--adm-header-from) 0%, var(--adm-header-to) 100%);
+        color: #1e3a8a;
+        font-weight: 700;
+        padding: 0.85rem 1.25rem;
+        font-size: 0.95rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        border-bottom: 1px solid rgba(37, 99, 235, 0.14);
+    }
+    .adm-login-card .adm-login-card-body {
+        padding: 1.5rem 1.25rem 1.75rem;
+    }
+    @media (min-width: 576px) {
+        .adm-login-card .adm-login-card-body {
+            padding: 1.75rem 1.5rem 2rem;
+        }
+    }
+
+    .adm-login-label {
+        font-weight: 600;
+        color: #334155;
+        font-size: 0.9rem;
+        margin-bottom: 0.4rem;
+    }
+    .adm-login-input {
+        border-radius: 12px;
+        padding: 0.75rem 1rem;
+        border: 1px solid #e2e8f0;
+        font-size: 16px;
+        background: #f8fafc;
+        transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+    }
+    .adm-login-input:focus {
+        border-color: var(--adm-primary);
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+        background-color: #fff;
+    }
+    .adm-login-input::placeholder {
+        color: #94a3b8;
+    }
+
+    .adm-login-submit {
+        width: 100%;
+        padding: 0.88rem 1rem;
+        font-weight: 600;
+        font-size: 1rem;
+        border-radius: 12px;
+        border: none;
+        background: linear-gradient(135deg, var(--adm-primary-bright) 0%, var(--adm-primary) 100%);
+        color: #fff;
+        margin-top: 0.35rem;
+        transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+        box-shadow: 0 4px 16px rgba(37, 99, 235, 0.38);
+    }
+    .adm-login-submit:hover,
+    .adm-login-submit:focus {
+        color: #fff;
+        filter: brightness(1.04);
+        transform: translateY(-1px);
+        box-shadow: 0 8px 24px rgba(37, 99, 235, 0.45);
+    }
+    .adm-login-submit i {
+        margin-right: 0.45rem;
+    }
+
+    .adm-login-note {
+        font-size: 0.8rem;
+        color: #64748b;
+        margin-top: 0.85rem;
+        margin-bottom: 0;
+    }
+    .adm-login-links {
+        text-align: center;
+        margin-top: 1.1rem;
+        padding-top: 1rem;
+        border-top: 1px solid #e2e8f0;
+        font-size: 0.9rem;
+    }
+    .adm-login-links a {
+        color: var(--adm-primary-dark);
+        font-weight: 600;
+        text-decoration: none;
+    }
+    .adm-login-links a:hover {
+        text-decoration: underline;
+        color: #1e40af;
+    }
+    .adm-login-links .sep {
+        color: #cbd5e1;
+        margin: 0 0.5rem;
+    }
+    .adm-visual-card {
+        background: linear-gradient(145deg, #0f172a 0%, #1e3a8a 56%, #1d4ed8 100%);
+        border-radius: 16px;
+        padding: 1rem;
+        color: #fff;
+        box-shadow: 0 16px 40px rgba(15, 23, 42, 0.26);
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        display: flex;
+        flex-direction: column;
+    }
+    .adm-visual-header {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-bottom: 0.85rem;
+    }
+    .adm-visual-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.3rem 0.6rem;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        background: rgba(255, 255, 255, 0.09);
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+    }
+    .adm-logo-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.75rem;
+        margin-bottom: 0.85rem;
+    }
+    .adm-logo-item {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        border-radius: 12px;
+        padding: 0.6rem;
+        text-align: center;
+    }
+    .adm-logo-item img {
+        width: 100%;
+        max-height: 72px;
+        object-fit: contain;
+    }
+    .adm-logo-item .cap {
+        margin-top: 0.35rem;
+        font-size: 0.75rem;
+        color: rgba(255, 255, 255, 0.95);
+        font-weight: 600;
+    }
+    .adm-admission-photo {
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        background: rgba(255, 255, 255, 0.08);
+        margin-bottom: 0.9rem;
+    }
+    .adm-admission-photo img {
+        width: 100%;
+        display: block;
+        aspect-ratio: 16 / 9;
+        object-fit: cover;
+    }
+    .adm-visual-points {
+        margin: 0;
+        padding-left: 1rem;
+        color: rgba(255, 255, 255, 0.92);
+        font-size: 0.84rem;
+        line-height: 1.45;
+    }
+    .adm-visual-points li + li {
+        margin-top: 0.3rem;
+    }
+</style>
+{% endblock %}
+{% block content %}
+<div class="adm-login-shell">
+    <div class="adm-login-layout">
+        <div class="adm-login-main">
+            <div class="adm-login-hero">
+                <div class="adm-login-hero__row">
+                    <div class="adm-login-hero__icon" aria-hidden="true">
+                        <i class="fas fa-file-signature"></i>
+                    </div>
+                    <div>
+                        <h1>Admission — pre-enrollment SIF</h1>
+                        <p>Sign in with your intake login (for example admission year staff) to manage SIF drafts before enrollment.</p>
+                        <span class="adm-login-badge">Same portal as LJIET_Attendance</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="adm-login-card">
+                <div class="adm-login-card-head">
+                    <i class="fas fa-right-to-bracket"></i>
+                    Sign in
+                </div>
+                <div class="adm-login-card-body">
+                    <form method="post" action="{% url 'accounts:admission_login' %}">
+                        {% csrf_token %}
+                        <div class="mb-3">
+                            <label for="adm-username" class="adm-login-label">Username</label>
+                            <input type="text" name="username" id="adm-username" required autofocus class="form-control adm-login-input" placeholder="Institute username" autocomplete="username">
+                        </div>
+                        <div class="mb-4">
+                            <label for="adm-password" class="adm-login-label">Password</label>
+                            <input type="password" name="password" id="adm-password" required class="form-control adm-login-input" placeholder="Password" autocomplete="current-password">
+                        </div>
+                        <button type="submit" class="adm-login-submit">
+                            <i class="fas fa-sign-in-alt"></i> Sign in
+                        </button>
+                        <p class="adm-login-note">Use the username and password issued for your admission intake.</p>
+                    </form>
+                    <div class="adm-login-links">
+                        <a href="{% url 'accounts:change_password' %}"><i class="fas fa-key me-1"></i>Change password</a>
+                        <span class="sep">·</span>
+                        <a href="{% url 'accounts:login' %}">Faculty / admin sign in</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <aside class="adm-visual-card" aria-label="LJ university admission highlights">
+            <div class="adm-visual-header">
+                <span class="adm-visual-badge"><i class="fas fa-graduation-cap"></i> LJ Group</span>
+                <span class="adm-visual-badge"><i class="fas fa-user-check"></i> Admission Desk</span>
+            </div>
+            <div class="adm-logo-grid">
+                <div class="adm-logo-item">
+                    <img src="{% static 'images/ljiet-logo.svg' %}" alt="LJIET logo">
+                    <div class="cap">LJIET</div>
+                </div>
+                <div class="adm-logo-item">
+                    <img src="{% static 'images/lju-logo.svg' %}" alt="LJ University logo">
+                    <div class="cap">LJ University</div>
+                </div>
+            </div>
+            <div class="adm-admission-photo">
+                <img src="{% static 'images/admission-hero.svg' %}" alt="Admission and enrollment illustration">
+            </div>
+            <ul class="adm-visual-points">
+                <li>Fill SIF drafts quickly before student enrollment confirmation.</li>
+                <li>Use intake user/sub-user credentials issued by admission office.</li>
+                <li>Keep Aadhar and mobile details accurate for smooth processing.</li>
+            </ul>
+        </aside>
+    </div>
+</div>
+{% endblock %}

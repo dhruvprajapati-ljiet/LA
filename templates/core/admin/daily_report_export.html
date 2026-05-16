@@ -5,7 +5,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
     <div>
         <h1 class="page-title mb-1">Daily Report (DR)</h1>
-        <p class="page-subtitle mb-0">Phase- and week-wise Excel for faculty load. <strong>Individual week:</strong> one sheet per lecture day plus that week’s Combine tab. <strong>Single / multi-phase summaries:</strong> one Combine tab per global week, plus a final <strong>Combined</strong> tab. Effective load: <strong>0.75</strong> per standard lecture; <strong>ETL</strong> with fewer than 24 students present counts as <strong>0.5</strong>. HOD and Super Admin only.</p>
+        <p class="page-subtitle mb-0">Phase- and week-wise Excel for faculty load. <strong>Individual week:</strong> one sheet per lecture day plus that week’s Combine tab. <strong>Single / multi-phase summaries:</strong> one Combine tab per global week, plus a final <strong>Combined</strong> tab. Standard lectures: <strong>0.75</strong> effective (or per DR rules). <strong>Extra lectures:</strong> by present count — ≤23 → <strong>ELAB</strong> 0.5; 24–48 → <strong>ETL</strong> 0.75; &gt;48 → <strong>ELEC</strong> 1.0. HOD and Super Admin only.</p>
     </div>
     <a href="{% url 'core:admin_dashboard' %}" class="btn btn-outline-app"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>
 </div>
@@ -18,7 +18,7 @@
 
 <div class="card card-app mb-4" style="max-width: 640px;">
     <div class="card-body p-4">
-        <form method="get" action="{% url 'core:daily_report_excel' %}" id="drExportForm">
+        <form method="get" action="{% url 'core:daily_report_excel' %}" id="drExportForm" class="report-export-busy-form">
             {% if is_super_admin %}
             <div class="mb-3">
                 <label class="form-label fw-semibold text-secondary">Department</label>
@@ -44,15 +44,15 @@
                     </label>
                     <label class="d-flex align-items-start gap-2 mb-0">
                         <input type="radio" name="report_scope" value="range_t1_t2" class="form-check-input mt-1" id="scopeT1T2" onchange="toggleDrScope();">
-                        <span><strong>T1 + T2 combined</strong> — all weekly Combine tabs from <strong>T1</strong> then <strong>T2</strong> (global week numbers), plus one <code>Combined</code> tab for both phases.</span>
+                        <span><strong>T1 + T2 combined</strong> — weekly Combine tabs from <strong>T1</strong>, <strong>After T1</strong>, then <strong>T2</strong> (global week order), plus one <code>Combined</code> tab.</span>
                     </label>
                     <label class="d-flex align-items-start gap-2 mb-0">
                         <input type="radio" name="report_scope" value="range_t1_t2_t3" class="form-check-input mt-1" id="scopeT1T2T3" onchange="toggleDrScope();">
-                        <span><strong>T1 + T2 + T3 combined</strong> — same as above for <strong>T1</strong>, <strong>T2</strong>, and <strong>T3</strong>.</span>
+                        <span><strong>T1 + T2 + T3 combined</strong> — includes <strong>After T1</strong> and <strong>After T2</strong> weeks automatically.</span>
                     </label>
                     <label class="d-flex align-items-start gap-2 mb-0">
                         <input type="radio" name="report_scope" value="range_all" class="form-check-input mt-1" id="scopeAll" onchange="toggleDrScope();">
-                        <span><strong>All phases (T1–T4)</strong> — every week in the term, then one <code>Combined</code> tab for the full year range.</span>
+                        <span><strong>All phases (T1 to After T4)</strong> — includes all standard + After phases, with <strong>After T4</strong> covering 3 months from T4 end.</span>
                     </label>
                 </div>
             </div>
@@ -60,8 +60,8 @@
                 <label class="form-label fw-semibold text-secondary">Phase</label>
                 <select name="phase" id="phaseSelect" class="form-select form-select-app" onchange="fillWeeks();">
                     <option value="">Select phase</option>
-                    {% for p in phases %}
-                    <option value="{{ p }}">{{ p }}</option>
+                    {% for p in phase_options %}
+                    <option value="{{ p.value }}">{{ p.label }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -78,7 +78,7 @@
     </div>
 </div>
 <p class="text-secondary small" style="max-width: 720px;">
-    <strong>Semester</strong> in the Excel <strong>SEM</strong> column comes from the department’s Semester field. <strong>Individual week</strong> includes daily detail sheets; other options use weekly Combine layout only (same tables as each week tab in a single-phase export). Global week numbers run T1 then T2 then T3 then T4 without resetting.
+    <strong>Semester</strong> in the Excel <strong>SEM</strong> column comes from the department’s Semester field. <strong>Individual week</strong> includes daily detail sheets; other options use weekly Combine layout only (same tables as each week tab in a single-phase export). Global week numbers run continuously across T and After phases.
 </p>
 <script id="week-map-data" type="application/json">{{ week_map_json|safe }}</script>
 <script id="phase-week-offsets" type="application/json">{{ phase_week_offsets_json|safe }}</script>
@@ -151,4 +151,5 @@ function toggleDrScope() {
     });
 })();
 </script>
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
 {% endblock %}

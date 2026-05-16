@@ -1,0 +1,124 @@
+{% extends 'core/admin/base_admin.html' %}
+{% load static %}
+{% block title %}DR effective load — {{ institute_semester.label }}{% endblock %}
+{% block content %}
+<div class="admin-hero">
+    <div class="d-flex align-items-center gap-3">
+        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
+        <div>
+            <h1 class="page-title mb-1">DR weekly effective load</h1>
+            <p class="page-subtitle mb-0">
+                <strong>{{ institute_semester.label }}</strong>
+                <span class="text-secondary font-monospace small">({{ institute_semester.code }})</span>
+            </p>
+        </div>
+    </div>
+    <a href="{% url 'core:admin_semester_list' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Academic semesters</a>
+</div>
+
+<div class="alert alert-info border-0 mb-4" style="background: rgba(14, 165, 233, 0.1);">
+    <p class="mb-2"><strong>How this works</strong></p>
+    <ul class="mb-0 small">
+        <li>Saving a rule is <strong>instant</strong>. Weekly DR load numbers refresh when staff open the weekly load page or save attendance (not during this form).</li>
+        <li>Rules apply to <strong>Daily Report</strong> (Excel) and <strong>weekly combine / My DR weekly load</strong> when attendance is saved.</li>
+        <li><strong>Min / max students</strong> use the <strong>batch total enrolled</strong> (same as the &quot;Total students&quot; column on the DR). <strong>Both ends are inclusive</strong> (e.g. min 19 and max 35 includes 19 and 35).</li>
+        <li><strong>Slot kind</strong> (TL / PTL / ETL) decides which timetable row the rule applies to; <strong>Name of lecture</strong> is the label written in the Daily Report <strong>Lecture type</strong> column when this rule matches.</li>
+        <li>If <strong>Name of lecture</strong> is left blank, the report shows TL, PTL, or ETL as before.</li>
+        <li>If you add <strong>any</strong> rule for this semester, effective load uses your bands when batch total falls in range for <strong>TL/PTL</strong>. <strong>Extra lectures (ETL)</strong> always use <strong>present headcount</strong>: ≤23 → ELAB 0.5; 24–48 → ETL 0.75; &gt;48 → ELEC 1.0. If no band matches a regular slot, the legacy 0.75 applies.</li>
+        <li>If this semester has <strong>no</strong> rules, behaviour stays the legacy default.</li>
+    </ul>
+</div>
+
+<div class="card admin-card mb-4">
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <span>{% if edit_rule %}Edit rule{% else %}Add rule{% endif %}</span>
+        {% if edit_rule %}
+        <a href="{% url 'core:admin_dr_effective_load_rules' institute_semester.pk %}" class="btn btn-sm btn-outline-secondary">Cancel edit</a>
+        {% endif %}
+    </div>
+    <div class="card-body p-4">
+        <form method="post" class="row g-3 align-items-end">
+            {% csrf_token %}
+            {% if edit_rule %}
+            <input type="hidden" name="update_rule" value="1">
+            <input type="hidden" name="rule_id" value="{{ edit_rule.pk }}">
+            {% else %}
+            <input type="hidden" name="add_rule" value="1">
+            {% endif %}
+            <div class="col-lg-3 col-md-6">
+                <label class="form-label fw-semibold">Slot kind (TL / PTL / ETL)</label>
+                <select name="lecture_type" class="form-select form-select-app" required>
+                    {% for val, label in lecture_type_choices %}
+                    <option value="{{ val }}" {% if edit_rule and edit_rule.lecture_type == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-lg-4 col-md-6">
+                <label class="form-label fw-semibold">Name of lecture <span class="text-secondary fw-normal">(Daily Report column)</span></label>
+                <input type="text" name="name_of_lecture" class="form-control form-control-app" maxlength="120" placeholder="e.g. Regular theory — large batch" value="{{ edit_rule.name_of_lecture|default:'' }}">
+                <div class="form-text small">Shown in DR when this rule matches; optional.</div>
+            </div>
+            <div class="col-lg-1 col-md-3 col-6">
+                <label class="form-label fw-semibold">Min <span class="text-secondary small">(incl.)</span></label>
+                <input type="number" name="batch_strength_min" class="form-control form-control-app" min="0" required value="{% if edit_rule %}{{ edit_rule.batch_strength_min }}{% else %}0{% endif %}">
+            </div>
+            <div class="col-lg-1 col-md-3 col-6">
+                <label class="form-label fw-semibold">Max <span class="text-secondary small">(incl.)</span></label>
+                <input type="number" name="batch_strength_max" class="form-control form-control-app" min="0" placeholder="—" {% if edit_rule and edit_rule.batch_strength_max is not None %}value="{{ edit_rule.batch_strength_max }}"{% endif %}>
+                <div class="form-text small">Blank = no max.</div>
+            </div>
+            <div class="col-lg-2 col-md-6">
+                <label class="form-label fw-semibold">Effective load</label>
+                <input type="text" name="effective_load" class="form-control form-control-app" required placeholder="e.g. 0.75" {% if edit_rule %}value="{{ edit_rule.effective_load }}"{% endif %}>
+            </div>
+            <div class="col-lg-1 col-md-6">
+                {% if edit_rule %}
+                <button type="submit" class="btn btn-primary-app w-100"><i class="fas fa-save me-1"></i> Save</button>
+                {% else %}
+                <button type="submit" class="btn btn-primary-app w-100"><i class="fas fa-plus me-1"></i> Add</button>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card admin-card">
+    <div class="card-header">Rules for this semester</div>
+    <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>Slot kind</th>
+                    <th>Name of lecture</th>
+                    <th class="text-end">Min <span class="text-secondary small">(incl.)</span></th>
+                    <th class="text-end">Max <span class="text-secondary small">(incl.)</span></th>
+                    <th class="text-end">Effective load</th>
+                    <th class="text-end">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in rules %}
+                <tr {% if edit_rule and edit_rule.pk == r.pk %}class="table-primary bg-opacity-10"{% endif %}>
+                    <td class="fw-medium">{{ r.get_lecture_type_display }}</td>
+                    <td>{% if r.name_of_lecture %}{{ r.name_of_lecture }}{% else %}<span class="text-secondary">—</span>{% endif %}</td>
+                    <td class="text-end">{{ r.batch_strength_min }}</td>
+                    <td class="text-end">{% if r.batch_strength_max is not None %}{{ r.batch_strength_max }}{% else %}<span class="text-secondary">—</span>{% endif %}</td>
+                    <td class="text-end font-monospace">{{ r.effective_load }}</td>
+                    <td class="text-end text-nowrap">
+                        <a href="{% url 'core:admin_dr_effective_load_rules' institute_semester.pk %}?edit={{ r.pk }}" class="btn btn-sm btn-outline-primary me-1">Edit</a>
+                        <form method="post" class="d-inline" onsubmit="return confirm('Delete this rule?');">
+                            {% csrf_token %}
+                            <input type="hidden" name="delete_rule" value="1">
+                            <input type="hidden" name="rule_id" value="{{ r.pk }}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                        </form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="text-center text-secondary py-4">No rules yet — legacy DR load (0.75 / ETL) applies for this semester.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

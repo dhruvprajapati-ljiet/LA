@@ -25,7 +25,7 @@
         body { background: #f1f5f9; min-height: 100vh; min-height: 100dvh; overflow-x: hidden; }
 
         /* Mobile: safe area and touch-friendly */
-        @media (max-width: 991.98px) {
+        @media (max-width: 767.98px) {
             .main-content { padding: 1rem !important; }
             .page-title { font-size: 1.35rem !important; }
             .page-subtitle { font-size: 0.875rem !important; }
@@ -141,9 +141,12 @@
             border-radius: 10px;
             font-weight: 500;
             font-size: 0.9rem;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            opacity: 0;
-            animation: slideInLeft 0.4s ease forwards;
+            transition: color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            .sidebar-link {
+                animation: slideInLeft 0.35s ease forwards;
+            }
         }
         .sidebar-link:nth-child(1) { animation-delay: 0.05s; }
         .sidebar-link:nth-child(2) { animation-delay: 0.1s; }
@@ -179,13 +182,13 @@
         .app-sidebar .faculty-dept-switcher .form-select {
             font-size: 0.85rem;
         }
-        @media (max-width: 1199.98px) {
+        @media (max-width: 991.98px) {
             .sidebar-link { font-size: 0.875rem; padding: 0.55rem 0.85rem; }
         }
 
         @keyframes slideInLeft {
-            from { opacity: 0; transform: translateX(-15px); }
-            to { opacity: 1; transform: translateX(0); }
+            from { transform: translateX(-12px); }
+            to { transform: translateX(0); }
         }
 
         /* Main content */
@@ -407,6 +410,42 @@
         img, video, canvas { max-width: 100%; height: auto; }
         iframe { max-width: 100%; }
 
+        /* --- Global: mobile / tablet — wide tables & SIF (all modules) --- */
+        .main-content .sif-table-wrap,
+        .main-content .table-responsive {
+            max-width: 100%;
+        }
+        @media (max-width: 991.98px) {
+            .main-content .sif-table-wrap,
+            .main-content .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                overscroll-behavior-x: contain;
+            }
+        }
+        .main-content .sif-panel,
+        .main-content .sif-studio {
+            max-width: 100%;
+            min-width: 0;
+        }
+        @media (max-width: 991.98px) {
+            .main-content .sif-table { font-size: 0.78rem; }
+            .main-content .sif-table .form-control,
+            .main-content .sif-table .form-control-sm,
+            .main-content .sif-table select.form-control,
+            .main-content .sif-table textarea.form-control {
+                font-size: 0.78rem !important;
+                min-height: 2.25rem;
+            }
+        }
+        @media (max-width: 575.98px) {
+            .main-content .sif-table { font-size: 0.72rem; }
+            .main-content .sif-table td,
+            .main-content .sif-table th {
+                padding: 0.22rem 0.32rem;
+            }
+        }
+
         /* Navbar: never overflow small screens; account menu bundles on compact widths */
         .app-navbar .navbar-toolbar-desktop .btn-logout {
             min-height: 2.25rem;
@@ -452,11 +491,12 @@
     <nav class="navbar navbar-expand-lg app-navbar sticky-top">
         <div class="container-fluid px-2 px-sm-3 px-lg-4 d-flex flex-wrap align-items-center">
             {% if user.is_authenticated and sidebar_links %}
-            <button class="btn btn-link text-white p-2 d-lg-none me-1 flex-shrink-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarOffcanvas" aria-label="Open menu">
-                <i class="fas fa-bars fa-lg"></i>
+            <button class="btn btn-link text-white p-2 d-md-none me-1 flex-shrink-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarOffcanvas" aria-label="Open navigation menu">
+                <i class="fas fa-bars fa-lg" aria-hidden="true"></i><span class="visually-hidden">Menu</span>
             </button>
             {% endif %}
-            <a class="navbar-brand d-flex align-items-center gap-2 flex-shrink-1 me-auto" href="{% url 'accounts:role_redirect' %}">
+            <a class="navbar-brand d-flex align-items-center gap-2 flex-shrink-1 me-auto"
+               href="{% if user.is_authenticated %}{% url 'accounts:role_redirect' %}{% elif request.resolver_match and request.resolver_match.url_name == 'admission_login' %}{% url 'accounts:admission_login' %}{% else %}{% url 'accounts:login' %}{% endif %}">
                 <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="navbar-brand-logo flex-shrink-0">
                 <span class="text-truncate">LJIET_Attendance</span>
             </a>
@@ -536,13 +576,30 @@
                 <span>{{ item.label }}</span>
             </a>
             {% endfor %}
+            {% if is_admission and admission_intake %}
+            <div class="mt-3 pt-3 border-top border-secondary">
+                <div class="text-white-50 small text-uppercase mb-2" style="font-size:0.65rem;letter-spacing:0.06em;">SIF first 5</div>
+                <div class="d-flex flex-wrap gap-1">
+                    {% with ay=admission_intake %}
+                    <span class="badge rounded-pill {% if ay.sif_page_1_locked %}bg-danger{% else %}bg-success{% endif %}" title="Page 1">P1</span>
+                    <span class="badge rounded-pill {% if ay.sif_page_2_locked %}bg-danger{% else %}bg-success{% endif %}" title="Page 2">P2</span>
+                    <span class="badge rounded-pill {% if ay.sif_page_3_locked %}bg-danger{% else %}bg-success{% endif %}" title="Page 3">P3</span>
+                    <span class="badge rounded-pill {% if ay.sif_page_4_locked %}bg-danger{% else %}bg-success{% endif %}" title="Page 4">P4</span>
+                    <span class="badge rounded-pill {% if ay.sif_page_5_locked %}bg-danger{% else %}bg-success{% endif %}" title="Page 5">P5</span>
+                    {% endwith %}
+                </div>
+                {% if admission_can_manage_users %}
+                <a href="{% url 'core:admission_manage_users' %}#sif-first-five-locks" class="btn btn-sm btn-outline-light mt-2 w-100 py-1 text-decoration-none">Lock / unlock</a>
+                {% endif %}
+            </div>
+            {% endif %}
         </div>
     </div>
     {% endif %}
 
     <div class="d-flex">
         {% if user.is_authenticated and sidebar_links %}
-        <aside class="app-sidebar d-none d-lg-block flex-shrink-0">
+        <aside class="app-sidebar d-none d-md-block flex-shrink-0">
             {% if faculty_department_choices %}
             <form method="post" action="{% url 'core:faculty_select_department' %}" class="faculty-dept-switcher mb-3">
                 {% csrf_token %}
@@ -562,6 +619,23 @@
                     <span>{{ item.label }}</span>
                 </a>
                 {% endfor %}
+                {% if is_admission and admission_intake %}
+                <div class="mt-3 pt-3 border-top border-secondary px-1">
+                    <div class="text-white-50 small text-uppercase mb-2" style="font-size:0.65rem;letter-spacing:0.06em;">SIF first 5</div>
+                    <div class="d-flex flex-wrap gap-1">
+                        {% with ay=admission_intake %}
+                        <span class="badge rounded-pill {% if ay.sif_page_1_locked %}bg-danger{% else %}bg-success{% endif %}" title="Page 1">P1</span>
+                        <span class="badge rounded-pill {% if ay.sif_page_2_locked %}bg-danger{% else %}bg-success{% endif %}" title="Page 2">P2</span>
+                        <span class="badge rounded-pill {% if ay.sif_page_3_locked %}bg-danger{% else %}bg-success{% endif %}" title="Page 3">P3</span>
+                        <span class="badge rounded-pill {% if ay.sif_page_4_locked %}bg-danger{% else %}bg-success{% endif %}" title="Page 4">P4</span>
+                        <span class="badge rounded-pill {% if ay.sif_page_5_locked %}bg-danger{% else %}bg-success{% endif %}" title="Page 5">P5</span>
+                        {% endwith %}
+                    </div>
+                    {% if admission_can_manage_users %}
+                    <a href="{% url 'core:admission_manage_users' %}#sif-first-five-locks" class="btn btn-sm btn-outline-light mt-2 w-100 py-1 text-decoration-none">Lock / unlock</a>
+                    {% endif %}
+                </div>
+                {% endif %}
             </nav>
         </aside>
         {% endif %}

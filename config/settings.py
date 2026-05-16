@@ -4,15 +4,46 @@ Django settings for LJIET_Attendance.
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 _env_path = BASE_DIR / '.env'
-load_dotenv(dotenv_path=str(_env_path))
+# Project .env should win over pre-set OS env (e.g. stale ALLOWED_HOSTS=localhost breaks LAN IP access).
+load_dotenv(dotenv_path=str(_env_path), override=True)
 
-SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-change-in-production-attendance-portal')
+_DEFAULT_INSECURE_SECRET_KEY = 'django-insecure-change-in-production-attendance-portal'
+SECRET_KEY = os.environ.get('SECRET_KEY', _DEFAULT_INSECURE_SECRET_KEY)
 DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
-ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', '*,localhost,127.0.0.1,192.168.1.11').split(',') if h.strip()]
+
+# Host header validation. For phone on same Wi‑Fi: run `runserver 0.0.0.0:8000` and either list your
+# PC's LAN IP in ALLOWED_HOSTS or set DEV_ALLOW_ALL_HOSTS=1 (DEBUG=True only; never in production).
+# Default includes localhost; LAN IP below is merged in DEBUG so phone access works even if .env lists only localhost.
+_DEFAULT_ALLOWED_HOSTS = 'localhost,127.0.0.1'
+_EXTRA_DEBUG_ALLOWED_HOSTS = ('10.13.196.17',)
+_allowed_raw = (os.environ.get('ALLOWED_HOSTS', _DEFAULT_ALLOWED_HOSTS) or _DEFAULT_ALLOWED_HOSTS).strip()
+_dev_allow_all_hosts = os.environ.get('DEV_ALLOW_ALL_HOSTS', '').lower() in ('true', '1', 'yes')
+if DEBUG and (_dev_allow_all_hosts or _allowed_raw == '*'):
+    ALLOWED_HOSTS = ['*']
+else:
+    ALLOWED_HOSTS = [h.strip() for h in _allowed_raw.split(',') if h.strip()]
+    if DEBUG and '*' not in ALLOWED_HOSTS:
+        for h in _EXTRA_DEBUG_ALLOWED_HOSTS:
+            if h and h not in ALLOWED_HOSTS:
+                ALLOWED_HOSTS.append(h)
+if not DEBUG and '*' in ALLOWED_HOSTS:
+    raise ImproperlyConfigured('ALLOWED_HOSTS must not contain "*" when DEBUG=False.')
+
+# Django 4+ / HTTPS: full origin URLs, e.g. https://youruser.pythonanywhere.com
+_csrf_trusted = os.environ.get('CSRF_TRUSTED_ORIGINS', '').strip()
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf_trusted.split(',') if o.strip()]
+
+if not DEBUG:
+    if SECRET_KEY == _DEFAULT_INSECURE_SECRET_KEY or len(SECRET_KEY) < 40:
+        raise ImproperlyConfigured(
+            'Production requires SECRET_KEY in the environment: at least 40 random '
+            'characters, never the repository default.'
+        )
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -68,6 +99,10 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
+        # Reduce "database is locked" under concurrent access or heavy rebuilds (e.g. DR cache refresh).
+        'OPTIONS': {
+            'timeout': 30,
+        },
     }
 }
 
@@ -94,13 +129,36 @@ MEDIA_ROOT = BASE_DIR / 'media'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Security (production)
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+# CSRF cookie stays HttpOnly=False (Django default) so JS can read it for AJAX if needed.
+CSRF_COOKIE_SAMESITE = 'Lax'
+
 if not DEBUG:
-    SECURE_SSL_REDIRECT = os.environ.get('SECURE_SSL_REDIRECT', 'False').lower() in ('true', '1')
+    # PythonAnywhere (and similar) terminate TLS upstream; trust X-Forwarded-Proto.
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    _ssl_redir = os.environ.get('SECURE_SSL_REDIRECT', 'true').strip().lower()
+    SECURE_SSL_REDIRECT = _ssl_redir in ('true', '1', 'yes', 'on')
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_BROWSER_XSS_FILTER = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = 'DENY'
+    SECURE_REFERRER_POLICY = 'same-origin'
+
+    _hsts_raw = os.environ.get('SECURE_HSTS_SECONDS', '31536000').strip().lower()
+    if _hsts_raw in ('0', 'false', 'off', ''):
+        SECURE_HSTS_SECONDS = 0
+    else:
+        try:
+            SECURE_HSTS_SECONDS = max(0, int(_hsts_raw))
+        except ValueError:
+            SECURE_HSTS_SECONDS = 31536000
+    if SECURE_HSTS_SECONDS:
+        _inc = os.environ.get('SECURE_HSTS_INCLUDE_SUBDOMAINS', 'false').strip().lower()
+        SECURE_HSTS_INCLUDE_SUBDOMAINS = _inc in ('true', '1', 'yes', 'on')
+        _preload = os.environ.get('SECURE_HSTS_PRELOAD', 'false').strip().lower()
+        SECURE_HSTS_PRELOAD = _preload in ('true', '1', 'yes', 'on')
 
 # Logging
 LOGGING = {
@@ -132,6 +190,21 @@ EXAM_DR_PAPER_SETTING_COLUMNS = {
 # On by default on live; set EXAM_PORTAL_BULK_COMPLETE=0 (or false/no/off) to hide the button.
 _EXAM_BULK_RAW = os.environ.get('EXAM_PORTAL_BULK_COMPLETE', '1').strip().lower()
 EXAM_PORTAL_BULK_COMPLETE = _EXAM_BULK_RAW not in ('0', 'false', 'no', 'off')
+
+# SIF full-PDF disk cache (BASE_DIR/.cache/sif_pdf/). Each PDF can be multi‑MB; on
+# PythonAnywhere free tier this fills the 512 MB quota quickly. Default: enabled
+# only when DEBUG=True (local dev). Set SIF_PDF_DISK_CACHE=1 to force on, or =0
+# to force off (recommended on free PA even if DEBUG were True).
+_sif_disk_raw = os.environ.get('SIF_PDF_DISK_CACHE', '').strip().lower()
+if _sif_disk_raw in ('1', 'true', 'yes', 'on'):
+    SIF_PDF_DISK_CACHE = True
+elif _sif_disk_raw in ('0', 'false', 'no', 'off'):
+    SIF_PDF_DISK_CACHE = False
+else:
+    SIF_PDF_DISK_CACHE = DEBUG
+
+# Optional: where ``backup_sqlite`` writes copies (default BASE_DIR/backups).
+SQLITE_BACKUP_DIR = Path(os.environ.get('SQLITE_BACKUP_DIR', str(BASE_DIR / 'backups')))
 
 # Email (for attendance notifications and mentor reports)
 # Development: emails printed to console. Production: set EMAIL_BACKEND to smtp.

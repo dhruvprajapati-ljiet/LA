@@ -61,6 +61,33 @@ def sidebar_links(request):
             _make_link(request, 'Faculties', 'core:faculty_list', 'fa-chalkboard-teacher', 'faculty_list'),
             _make_link(request, 'Generate credentials', 'core:generate_credentials_choice', 'fa-key', 'generate_credentials_choice'),
             _make_link(request, 'Students', 'core:student_list', 'fa-user-graduate', 'student_list'),
+            _make_link(
+                request,
+                'SIF bulk import',
+                'core:admin_sif_bulk_import',
+                'fa-file-import',
+                'admin_sif_bulk_import',
+                active_name_extra=('admin_sif_import_personal', 'admin_sif_import_mooc'),
+            ),
+            _make_link(
+                request,
+                'SIF students',
+                'core:admin_sif_students',
+                'fa-id-card',
+                'admin_sif_students',
+                active_name_extra=(
+                    'admin_sif_student_detail',
+                    'admin_sif_student_pdf',
+                    'admin_sif_student_view',
+                ),
+            ),
+            _make_link(
+                request,
+                'SIF lock/unlock',
+                'core:admin_sif_lock_settings',
+                'fa-lock',
+                'admin_sif_lock_settings',
+            ),
             _make_link(request, 'Schedule', 'core:schedule_list', 'fa-calendar-alt', 'schedule_list'),
             _make_link(request, 'Upload Timetable', 'core:upload_timetable', 'fa-file-upload', 'upload_timetable'),
             _make_link(request, 'Term Phases', 'core:term_phases', 'fa-calendar-week', 'term_phases'),
@@ -139,6 +166,20 @@ def sidebar_links(request):
                     ),
                 )
                 exam_nav_idx = 5
+            try:
+                _stu_ix = next(i for i, l in enumerate(links) if l.get('active_name') == 'student_list')
+            except StopIteration:
+                _stu_ix = 7
+            links.insert(
+                _stu_ix + 1,
+                _make_link(
+                    request,
+                    'Admission years',
+                    'core:admin_admission_years',
+                    'fa-clipboard-list',
+                    'admin_admission_years',
+                ),
+            )
             links.insert(
                 exam_nav_idx,
                 _make_link(
@@ -206,9 +247,20 @@ def sidebar_links(request):
             lock_idx = next((i for i, l in enumerate(links) if l.get('active_name') == 'attendance_lock_setting'), 12)
             links.insert(lock_idx + 1, _make_link(request, 'Lock Admin Access', 'core:hod_lock_admin_weeks', 'fa-user-lock', 'hod_lock_admin_weeks'))
             links.insert(lock_idx + 2, _make_link(request, 'Doubt requests', 'core:hod_doubt_requests', 'fa-comments', 'hod_doubt_requests'))
+            links.insert(
+                lock_idx + 3,
+                _make_link(
+                    request,
+                    'Project requests',
+                    'core:hod_project_requests',
+                    'fa-diagram-project',
+                    'hod_project_requests',
+                    active_name_extra=('hod_project_request_review', 'hod_project_request_delete'),
+                ),
+            )
             if _hod_dept_for_elr and getattr(_hod_dept_for_elr, 'faculty_show_extra_lecture_requests', True):
                 links.insert(
-                    lock_idx + 3,
+                    lock_idx + 4,
                     _make_link(
                         request,
                         'Extra lecture requests',
@@ -218,25 +270,62 @@ def sidebar_links(request):
                         active_name_extra=('hod_extra_lecture_request_review',),
                     ),
                 )
+        try:
+            ci = next(i for i, l in enumerate(links) if l.get('active_name') == 'compile_attendance')
+        except StopIteration:
+            ci = 0
+        insert_after_compile = 1
         if role == 'hod' or is_super_admin:
-            try:
-                ci = next(i for i, l in enumerate(links) if l.get('active_name') == 'compile_attendance')
-            except StopIteration:
-                ci = 0
             links.insert(
-                ci + 1,
+                ci + insert_after_compile,
                 _make_link(request, 'Daily Report', 'core:daily_report_export', 'fa-file-download', 'daily_report_export'),
             )
+            insert_after_compile += 1
+        from core.semester_scope import can_access_dr_weekly_load_report
+
+        if can_access_dr_weekly_load_report(request):
             links.insert(
-                ci + 2,
-                _make_link(request, 'DR weekly load', 'core:admin_faculty_teaching_ds_load', 'fa-balance-scale', 'admin_faculty_teaching_ds_load'),
+                ci + insert_after_compile,
+                _make_link(
+                    request,
+                    'DR weekly load',
+                    'core:admin_faculty_teaching_ds_load',
+                    'fa-balance-scale',
+                    'admin_faculty_teaching_ds_load',
+                    active_name_extra=('admin_faculty_teaching_ds_load_excel', 'admin_faculty_teaching_ds_load_excel_detail'),
+                ),
             )
+            insert_after_compile += 1
+            links.insert(
+                ci + insert_after_compile,
+                _make_link(
+                    request,
+                    'Risky DR report',
+                    'core:admin_risky_dr_report',
+                    'fa-exclamation-triangle',
+                    'admin_risky_dr_report',
+                ),
+            )
+            insert_after_compile += 1
+        from core.semester_scope import is_semester_super_admin
+        if role == 'hod' or is_super_admin or is_semester_super_admin(request):
             try:
                 pi = next(i for i, l in enumerate(links) if l.get('active_name') == 'admin_performance_students')
             except StopIteration:
                 pi = len(links) - 1
             links.insert(
                 pi + 1,
+                _make_link(
+                    request,
+                    'Export student data',
+                    'core:admin_export_student_data',
+                    'fa-file-export',
+                    'admin_export_student_data',
+                    active_name_extra=('admin_export_student_data_csv', 'admin_export_student_data_excel'),
+                ),
+            )
+            links.insert(
+                pi + 2,
                 _make_link(request, 'Management', 'core:admin_faculty_portal_management', 'fa-sliders-h', 'admin_faculty_portal_management'),
             )
         from core.views import get_admin_department
@@ -762,6 +851,7 @@ def sidebar_links(request):
             'show_extra_lecture_requests': getattr(dept, 'faculty_show_extra_lecture_requests', True) if dept else True,
             'show_mentorship': getattr(dept, 'faculty_show_mentorship', True) if dept else True,
             'show_doubt': getattr(dept, 'faculty_show_doubt_solving', True) if dept else True,
+            'show_project': getattr(dept, 'faculty_show_project_solving', False) if dept else False,
             'show_dr_load': getattr(dept, 'faculty_show_dr_weekly_load', True) if dept else True,
             'show_mark_analytics': getattr(dept, 'faculty_show_mark_analytics', True) if dept else True,
             'show_marks_report': getattr(dept, 'faculty_show_marks_report', True) if dept else True,
@@ -801,6 +891,8 @@ def sidebar_links(request):
             )
         if flags['show_doubt']:
             links.append(_make_link(request, 'Doubt solving', 'core:faculty_doubt_solving', 'fa-comments', 'faculty_doubt_solving'))
+        if flags['show_project']:
+            links.append(_make_link(request, 'Project solving', 'core:faculty_project_solving', 'fa-diagram-project', 'faculty_project_solving'))
         if flags['show_dr_load']:
             links.append(_make_link(request, 'My DR weekly load', 'core:faculty_dr_load', 'fa-chart-bar', 'faculty_dr_load'))
         if flags['show_mentorship']:
@@ -813,7 +905,10 @@ def sidebar_links(request):
                     'core:faculty_sif_students',
                     'fa-id-card',
                     'faculty_sif_students',
-                    active_name_extra=('faculty_sif_student_detail',),
+                    active_name_extra=(
+                        'faculty_sif_student_detail',
+                        'faculty_sif_student_view',
+                    ),
                 )
             )
         if flags['show_risk_student_info']:
@@ -903,6 +998,57 @@ def sidebar_links(request):
             'faculty_exam_context_department': exam_dept,
             'faculty_department_selected': dept_selected,
             'faculty_department_choices': dept_choices,
+            'is_admission': False,
+        }
+    if role == 'admission':
+        can_manage_adm_users = False
+        try:
+            can_manage_adm_users = bool(getattr(request.user.role_profile, 'admission_can_manage_users', False))
+        except Exception:
+            can_manage_adm_users = False
+        links = [
+            _make_link(
+                request,
+                'History',
+                'core:admission_dashboard',
+                'fa-clipboard-list',
+                'admission_dashboard',
+                active_name_extra=(
+                    'admission_draft_new',
+                    'admission_draft_edit',
+                    'admission_draft_delete',
+                    'admission_draft_print',
+                    'admission_draft_pdf',
+                ),
+            ),
+            _make_link(request, 'New draft', 'core:admission_draft_new', 'fa-plus-circle', 'admission_draft_new'),
+        ]
+        if can_manage_adm_users:
+            links.append(
+                _make_link(
+                    request,
+                    'Manage users',
+                    'core:admission_manage_users',
+                    'fa-user-plus',
+                    'admission_manage_users',
+                )
+            )
+        admission_year = None
+        try:
+            admission_year = request.user.role_profile.admission_year
+        except Exception:
+            pass
+        return {
+            'sidebar_links': links,
+            'is_super_admin': False,
+            'faculty_portal_flags': None,
+            'is_exam_admin': False,
+            'is_exam_coordination': False,
+            'faculty_working_department': None,
+            'faculty_department_choices': [],
+            'is_admission': True,
+            'admission_intake': admission_year,
+            'admission_can_manage_users': can_manage_adm_users,
         }
     if role == 'student':
         links = [
@@ -917,6 +1063,7 @@ def sidebar_links(request):
             'is_exam_coordination': False,
             'faculty_working_department': None,
             'faculty_department_choices': [],
+            'is_admission': False,
         }
     return {
         'sidebar_links': links,
@@ -926,4 +1073,5 @@ def sidebar_links(request):
         'is_exam_coordination': False,
         'faculty_working_department': None,
         'faculty_department_choices': [],
+        'is_admission': False,
     }

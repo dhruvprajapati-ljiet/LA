@@ -1,0 +1,122 @@
+{% load sif_tags %}
+{% comment %}
+Masthead + five admission-style sheet blocks (personal 1–4 + mentor).
+Expects: admission_sif_form_title, blocks, admission_sif_page_total (merit/name/dept/generated hidden from PDF masthead by request).
+{% endcomment %}
+<div class="sif-masthead">
+    <p class="sif-form-title">{{ admission_sif_form_title }}</p>
+</div>
+
+{% for block in blocks %}
+<div class="block" id="sif-view-p{{ forloop.counter }}">
+    <div class="{% if block.preset == 'mentor' or block.key == '5_5_mentor_details_u' %}block__sheet-wide{% else %}block__sheet{% endif %}">
+    <div class="sif-section-head">
+        <h2>{{ block.display_heading }}</h2>
+    </div>
+    {% if block.display_subheading %}
+    <p class="sif-section-sub">{{ block.display_subheading }}</p>
+    {% endif %}
+    {% if block.show_photo %}
+    <div class="sif-photo-strip-wrap">
+    <table class="sif-photo-strip" aria-label="Passport photographs">
+        {# Row width treated as 12 units: 0.5 margin | 3 photo | 1 gap | 3 photo | 1 gap | 3 photo | 0.5 margin #}
+        <colgroup>
+            <col class="sif-photo-col-margin" span="1">
+            <col class="sif-photo-col-slot" span="1">
+            <col class="sif-photo-col-gap" span="1">
+            <col class="sif-photo-col-slot" span="1">
+            <col class="sif-photo-col-gap" span="1">
+            <col class="sif-photo-col-slot" span="1">
+            <col class="sif-photo-col-margin" span="1">
+        </colgroup>
+        <tbody>
+        <tr>
+            <td class="sif-photo-gutter" width="4.167%">&#8203;</td>
+            <td class="sif-photo-slot" width="25%">
+                <table class="sif-photo-frame-wrap" cellspacing="0" cellpadding="0">
+                <tbody><tr><td class="sif-photo-frame-cell">
+                    Father<span class="sif-photo-hint">Affix passport photograph<br>35 × 45 mm</span>
+                </td></tr></tbody>
+                </table>
+            </td>
+            <td class="sif-photo-gutter" width="8.333%">&#8203;</td>
+            <td class="sif-photo-slot" width="25%">
+                <table class="sif-photo-frame-wrap" cellspacing="0" cellpadding="0">
+                <tbody><tr><td class="sif-photo-frame-cell">
+                    Mother<span class="sif-photo-hint">Affix passport photograph<br>35 × 45 mm</span>
+                </td></tr></tbody>
+                </table>
+            </td>
+            <td class="sif-photo-gutter" width="8.333%">&#8203;</td>
+            <td class="sif-photo-slot" width="25%">
+                <table class="sif-photo-frame-wrap" cellspacing="0" cellpadding="0">
+                <tbody><tr><td class="sif-photo-frame-cell">
+                    Student<span class="sif-photo-hint">Affix passport photograph<br>35 × 45 mm</span>
+                </td></tr></tbody>
+                </table>
+            </td>
+            <td class="sif-photo-gutter" width="4.167%">&#8203;</td>
+        </tr>
+        <tr class="sif-photo-sign-row">
+            <td class="sif-photo-gutter" width="4.167%">&#8203;</td>
+            <td class="sif-photo-slot sif-photo-sign-slot" width="25%">
+                <table class="sif-photo-sign-stack" cellspacing="0" cellpadding="0"><tbody>
+                    <tr><td class="sif-photo-sign-label">Father's Signature</td></tr>
+                    <tr><td class="sif-photo-sign-area"></td></tr>
+                </tbody></table>
+            </td>
+            <td class="sif-photo-gutter" width="8.333%">&#8203;</td>
+            <td class="sif-photo-slot sif-photo-sign-slot" width="25%">
+                <table class="sif-photo-sign-stack" cellspacing="0" cellpadding="0"><tbody>
+                    <tr><td class="sif-photo-sign-label">Mother's Signature</td></tr>
+                    <tr><td class="sif-photo-sign-area"></td></tr>
+                </tbody></table>
+            </td>
+            <td class="sif-photo-gutter" width="8.333%">&#8203;</td>
+            <td class="sif-photo-slot sif-photo-sign-slot" width="25%">
+                <table class="sif-photo-sign-stack" cellspacing="0" cellpadding="0"><tbody>
+                    <tr><td class="sif-photo-sign-label">Student's Signature</td></tr>
+                    <tr><td class="sif-photo-sign-area"></td></tr>
+                </tbody></table>
+            </td>
+            <td class="sif-photo-gutter" width="4.167%">&#8203;</td>
+        </tr>
+        </tbody>
+    </table>
+    </div>
+    {% endif %}
+    <table class="sif {% if block.preset == 'personal' %}sif-print-personal{% elif block.preset == 'mentor' or block.key == '5_5_mentor_details_u' %}sif-print-mentor{% endif %}">
+        {% if block.preset == 'personal' %}
+        <thead class="sif-print-coldef">
+            <tr>
+                <td width="4%">&#8203;</td>
+                <td width="38%">&#8203;</td>
+                <td width="58%">&#8203;</td>
+            </tr>
+        </thead>
+        {% endif %}
+        <tbody>
+        {% for row in block.rows %}
+        <tr>
+            {% for cell in row.cells %}
+                {% if cell.skip %}
+                {% elif cell.editable %}
+                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}"{% if cell.pdf_col_width %} width="{{ cell.pdf_col_width }}"{% endif %}{% if cell.pdf_td_style %} style="{{ cell.pdf_td_style }}"{% endif %} class="value-cell sif-excel-col-{{ cell.c }}{% if cell.adm_print_personal_cls %} {{ cell.adm_print_personal_cls }}{% endif %}">{{ cell.value|default:""|sif_multivalue_lines }}</td>
+                {% elif cell.has_border or cell.text %}
+                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}"{% if cell.pdf_col_width %} width="{{ cell.pdf_col_width }}"{% endif %}{% if cell.pdf_td_style %} style="{{ cell.pdf_td_style }}"{% endif %} class="{% if cell.text and not cell.editable %}label-cell{% else %}plain-cell{% endif %} sif-excel-col-{{ cell.c }}{% if cell.adm_print_personal_cls %} {{ cell.adm_print_personal_cls }}{% endif %}">{{ cell.text }}</td>
+                {% else %}
+                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}"{% if cell.pdf_col_width %} width="{{ cell.pdf_col_width }}"{% endif %}{% if cell.pdf_td_style %} style="{{ cell.pdf_td_style }}"{% endif %} class="sif-excel-col-{{ cell.c }}{% if cell.adm_print_personal_cls %} {{ cell.adm_print_personal_cls }}{% endif %}">{{ cell.text }}</td>
+                {% endif %}
+            {% endfor %}
+        </tr>
+        {% endfor %}
+        </tbody>
+        <tfoot class="sif-print-tfoot">
+        <tr>
+            <td colspan="{% if block.preset == 'personal' %}3{% elif block.mentor_footer_colspan %}{{ block.mentor_footer_colspan }}{% else %}99{% endif %}"{% if block.mentor_footer_colspan %} style="width: 100%; -pdf-keep-in-frame-mode: overflow;"{% endif %}>— {{ block.index }} of {{ admission_sif_page_total }} —</td>
+        </tr>
+        </tfoot>
+    </table>
+    </div>
+</div>
+{% endfor %}

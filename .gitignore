@@ -16,6 +16,8 @@ logs/
 db.sqlite3
 media/
 staticfiles/
+.cache/
+backups/
 
 # IDE
 .idea/
@@ -26,3 +28,4 @@ staticfiles/
 
 # Local spreadsheets / exports (keep out of git)
 *.xlsx
+*.pdf

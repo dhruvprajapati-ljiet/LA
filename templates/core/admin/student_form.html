@@ -39,6 +39,10 @@
                     <input type="text" name="enrollment_no" value="{% if obj %}{{ obj.enrollment_no }}{% endif %}" class="form-control form-control-app" placeholder="Enrollment number">
                 </div>
                 <div class="col-md-6">
+                    <label class="form-label fw-semibold">Merit number (optional)</label>
+                    <input type="text" name="merit_number" value="{% if obj %}{{ obj.merit_number }}{% endif %}" class="form-control form-control-app" maxlength="64" placeholder="ACPC / admission merit — matches admission SIF draft">
+                </div>
+                <div class="col-md-6">
                     <label class="form-label fw-semibold">Branch (optional)</label>
                     <input type="text" name="branch" value="{% if obj %}{{ obj.branch }}{% endif %}" class="form-control form-control-app" maxlength="80" placeholder="e.g. CE, IT, CSE">
                 </div>

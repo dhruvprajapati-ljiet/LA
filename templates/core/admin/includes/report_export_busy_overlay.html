@@ -1,0 +1,149 @@
+{# Full-screen busy overlay + fetch() download for slow Excel/GET exports (same idea as SIF long-operation overlay). #}
+{# Use class "report-export-busy" on <a href="..."> or "report-export-busy-form" on <form method="get"> submit. #}
+<style>
+#reportExportBusyOverlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 20000;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    background: rgba(15, 23, 42, 0.75);
+    backdrop-filter: blur(5px);
+}
+#reportExportBusyOverlay.report-export-busy--active {
+    display: flex;
+}
+#reportExportBusyOverlay .report-export-busy-panel {
+    max-width: 26rem;
+    width: 100%;
+    border-radius: 14px;
+    padding: 1.5rem 1.25rem;
+    background: #fff;
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.3);
+    text-align: center;
+}
+#reportExportBusyOverlay .report-export-busy-panel .fa-spinner {
+    color: #2563eb;
+}
+</style>
+<div id="reportExportBusyOverlay" class="report-export-busy-overlay" aria-hidden="true" role="status" aria-live="assertive" aria-atomic="true">
+    <div class="report-export-busy-panel">
+        <div class="mb-3"><i class="fas fa-spinner fa-spin fa-3x" aria-hidden="true"></i></div>
+        <h2 class="h5 fw-semibold text-dark mb-2" id="reportExportBusyTitle">Building export…</h2>
+        <p class="text-secondary small mb-0" id="reportExportBusyDetail">The server is preparing your file. Large ranges can take several minutes—please keep this tab open.</p>
+    </div>
+</div>
+<script>
+(function () {
+    var overlay = document.getElementById('reportExportBusyOverlay');
+    if (!overlay) return;
+    var titleEl = document.getElementById('reportExportBusyTitle');
+    var detailEl = document.getElementById('reportExportBusyDetail');
+
+    function show(title, detail) {
+        if (titleEl) titleEl.textContent = title || 'Building export…';
+        if (detailEl) detailEl.textContent = detail || 'Please wait.';
+        overlay.classList.add('report-export-busy--active');
+        overlay.setAttribute('aria-hidden', 'false');
+    }
+    function hide() {
+        overlay.classList.remove('report-export-busy--active');
+        overlay.setAttribute('aria-hidden', 'true');
+    }
+
+    function filenameFromCD(cd) {
+        if (!cd) return 'download.xlsx';
+        var m = /filename\*=UTF-8''([^;]+)|filename="([^"]+)"|filename=([^;\s]+)/i.exec(cd);
+        if (!m) return 'download.xlsx';
+        var raw = (m[1] || m[2] || m[3] || '').trim();
+        try {
+            return decodeURIComponent(raw.replace(/^"|"$/g, ''));
+        } catch (e) {
+            return raw;
+        }
+    }
+
+    function looksLikeBinaryExport(ct) {
+        if (!ct) return true;
+        ct = ct.toLowerCase();
+        return (
+            ct.indexOf('spreadsheet') >= 0 ||
+            ct.indexOf('excel') >= 0 ||
+            ct.indexOf('ms-excel') >= 0 ||
+            ct.indexOf('octet-stream') >= 0 ||
+            ct.indexOf('zip') >= 0
+        );
+    }
+
+    async function fetchDownload(url) {
+        show(
+            'Building your export…',
+            'The server is preparing your file. Large date ranges or all faculty can take several minutes. This message will clear when the download starts.'
+        );
+        try {
+            var r = await fetch(url, { credentials: 'same-origin', redirect: 'follow' });
+            if (!r.ok) {
+                hide();
+                window.alert('Export failed (HTTP ' + r.status + '). Please try again or check your session.');
+                return;
+            }
+            var ct = r.headers.get('Content-Type') || '';
+            if (!looksLikeBinaryExport(ct)) {
+                hide();
+                window.location.assign(url);
+                return;
+            }
+            var blob = await r.blob();
+            var fn = filenameFromCD(r.headers.get('Content-Disposition'));
+            var u = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = u;
+            a.download = fn;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () {
+                URL.revokeObjectURL(u);
+            }, 2500);
+        } catch (e) {
+            hide();
+            window.alert('Could not complete the export. Check your network and try again.');
+            return;
+        }
+        hide();
+    }
+
+    document.querySelectorAll('a.report-export-busy').forEach(function (a) {
+        a.addEventListener('click', function (ev) {
+            if (a.getAttribute('data-report-export-skip') === '1') return;
+            var href = a.getAttribute('href');
+            if (!href || href === '#' || href.indexOf('javascript:') === 0) return;
+            if (a.hasAttribute('download')) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            fetchDownload(new URL(href, window.location.href).href);
+        });
+    });
+
+    document.querySelectorAll('form.report-export-busy-form').forEach(function (form) {
+        var method = (form.getAttribute('method') || 'get').toLowerCase();
+        if (method !== 'get') return;
+        form.addEventListener(
+            'submit',
+            function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                var action = form.getAttribute('action') || window.location.pathname;
+                var fd = new FormData(form);
+                var qs = new URLSearchParams(fd).toString();
+                var join = action.indexOf('?') >= 0 ? '&' : '?';
+                var url = qs ? action + join + qs : action;
+                fetchDownload(url);
+            },
+            true
+        );
+    });
+})();
+</script>

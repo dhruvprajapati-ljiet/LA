@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="300" viewBox="0 0 560 300" role="img" aria-labelledby="title desc">
+  <title id="title">LJIET Logo</title>
+  <desc id="desc">Stylized LJIET institute logo badge.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="60%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#bfdbfe"/>
+      <stop offset="100%" stop-color="#60a5fa"/>
+    </linearGradient>
+  </defs>
+  <rect width="560" height="300" rx="26" fill="url(#bg)"/>
+  <g transform="translate(44 36)">
+    <rect x="0" y="0" width="228" height="228" rx="26" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.3)"/>
+    <path d="M114 34 173 60v52c0 47-31 88-59 101-28-13-59-54-59-101V60z" fill="url(#shield)" stroke="#e2e8f0" stroke-width="4"/>
+    <path d="M88 111h52v16H88zM114 85h26v16h-26zM140 111h26v16h-26z" fill="#0f172a"/>
+    <circle cx="114" cy="173" r="16" fill="#1d4ed8"/>
+  </g>
+  <g fill="#ffffff" font-family="Segoe UI, Arial, sans-serif">
+    <text x="300" y="120" font-size="62" font-weight="800" letter-spacing="2">LJIET</text>
+    <text x="300" y="162" font-size="24" font-weight="600" fill="#dbeafe">LJ Institute of Engineering</text>
+    <text x="300" y="192" font-size="24" font-weight="600" fill="#dbeafe">&amp; Technology</text>
+  </g>
+</svg>

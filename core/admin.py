@@ -1,9 +1,10 @@
 from django.contrib import admin
 from .models import (
-    InstituteSemester, Department, Batch, Subject, Faculty, FacultyDepartmentMembership, Student,
+    InstituteSemester, AdmissionYear, Department, Batch, Subject, Faculty, FacultyDepartmentMembership, Student,
     ScheduleSlot, TermPhase, PhaseHoliday, FacultyAttendance, LectureCancellation, ExtraLecture, ExtraLectureRequest,
     ExamPhase, ExamPhaseSubject, StudentMark, HODWeekLock, FacultyDoubtSession,
     FacultyDoubtRequest, FacultyDoubtRequestStudent,
+    FacultyProjectRequest, FacultyProjectRequestStudent,
     DepartmentExamProfile, SupervisionExamPhase, SupervisionDuty,
     PaperCheckingPhase, PaperCheckingDuty, PaperCheckingAllocation, PaperCheckingAdjustedShare,
     PaperCheckingSubjectCredit,
@@ -23,6 +24,14 @@ class InstituteSemesterAdmin(admin.ModelAdmin):
         'created_at',
     )
     list_filter = ('faculty_portal_active', 'faculty_sif_enabled')
+
+
+@admin.register(AdmissionYear)
+class AdmissionYearAdmin(admin.ModelAdmin):
+    list_display = ('name', 'is_active', 'sort_order', 'created_at')
+    list_filter = ('is_active',)
+    search_fields = ('name',)
+    ordering = ('-sort_order', '-pk')
 
 
 @admin.register(Department)
@@ -49,7 +58,7 @@ class FacultyDepartmentMembershipAdmin(admin.ModelAdmin):
 
 @admin.register(Faculty)
 class FacultyAdmin(admin.ModelAdmin):
-    list_display = ('full_name', 'short_name', 'department', 'user', 'portal_canonical')
+    list_display = ('full_name', 'short_name', 'mobile_no', 'date_of_joining', 'department', 'user', 'portal_canonical')
     list_filter = ('department',)
     raw_id_fields = ('portal_canonical',)
 
@@ -124,6 +133,27 @@ class FacultyDoubtRequestAdmin(admin.ModelAdmin):
     filter_horizontal = ('batches',)
     raw_id_fields = ('faculty', 'department', 'batch', 'reviewed_by')
     inlines = [FacultyDoubtRequestStudentInline]
+    ordering = ('-date', '-pk')
+
+    @admin.display(description='Batches')
+    def batches_list(self, obj):
+        return obj.batches_label()
+
+
+class FacultyProjectRequestStudentInline(admin.TabularInline):
+    model = FacultyProjectRequestStudent
+    raw_id_fields = ('student',)
+    extra = 0
+
+
+@admin.register(FacultyProjectRequest)
+class FacultyProjectRequestAdmin(admin.ModelAdmin):
+    list_display = ('faculty', 'date', 'batches_list', 'location', 'status', 'start_time', 'end_time', 'created_at')
+    list_filter = ('status', 'date', 'department')
+    search_fields = ('faculty__short_name', 'batches__name')
+    filter_horizontal = ('batches',)
+    raw_id_fields = ('faculty', 'department', 'batch', 'reviewed_by')
+    inlines = [FacultyProjectRequestStudentInline]
     ordering = ('-date', '-pk')
 
     @admin.display(description='Batches')

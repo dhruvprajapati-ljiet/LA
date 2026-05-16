@@ -273,6 +273,23 @@
         <button type="button" class="btn btn-sm btn-apply-bulk px-3 flex-shrink-0" id="riskBulkApplyDate" title="Copy this date into every student's Date of call field">
             Apply to all
         </button>
+        {% if mode != 'introduction' %}
+        {% if mode != 'attendance' or log_week_idx != None %}
+        <form method="post" action="{% if is_admin_proxy %}{% url 'core:admin_risk_student_info_save_to_sif' %}{% else %}{% url 'core:faculty_risk_student_info_save_to_sif' %}{% endif %}" class="d-inline-flex">
+            {% csrf_token %}
+            <input type="hidden" name="next_qs" value="{{ request.GET.urlencode }}">
+            <input type="hidden" name="mode" value="{{ mode }}">
+            <input type="hidden" name="phase" value="{{ phase }}">
+            <input type="hidden" name="log_week_idx" value="{% if log_week_idx != None %}{{ log_week_idx }}{% endif %}">
+            {% if is_admin_proxy and scope_faculty %}
+            <input type="hidden" name="context_faculty_id" value="{{ scope_faculty.pk }}">
+            {% endif %}
+            <button type="submit" class="btn btn-sm btn-success px-3 flex-shrink-0" title="Push current selected phase/week logs to SIF">
+                Save to SIF
+            </button>
+        </form>
+        {% endif %}
+        {% endif %}
     </div>
 </div>
 

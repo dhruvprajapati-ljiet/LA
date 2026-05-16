@@ -13,7 +13,7 @@
     <div class="d-flex gap-2 flex-wrap align-items-center">
         <a href="{% url 'core:admin_dashboard' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>
         <form method="get" class="d-flex align-items-center gap-2 flex-wrap">
-            <input type="search" name="q" value="{{ search_q }}" placeholder="Search roll, name, enrollment, branch…" class="form-control form-control-sm" style="min-width:180px;">
+            <input type="search" name="q" value="{{ search_q }}" placeholder="Search roll, name, merit, enrollment, branch…" class="form-control form-control-sm" style="min-width:180px;">
             <select name="batch" onchange="this.form.submit()" class="form-select form-select-sm" style="min-width:140px;">
                 <option value="">All batches</option>
                 {% for b in batches %}
@@ -40,6 +40,7 @@
                 <tr>
                     <th>Roll No</th>
                     <th>Name</th>
+                    <th>Merit No</th>
                     <th>Enrollment No</th>
                     <th>Branch</th>
                     <th>Batch</th>
@@ -54,6 +55,7 @@
                 <tr>
                     <td class="fw-medium">{{ s.roll_no }}</td>
                     <td>{{ s.name }}</td>
+                    <td class="text-secondary font-monospace small">{{ s.merit_number|default:"—" }}</td>
                     <td class="text-secondary">{{ s.enrollment_no|default:"—" }}</td>
                     <td class="text-secondary">{{ s.branch|default:"—" }}</td>
                     <td class="text-secondary">{{ s.batch.name }}</td>
@@ -66,7 +68,7 @@
                     </td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="9" class="text-center text-secondary py-5">No students. Add student, upload CSV, or adjust search.</td></tr>
+                <tr><td colspan="10" class="text-center text-secondary py-5">No students. Add student, upload CSV, or adjust search.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
@@ -96,8 +98,22 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <p class="mb-3">Required: <code>roll_no</code>, <code>name</code>. Optional: <code>enrollment_no</code>, <code>mentor</code>, <code>student_phone_number</code>, <code>parents_contact_number</code>.</p>
-                <p class="mb-0 small text-muted">Example header: <code>roll_no,name,enrollment_no,mentor,student_phone_number,parents_contact_number</code></p>
+                <p class="mb-3">Your CSV must have a header row. Column names are case-insensitive.</p>
+                <table class="table table-sm table-bordered mb-3">
+                    <thead><tr><th>Column</th><th>Required</th><th>Description</th></tr></thead>
+                    <tbody>
+                        <tr><td><code>roll_no</code></td><td>Yes</td><td>Roll number</td></tr>
+                        <tr><td><code>name</code></td><td>Yes</td><td>Full name</td></tr>
+                        <tr><td><code>enrollment_no</code></td><td>No</td><td>LJU enrollment</td></tr>
+                        <tr><td><code>merit_number</code></td><td>No</td><td>If it matches an <strong>admission SIF draft</strong> for this department &amp; intake, the first <strong>five</strong> SIF pages copy into the portal automatically.</td></tr>
+                        <tr><td><code>branch</code></td><td>No</td><td>e.g. CE, IT</td></tr>
+                        <tr><td><code>mentor</code></td><td>No</td><td>Faculty short name</td></tr>
+                        <tr><td><code>student_phone_number</code></td><td>No</td><td>Student phone</td></tr>
+                        <tr><td><code>parents_contact_number</code></td><td>No</td><td>Parents&apos; phone</td></tr>
+                    </tbody>
+                </table>
+                <p class="mb-2 small"><strong>Merit column aliases:</strong> <code>merit_no</code>, <code>merit no</code>, <code>merit</code>.</p>
+                <p class="mb-0 small text-muted">Example: <code>roll_no,name,enrollment_no,merit_number,branch,mentor,student_phone_number,parents_contact_number</code></p>
             </div>
         </div>
     </div>

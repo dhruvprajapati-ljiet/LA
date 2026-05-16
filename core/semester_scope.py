@@ -27,11 +27,54 @@ def is_semester_super_admin(request) -> bool:
     return get_managed_institute_semester(request) is not None
 
 
+def can_access_dr_weekly_load_report(request) -> bool:
+    """
+    DR weekly load page + Excel exports (scoped by _dr_teaching_load_scope):
+
+    - Django superuser / staff
+    - HOD (own department only)
+    - Semester super admin (managed academic semester — all departments in that semester)
+    - Departmental admin (assigned department)
+    - Full institute super admin (all semesters / departments per picker)
+    """
+    if not getattr(request, 'user', None) or not request.user.is_authenticated:
+        return False
+    if request.user.is_superuser or request.user.is_staff:
+        return True
+    try:
+        rp = request.user.role_profile
+    except Exception:
+        return False
+    if rp.role == 'hod':
+        return True
+    if is_semester_super_admin(request):
+        return True
+    if rp.role != 'admin':
+        return False
+    return True
+
+
 def is_full_institute_super_admin(request) -> bool:
     """True for Django staff/superuser or full institute super admin (not semester-scoped)."""
     if not getattr(request, 'user', None) or not request.user.is_authenticated:
         return False
     if request.user.is_superuser or request.user.is_staff:
+        return True
+    try:
+        rp = request.user.role_profile
+        return rp.role == 'admin' and not rp.department_id and not rp.managed_institute_semester_id
+    except Exception:
+        return False
+
+
+def can_set_sif_unlock_password(request) -> bool:
+    """
+    Only full institute super admin (not HOD, not semester-scoped portal admin).
+    Django superuser always; generic is_staff alone does not grant this.
+    """
+    if not getattr(request, 'user', None) or not request.user.is_authenticated:
+        return False
+    if getattr(request.user, 'is_superuser', False):
         return True
     try:
         rp = request.user.role_profile

@@ -7,6 +7,7 @@ from core.models import (
     ScheduleSlot,
     FacultyCombineDrCache,
     LectureAdjustment,
+    LectureMerge,
     ExtraLecture,
     ExamPhaseSubject,
     StudentMark,
@@ -56,6 +57,7 @@ def subject_merge_counts(dept: Department, src: Subject, from_name: str) -> dict
         'faculty_combine_dr_cache': FacultyCombineDrCache.objects.filter(subject=src).count(),
         'lecture_adjustment_original': LectureAdjustment.objects.filter(original_subject=src).count(),
         'lecture_adjustment_new': LectureAdjustment.objects.filter(new_subject=src).count(),
+        'lecture_merge_guest_subject': LectureMerge.objects.filter(guest_original_subject=src).count(),
         'extra_lecture': ExtraLecture.objects.filter(subject=src).count(),
         'exam_phase_subject': ExamPhaseSubject.objects.filter(subject=src).count(),
         'student_mark': StudentMark.objects.filter(subject=src).count(),
@@ -102,6 +104,9 @@ def execute_subject_merge(dept: Department, from_name: str, to_name: str) -> dic
             original_subject=dst
         )
         stats['lecture_adjustment_new'] = LectureAdjustment.objects.filter(new_subject=src).update(new_subject=dst)
+        stats['lecture_merge_guest_subject'] = LectureMerge.objects.filter(guest_original_subject=src).update(
+            guest_original_subject=dst
+        )
         stats['extra_lecture'] = ExtraLecture.objects.filter(subject=src).update(subject=dst)
 
         eps_list = list(ExamPhaseSubject.objects.filter(subject=src).select_related('exam_phase'))

@@ -24,14 +24,14 @@
         <div class="card-body">
             <form method="post" class="row g-3">
                 {% csrf_token %}
-                <div class="col-md-6 col-lg-2">
-                    <label class="form-label">Batch</label>
-                    <select name="batch_id" class="form-select" required>
-                        <option value="">— Batch —</option>
+                <div class="col-md-6 col-lg-3">
+                    <label class="form-label">Batch(es)</label>
+                    <select name="batch_ids" class="form-select" multiple size="5" required aria-describedby="batch-help">
                         {% for b in batches %}
                         <option value="{{ b.id }}">{{ b.name }}</option>
                         {% endfor %}
                     </select>
+                    <div id="batch-help" class="form-text">Hold <kbd>Ctrl</kbd> (Windows) or <kbd>Cmd</kbd> (Mac) to select multiple batches for one extra lecture.</div>
                 </div>
                 <div class="col-md-6 col-lg-2">
                     <label class="form-label">Date</label>
@@ -92,7 +92,7 @@
                         <tr>
                             <td class="small">{{ r.created_at|date:"d M Y H:i" }}</td>
                             <td>{{ r.date|date:"d M Y" }}</td>
-                            <td>{{ r.batch.name }}</td>
+                            <td>{{ r.batches_display_label }}</td>
                             <td>{{ r.time_slot }}</td>
                             <td>{{ r.subject.name }}</td>
                             <td>{{ r.room_number|default:"—" }}</td>

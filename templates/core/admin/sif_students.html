@@ -1,0 +1,162 @@
+{% extends 'core/admin/base_admin.html' %}
+{% load static %}
+{% block title %}SIF students - LJIET_Attendance{% endblock %}
+{% block content %}
+<div id="sif-students-admin-root">
+<div class="admin-hero">
+    <div class="d-flex align-items-center gap-3">
+        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
+        <div>
+            <h1 class="page-title mb-1">SIF students</h1>
+            <p class="page-subtitle mb-0">Open or download SIF for any student in your scope (same editor as faculty mentorship).</p>
+        </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'core:admin_sif_bulk_import' %}" class="btn btn-outline-light btn-sm fw-semibold">Bulk import</a>
+        <a href="{% url 'core:admin_dashboard' %}" class="btn btn-light btn-sm fw-semibold">Dashboard</a>
+    </div>
+</div>
+
+{% if show_semester_banner and active_institute_semester %}
+<p class="small text-secondary mb-3">
+    <strong>Academic period:</strong> {{ active_institute_semester.label }}
+    <span class="text-muted">({{ active_institute_semester.code }})</span>
+    — departments below follow this period. Full institute admins can change it under
+    <a href="{% url 'core:admin_semester_list' %}">Semester settings</a>.
+</p>
+{% elif show_semester_banner %}
+<p class="small text-warning mb-3">No institute semester is set — department list may be empty until a period is configured.</p>
+{% endif %}
+
+<form method="get" class="card admin-card mb-4">
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            {% if multi_dept %}
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold">Department</label>
+                <select name="dept" class="form-select form-select-sm">
+                    <option value="">All in scope</option>
+                    {% for d in departments %}
+                    <option value="{{ d.id }}" {% if selected_dept_id == d.id|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold">Batch</label>
+                <select name="batch" class="form-select form-select-sm">
+                    <option value="">All batches</option>
+                    {% for b in batch_choices %}
+                    <option value="{{ b.id }}" {% if filter_batch == b.id|stringformat:"s" %}selected{% endif %}>{{ b.department.name }} · {{ b.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold">Mentor</label>
+                <select name="mentor" class="form-select form-select-sm">
+                    <option value="">All mentors</option>
+                    {% for m in mentor_choices %}
+                    <option value="{{ m.id }}" {% if filter_mentor == m.id|stringformat:"s" %}selected{% endif %}>{{ m.full_name }} ({{ m.short_name }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-6 col-lg-3">
+                <label class="form-label small fw-semibold">Search</label>
+                <input type="search" name="q" value="{{ filter_q }}" class="form-control form-control-sm" placeholder="Name, roll, enrollment…" autocomplete="off">
+            </div>
+            <div class="col-12 col-lg-auto d-flex flex-wrap gap-2">
+                <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-filter me-1"></i>Show</button>
+                <a href="{% url 'core:admin_sif_students' %}" class="btn btn-outline-secondary btn-sm">Reset</a>
+            </div>
+        </div>
+    </div>
+</form>
+
+<div class="card admin-card mb-4">
+    <div class="card-header">
+        <i class="fas fa-layer-group me-2"></i>Bulk page-wise SIF actions (filtered students)
+    </div>
+    <div class="card-body">
+        <p class="small text-secondary mb-3">Use current filters and apply one SIF page operation to all listed students in your scope. These actions can take several minutes for large lists—after you submit, wait for the page to reload; a progress overlay will appear.</p>
+        <form method="post" action="{% url 'core:admin_sif_students' %}" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <input type="hidden" name="next_qs" value="{{ request.GET.urlencode }}">
+            <input type="hidden" name="dept" value="{{ selected_dept_id }}">
+            <input type="hidden" name="batch" value="{{ filter_batch }}">
+            <input type="hidden" name="mentor" value="{{ filter_mentor }}">
+            <input type="hidden" name="q" value="{{ filter_q }}">
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold">SIF page</label>
+                <select name="section_key" class="form-select form-select-sm" required>
+                    <option value="">Select page</option>
+                    {% for s in sif_section_choices %}
+                    <option value="{{ s.key }}">{{ s.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 col-lg-4">
+                <label class="form-label small fw-semibold">Source student (for Apply)</label>
+                <select name="source_student_id" class="form-select form-select-sm">
+                    <option value="">Select source</option>
+                    {% for s in students %}
+                    <option value="{{ s.id }}">{{ s.roll_no }} · {{ s.name }}{% if multi_dept %} · {{ s.department.name }}{% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 col-lg-5 d-flex flex-wrap gap-2">
+                <button type="submit" name="op" value="copy_page" class="btn btn-primary btn-sm flex-grow-1">
+                    <i class="fas fa-clone me-1"></i>Apply page to all students
+                </button>
+                <button type="submit" name="op" value="clear_page" class="btn btn-outline-danger btn-sm flex-grow-1" onclick="return confirm('Delete this selected SIF page data for all filtered students?');">
+                    <i class="fas fa-trash-alt me-1"></i>Delete page data for all
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card admin-card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span><i class="fas fa-users me-2"></i>Results (max 2500)</span>
+        <span class="small text-white-50">{{ students|length }} student(s)</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        {% if multi_dept %}<th>Dept</th>{% endif %}
+                        <th>Roll</th>
+                        <th>Name</th>
+                        <th>Batch</th>
+                        <th>Mentor</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for s in students %}
+                    <tr>
+                        {% if multi_dept %}<td class="small">{{ s.department.name }}</td>{% endif %}
+                        <td class="fw-semibold">{{ s.roll_no }}</td>
+                        <td>{{ s.name }}</td>
+                        <td>{{ s.batch.name }}</td>
+                        <td class="small">{% if s.mentor %}{{ s.mentor.full_name }}{% else %}—{% endif %}</td>
+                        <td class="text-end text-nowrap">
+                            <a href="{% url 'core:admin_sif_student_detail' s.id %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" class="btn btn-sm btn-primary">Open SIF</a>
+                            <a href="{% url 'core:admin_sif_student_view' s.id %}" class="btn btn-sm btn-outline-primary" title="Full SIF view (read-only, same layout as PDF)" target="_blank" rel="noopener">View</a>
+                            <a href="{% url 'core:admin_sif_student_pdf' s.id %}" class="btn btn-sm btn-outline-secondary" title="PDF"><i class="fas fa-file-pdf"></i></a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="{% if multi_dept %}6{% else %}5{% endif %}" class="text-center text-muted py-5">No students match. Adjust filters or ensure SIF is enabled for departments in this period.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% include 'core/admin/includes/sif_long_operation_overlay.html' with sif_long_op_wrapper_id='sif-students-admin-root' %}
+</div>
+{% endblock %}

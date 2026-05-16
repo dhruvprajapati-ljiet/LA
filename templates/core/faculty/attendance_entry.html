@@ -160,7 +160,7 @@
     {% for batch, slots in slots_by_batch.items %}
     <div class="card faculty-batch-card batch-slots">
         <div class="card-header">
-            <span>Batch: {{ batch.name }}</span>
+            <span>Batch: {% if slot.extra_batches_summary %}{{ slot.extra_batches_summary }}{% else %}{{ batch.name }}{% endif %}</span>
             {% if not attendance_locked %}<a href="{% url 'core:faculty_report_excel' %}?date={{ selected_date|date:'Y-m-d' }}&batch_id={{ batch.id }}" class="btn btn-sm btn-light">Download Excel</a>{% endif %}
         </div>
         {% for slot in slots %}
@@ -185,16 +185,29 @@
                 <input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">
                 <input type="hidden" name="batch_id" value="{{ batch.id }}">
                 <input type="hidden" name="lecture_slot" value="{{ slot.time_slot }}">
+                {% if slot.is_multi_batch_extra %}
+                <input type="hidden" name="is_multi_batch_extra_save" value="1">
+                <input type="hidden" name="extra_linked_batch_ids" value="{{ slot.extra_linked_batch_ids|join:',' }}">
+                {% endif %}
                 <label class="form-label small text-uppercase fw-semibold mb-3">Tick absent students & select reason</label>
                 <div class="row g-2 row-cols-2 row-cols-sm-5 attendance-grid-mobile">
-                    {% for s, prefill_reason in slot.students_with_reasons %}
+                    {% for s, batch_lbl, prefill_reason in slot.students_with_reasons %}
                     <div class="col">
-                        <div class="faculty-roll-item d-flex align-items-center gap-2 mb-0{% if s.roll_no in slot.prefill_absent_set %} checked{% if prefill_reason != 'general' %} checked-blue{% endif %}{% endif %}" data-roll="{{ s.roll_no }}">
+                        <div class="faculty-roll-item d-flex align-items-center gap-2 mb-0{% if slot.is_multi_batch_extra %}{% if s.pk in slot.prefill_absent_pks %} checked{% if prefill_reason != 'general' %} checked-blue{% endif %}{% endif %}{% else %}{% if s.roll_no in slot.prefill_absent_set %} checked{% if prefill_reason != 'general' %} checked-blue{% endif %}{% endif %}{% endif %}" data-roll="{{ s.roll_no }}">
                             <label class="d-flex align-items-center gap-2 mb-0 flex-grow-1" style="cursor:{% if attendance_locked %}default{% else %}pointer{% endif %};">
+                                {% if slot.is_multi_batch_extra %}
+                                <input type="checkbox" name="absent_roll_numbers" value="sid:{{ s.pk }}" {% if s.pk in slot.prefill_absent_pks %}checked{% endif %} {% if attendance_locked %}disabled{% endif %} class="form-check-input roll-cb">
+                                <span class="roll-num text-truncate" title="{{ s.roll_no }} — {{ s.name }}{% if batch_lbl %} ({{ batch_lbl }}){% endif %}">{{ s.roll_no }}{% if batch_lbl %} <span class="text-muted small">({{ batch_lbl }})</span>{% endif %}</span>
+                                {% else %}
                                 <input type="checkbox" name="absent_roll_numbers" value="{{ s.roll_no }}" {% if s.roll_no in slot.prefill_absent_set %}checked{% endif %} {% if attendance_locked %}disabled{% endif %} class="form-check-input roll-cb">
                                 <span class="roll-num text-truncate" title="{{ s.roll_no }} — {{ s.name }}">{{ s.roll_no }}</span>
+                                {% endif %}
                             </label>
+                            {% if slot.is_multi_batch_extra %}
+                            <select name="absent_reason_sid_{{ s.pk }}" class="form-select form-select-sm absent-reason-select" title="Absent reason" {% if attendance_locked %}disabled{% endif %}>
+                            {% else %}
                             <select name="absent_reason_{{ s.roll_no }}" class="form-select form-select-sm absent-reason-select" title="Absent reason" {% if attendance_locked %}disabled{% endif %}>
+                            {% endif %}
                                 <option value="general" {% if prefill_reason == 'general' %}selected{% endif %}>general</option>
                                 <option value="washroom" {% if prefill_reason == 'washroom' %}selected{% endif %}>washroom</option>
                                 <option value="playing game" {% if prefill_reason == 'playing game' %}selected{% endif %}>playing game</option>
@@ -337,10 +350,13 @@
                 var absent = [];
                 if (form) {
                     form.querySelectorAll('input[name="absent_roll_numbers"]:checked').forEach(function(cb) {
-                        absent.push(cb.value);
+                        var item = cb.closest('.faculty-roll-item');
+                        var label = item ? item.querySelector('.roll-num') : null;
+                        var disp = label ? label.textContent.replace(/\s+/g, ' ').trim() : cb.value;
+                        absent.push(disp);
                     });
                 }
-                absent.sort(function(a, b) { return parseInt(a, 10) - parseInt(b, 10); });
+                absent.sort(function(a, b) { return (a + '').localeCompare(b + '', undefined, { numeric: true }); });
                 var absentStr = absent.length ? absent.join(', ') : '—';
                 absentLines.push({ lecNo: lecNo, absent: absentStr });
             });
