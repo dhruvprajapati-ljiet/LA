@@ -24,6 +24,8 @@ git clone https://github.com/dhruvpd77/attendance_portal.git
 cd attendance_portal
 ```
 
+The repo includes **`SIF 2025_9-JUL-25.xlsx`** at the project root. The portal builds all SIF forms from this file (`core/sif_template.py`). If it is missing, SIF pages will be empty.
+
 ### Option B: Upload manually
 
 1. Zip your project folder locally.
