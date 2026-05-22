@@ -216,17 +216,28 @@
             <strong>{{ department.name }}</strong>. Users with the dedicated <em>exam_admin</em> role still use the hub for multi-department picks.
         </p>
         <div class="d-flex flex-wrap gap-2 align-items-center">
-            <a href="{% url 'core:admin_marks_compile_per_department_excel' %}" class="btn btn-success btn-sm"><i class="fas fa-download me-1"></i>Compiled (dept)</a>
-            <a href="{% url 'core:admin_marks_compile_subject_wise_excel' %}" class="btn btn-outline-success btn-sm"><i class="fas fa-download me-1"></i>Subject-wise (dept)</a>
-            <a href="{% url 'core:admin_marks_compile_phase_wise_excel' %}" class="btn btn-outline-primary btn-sm"><i class="fas fa-download me-1"></i>Phase-wise compile (dept)</a>
+            <a href="{% url 'core:admin_marks_compile_per_department_excel' %}" class="btn btn-success btn-sm report-export-busy"
+               data-report-export-title="Compiling department workbook…"
+               data-report-export-detail="Building compiled marks Excel. Please wait until the download starts."><i class="fas fa-download me-1"></i>Compiled (dept)</a>
+            <a href="{% url 'core:admin_marks_compile_subject_wise_excel' %}" class="btn btn-outline-success btn-sm report-export-busy"
+               data-report-export-title="Building subject-wise Excel…"
+               data-report-export-detail="Please wait until the download starts."><i class="fas fa-download me-1"></i>Subject-wise (dept)</a>
+            <a href="{% url 'core:admin_marks_compile_phase_wise_excel' %}" class="btn btn-outline-primary btn-sm report-export-busy"
+               data-report-export-title="Building phase compile…"
+               data-report-export-detail="Please wait until the download starts."><i class="fas fa-download me-1"></i>Phase-wise compile (dept)</a>
         </div>
         {% if is_super_admin %}
         <hr class="my-3">
         <p class="small text-muted mb-2"><strong>Institute scope</strong> — all departments in the active semester (super admin only).</p>
         <div class="d-flex flex-wrap gap-2">
-            <a href="{% url 'core:admin_marks_compile_all_departments_excel' %}" class="btn btn-warning btn-sm text-dark"><i class="fas fa-download me-1"></i>Compiled — all departments</a>
-            <a href="{% url 'core:admin_marks_compile_subject_all_departments_excel' %}" class="btn btn-outline-warning btn-sm text-dark"><i class="fas fa-download me-1"></i>Subject-wise — all departments</a>
-            <a href="{% url 'core:admin_marksheet_report_all_departments_excel' %}" class="btn btn-outline-dark btn-sm"><i class="fas fa-file-excel me-1"></i>Marksheet report — all departments</a>
+            <a href="{% url 'core:admin_marks_compile_all_departments_excel' %}" class="btn btn-warning btn-sm text-dark report-export-busy"
+               data-report-export-title="Compiling all departments…"
+               data-report-export-detail="This can take several minutes—please keep this tab open."><i class="fas fa-download me-1"></i>Compiled — all departments</a>
+            <a href="{% url 'core:admin_marks_compile_subject_all_departments_excel' %}" class="btn btn-outline-warning btn-sm text-dark report-export-busy"
+               data-report-export-detail="Please wait until the download starts."><i class="fas fa-download me-1"></i>Subject-wise — all departments</a>
+            <a href="{% url 'core:admin_marksheet_report_all_departments_excel' %}" class="btn btn-outline-dark btn-sm report-export-busy"
+               data-report-export-title="Marksheet report — all departments…"
+               data-report-export-detail="Please wait until the download starts."><i class="fas fa-file-excel me-1"></i>Marksheet report — all departments</a>
         </div>
         {% endif %}
     </div>
@@ -276,7 +287,9 @@
                 <option value="{{ ep.name }}">{{ ep.name }} only</option>
                 {% endfor %}
             </select>
-            <a href="#" id="atRiskExcelLink" class="btn btn-sm btn-light"><i class="fas fa-file-excel me-1"></i> All Batches — All Students at Risk</a>
+            <a href="#" id="atRiskExcelLink" class="btn btn-sm btn-light report-export-busy"
+               data-report-export-title="Building at-risk Excel…"
+               data-report-export-detail="Listing students with marks below 9 for the selected phase. Please wait until the download starts."><i class="fas fa-file-excel me-1"></i> All Batches — All Students at Risk</a>
         </div>
     </div>
     <div class="card-body p-4">
@@ -287,7 +300,9 @@
                 <div class="sa-risk-card">
                     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
                         <div class="sa-section-title"><i class="fas fa-book"></i> {{ subject.subject_name }}</div>
-                        <a href="{% if is_admin %}{% url 'core:admin_mark_analytics_risk_excel' %}?subject={{ subject.subject_name|urlencode }}&batch_id={{ selected_batch_id|default:'' }}{% else %}{% url 'core:faculty_mark_analytics_risk_excel' %}?subject={{ subject.subject_name|urlencode }}&batch_id={{ selected_batch_id|default:'' }}{% endif %}" class="btn btn-sm btn-outline-danger"><i class="fas fa-file-excel me-1"></i> Download Excel</a>
+                        <a href="{% if is_admin %}{% url 'core:admin_mark_analytics_risk_excel' %}?subject={{ subject.subject_name|urlencode }}&batch_id={{ selected_batch_id|default:'' }}{% else %}{% url 'core:faculty_mark_analytics_risk_excel' %}?subject={{ subject.subject_name|urlencode }}&batch_id={{ selected_batch_id|default:'' }}{% endif %}" class="btn btn-sm btn-outline-danger report-export-busy"
+                           data-report-export-title="Downloading at-risk list…"
+                           data-report-export-detail="Exporting students for {{ subject.subject_name }}. Please wait."><i class="fas fa-file-excel me-1"></i> Download Excel</a>
                     </div>
                     <table class="table sub-table table-sm mb-0 sa-risk-table">
                         <thead>
@@ -527,6 +542,8 @@ function toggleRow(id) {
         update();
         sel.addEventListener('change', update);
     }
+    }
 })();
 </script>
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
 {% endblock %}

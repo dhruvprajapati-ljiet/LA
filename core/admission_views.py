@@ -20,6 +20,7 @@ from django.utils.text import slugify
 
 from core import sif_template
 from core.admission_extra_page6 import (
+    ADMISSION_EXTRA_PAGE6_CELL_PREFIX,
     ADMISSION_EXTRA_PAGE6_FIELDS,
     ADMISSION_EXTRA_PAGE6_KEY,
     ADMISSION_EXTRA_PAGE6_NAV_HEADING,
@@ -138,22 +139,150 @@ def _norm_required_label(text: str) -> str:
     return re.sub(r'\s+', ' ', str(text or '').strip().lower())
 
 
-def _admission_required_field_keys_for_section(section: dict) -> set[str]:
-    """Editable field keys treated as mandatory on save — must match POST validation."""
-    keys: set[str] = set()
-    for rf in sif_template.sif_required_fields_by_serial_numbers(
-        section, ADMISSION_REQUIRED_SIF_SERIALS
-    ):
-        k = rf.get('key')
-        if k:
-            keys.add(str(k))
-    label_map = sif_template.sif_section_editable_label_map(section)
-    for key, label in label_map.items():
-        nlab = _norm_required_label(label)
-        if not any(sn in nlab for sn in ADMISSION_REQUIRED_LABEL_SNIPPETS):
+def _admission_composite_key(section_key: str, field_key: str) -> str:
+    return f'{section_key}::{field_key}'
+
+
+def _admission_field_serial_map(section: dict) -> dict[str, int | None]:
+    out: dict[str, int | None] = {}
+    for row in section.get('rows', []):
+        cells = [c for c in (row.get('cells') or []) if not c.get('skip')]
+        if not cells:
             continue
-        keys.add(str(key))
+        sr_cell = next((c for c in cells if int(c.get('c') or 0) == 1), None)
+        sr_txt = str((sr_cell.get('text') if sr_cell else '') or '').strip()
+        serial = int(sr_txt) if sr_txt.isdigit() else None
+        for cell in cells:
+            if cell.get('editable') and cell.get('key'):
+                out[str(cell['key'])] = serial
+    return out
+
+
+def admission_default_required_composite_keys() -> set[str]:
+    """Built-in mandatory fields (used when intake has no saved settings)."""
+    sec_by_key = {s['key']: s for s in sif_template.load_sif_sections()}
+    keys: set[str] = set()
+    for sk in ADMISSION_SIF_SECTION_KEYS:
+        section = sec_by_key.get(sk)
+        if not section:
+            continue
+        for rf in sif_template.sif_required_fields_by_serial_numbers(
+            section, ADMISSION_REQUIRED_SIF_SERIALS
+        ):
+            fk = rf.get('key')
+            if fk:
+                keys.add(_admission_composite_key(sk, str(fk)))
+        label_map = sif_template.sif_section_editable_label_map(section)
+        for key, label in label_map.items():
+            nlab = _norm_required_label(label)
+            if not any(sn in nlab for sn in ADMISSION_REQUIRED_LABEL_SNIPPETS):
+                continue
+            keys.add(_admission_composite_key(sk, str(key)))
+    for spec in ADMISSION_EXTRA_PAGE6_FIELDS:
+        ck = f'{ADMISSION_EXTRA_PAGE6_CELL_PREFIX}{spec["key"]}'
+        keys.add(_admission_composite_key(ADMISSION_EXTRA_PAGE6_KEY, ck))
     return keys
+
+
+def admission_required_composite_keys_for_year(ay: AdmissionYear | None) -> set[str]:
+    """
+    Required keys used on SIF forms (validation + blue highlight).
+    Empty until intake settings are saved; does not auto-apply built-in defaults on forms.
+    """
+    if not ay:
+        return set()
+    stored = ay.required_sif_field_keys
+    if stored is None:
+        return set()
+    return {str(x) for x in stored if x}
+
+
+def admission_required_composite_keys_for_settings_ui(ay: AdmissionYear | None) -> set[str]:
+    """Toggle defaults on the settings page only (first visit shows workbook defaults)."""
+    if not ay or ay.required_sif_field_keys is None:
+        return admission_default_required_composite_keys()
+    return {str(x) for x in ay.required_sif_field_keys if x}
+
+
+def _admission_required_field_keys_for_section(section: dict, ay: AdmissionYear | None) -> set[str]:
+    """Editable field keys mandatory on save for this intake — must match POST validation."""
+    sk = str(section.get('key') or '')
+    prefix = f'{sk}::'
+    configured = admission_required_composite_keys_for_year(ay)
+    return {ck.split('::', 1)[1] for ck in configured if ck.startswith(prefix)}
+
+
+def _admission_required_field_keys_for_section_key(section_key: str, ay: AdmissionYear | None) -> set[str]:
+    configured = admission_required_composite_keys_for_year(ay)
+    prefix = f'{section_key}::'
+    return {ck.split('::', 1)[1] for ck in configured if ck.startswith(prefix)}
+
+
+def _admission_configurable_field_catalog() -> list[dict]:
+    """All workbook + page-6 fields for the required-field settings screen."""
+    sec_by_key = {s['key']: s for s in sif_template.load_sif_sections()}
+    sections: list[dict] = []
+    for sk in ADMISSION_SIF_SECTION_KEYS:
+        section = sec_by_key.get(sk)
+        if not section:
+            continue
+        serial_map = _admission_field_serial_map(section)
+        label_map = sif_template.sif_section_editable_label_map(section)
+        fields = []
+        for key in section.get('editable_keys', []):
+            fields.append(
+                {
+                    'composite_key': _admission_composite_key(sk, str(key)),
+                    'field_key': str(key),
+                    'label': label_map.get(key, key),
+                    'serial': serial_map.get(str(key)),
+                }
+            )
+        fields.sort(key=lambda f: (f['serial'] if f['serial'] is not None else 9999, str(f['label']).lower()))
+        sections.append(
+            {
+                'section_key': sk,
+                'section_heading': ADMISSION_SIF_DISPLAY_HEADING.get(sk, section['label']),
+                'fields': fields,
+            }
+        )
+    p6_fields = []
+    for i, spec in enumerate(ADMISSION_EXTRA_PAGE6_FIELDS, start=1):
+        fk = f'{ADMISSION_EXTRA_PAGE6_CELL_PREFIX}{spec["key"]}'
+        p6_fields.append(
+            {
+                'composite_key': _admission_composite_key(ADMISSION_EXTRA_PAGE6_KEY, fk),
+                'field_key': fk,
+                'label': spec['label'],
+                'serial': i,
+            }
+        )
+    sections.append(
+        {
+            'section_key': ADMISSION_EXTRA_PAGE6_KEY,
+            'section_heading': ADMISSION_EXTRA_PAGE6_NAV_HEADING,
+            'fields': p6_fields,
+        }
+    )
+    return sections
+
+
+def _admission_validate_payload_required(
+    section: dict,
+    payload: dict,
+    ay: AdmissionYear | None,
+    label_map: dict,
+) -> dict[str, str]:
+    """Return field_key -> error for empty required fields on this section."""
+    field_error_map: dict[str, str] = {}
+    required_keys = _admission_required_field_keys_for_section(section, ay)
+    for key in required_keys:
+        if key in field_error_map:
+            continue
+        label = label_map.get(key, key)
+        if not (payload.get(key) or '').strip():
+            field_error_map[key] = f'Required — please fill this field. ({label})'
+    return field_error_map
 
 
 def _apply_admission_required_html_flags(rows: list, required_keys: set[str]) -> None:
@@ -1025,8 +1154,14 @@ def admission_draft_delete(request, pk):
         return err
     draft = _get_admission_draft_for_request(request, pk)
     if request.method == 'POST':
+        was_approved = draft.is_approved
+        name = draft.student_name
+        merit = draft.merit_number
         draft.delete()
-        messages.success(request, 'Admission SIF draft deleted.')
+        if was_approved:
+            messages.success(request, f'Approved record removed from history ({name}, merit {merit}).')
+        else:
+            messages.success(request, 'Admission SIF draft deleted.')
         return redirect('core:admission_dashboard')
     return render(request, 'core/admission/draft_confirm_delete.html', {'draft': draft})
 
@@ -1149,11 +1284,19 @@ def admission_draft_edit(request, pk):
 
         if posted_key == ADMISSION_EXTRA_PAGE6_KEY:
             if action == 'save':
-                out, errs = parse_and_validate_admission_extra_page6_post(request.POST)
+                p6_required = _admission_required_field_keys_for_section_key(
+                    ADMISSION_EXTRA_PAGE6_KEY, draft.admission_year
+                )
+                out, errs = parse_and_validate_admission_extra_page6_post(
+                    request.POST, required_cell_keys=p6_required
+                )
                 if errs:
                     field_error_map = errs
                     page6_display_override = admission_extra_page6_values_from_post(request.POST)
-                    messages.error(request, 'All fields on this page are required. Please fix the errors below.')
+                    messages.error(
+                        request,
+                        'Please complete all required (blue) fields on this page. Each empty field shows a red message.',
+                    )
                 else:
                     payloads = dict(draft.payloads or {})
                     payloads[ADMISSION_EXTRA_PAGE6_KEY] = out
@@ -1182,20 +1325,11 @@ def admission_draft_edit(request, pk):
                     need = int(rule.get('count') or 0)
                     if not (raw.isdigit() and len(raw) == need):
                         field_error_map[key] = f'Must be exactly {need} digits.'
-            required_fields = sif_template.sif_required_fields_by_serial_numbers(
-                selected_section, ADMISSION_REQUIRED_SIF_SERIALS
+            field_error_map.update(
+                _admission_validate_payload_required(
+                    selected_section, out, draft.admission_year, label_map
+                )
             )
-            for rf in required_fields:
-                if not (out.get(rf['key']) or '').strip():
-                    field_error_map[rf['key']] = f"{rf['label']}: required."
-            for key, label in label_map.items():
-                if key in field_error_map:
-                    continue
-                nlab = _norm_required_label(label)
-                if not any(sn in nlab for sn in ADMISSION_REQUIRED_LABEL_SNIPPETS):
-                    continue
-                if not (out.get(key) or '').strip():
-                    field_error_map[key] = f"{label}: required."
             if val_errs or field_error_map:
                 payload_override = out
             payloads = dict(draft.payloads or {})
@@ -1233,7 +1367,7 @@ def admission_draft_edit(request, pk):
                 'selected_display_heading': ADMISSION_EXTRA_PAGE6_NAV_HEADING,
                 'selected_display_subheading': (
                     'Admission intake only — not shown or saved to the faculty/admin SIF portal. '
-                    'All fields on this page are required.'
+                    'Blue fields are required per your intake’s Required field settings.'
                 ),
                 'sif_layout_preset': 'personal',
                 '_sif_grid_cap': 3,
@@ -1255,18 +1389,29 @@ def admission_draft_edit(request, pk):
                 'is_page_unlocked': False,
                 'lock_password_set': False,
                 'selected_section': None,
-                'selected_rows': build_admission_extra_page6_rows(p6_for_rows, apply_defaults=apply_p6_defaults),
+                'selected_rows': build_admission_extra_page6_rows(
+                    p6_for_rows,
+                    apply_defaults=apply_p6_defaults,
+                    required_cell_keys=_admission_required_field_keys_for_section_key(
+                        ADMISSION_EXTRA_PAGE6_KEY, draft.admission_year
+                    ),
+                ),
+                'admission_required_field_keys': sorted(
+                    _admission_required_field_keys_for_section_key(
+                        ADMISSION_EXTRA_PAGE6_KEY, draft.admission_year
+                    )
+                ),
             },
         )
 
     selected_section = sec_by_key[selected_key]
     payload = dict(payload_override if payload_override is not None else ((draft.payloads or {}).get(selected_key) or {}))
     selected_rows = sif_template.build_sif_view_rows_for_section(selected_section, payload)
-    _apply_admission_required_html_flags(
-        selected_rows,
-        _admission_required_field_keys_for_section(selected_section),
+    admission_required_keys = _admission_required_field_keys_for_section(
+        selected_section, draft.admission_year
     )
-    important_field_keys = sif_template.sif_section_important_field_keys(selected_section)
+    _apply_admission_required_html_flags(selected_rows, admission_required_keys)
+    important_field_keys = ()
     field_rules = sif_template.sif_section_validation_rules(selected_section)
     aadhar_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 12]
     mobile10_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 10]
@@ -1307,6 +1452,7 @@ def admission_draft_edit(request, pk):
             ),
             'selected_display_subheading': ADMISSION_SIF_DISPLAY_SUBHEADING.get(selected_key, ''),
             'important_field_keys': important_field_keys,
+            'admission_required_field_keys': sorted(admission_required_keys),
             'aadhar_field_keys': aadhar_field_keys,
             'mobile10_field_keys': mobile10_field_keys,
             'field_error_map': field_error_map,
@@ -1354,6 +1500,78 @@ def admission_draft_pdf(request, pk):
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     return response
+
+
+def _admission_required_fields_settings_context(ay: AdmissionYear) -> dict:
+    enabled = admission_required_composite_keys_for_settings_ui(ay)
+    catalog = _admission_configurable_field_catalog()
+    for sec in catalog:
+        for fld in sec['fields']:
+            fld['is_required'] = fld['composite_key'] in enabled
+    total_fields = sum(len(sec['fields']) for sec in catalog)
+    return {
+        'admission_year': ay,
+        'field_sections': catalog,
+        'enabled_count': len(enabled),
+        'total_fields': total_fields,
+        'uses_defaults': ay.required_sif_field_keys is None,
+    }
+
+
+def _admission_required_fields_settings_handle_post(request, ay: AdmissionYear) -> bool:
+    """Save toggles; returns True on success."""
+    enabled = request.POST.getlist('required_keys')
+    ay.required_sif_field_keys = [str(x) for x in enabled if x]
+    ay.save(update_fields=['required_sif_field_keys'])
+    messages.success(
+        request,
+        f'Required field settings saved for “{ay.name}” ({len(ay.required_sif_field_keys)} fields marked required).',
+    )
+    return True
+
+
+@admission_login_required
+def admission_required_fields_settings(request):
+    """Admission portal: configure which SIF fields are mandatory (blue + validation)."""
+    if err := _admission_guard(request):
+        return err
+    ay = _admission_year_for_user(request.user)
+    if not ay:
+        messages.error(request, 'Your login is not linked to an admission intake.')
+        return redirect('core:admission_dashboard')
+    if request.method == 'POST':
+        _admission_required_fields_settings_handle_post(request, ay)
+        return redirect('core:admission_required_fields_settings')
+    ctx = _admission_required_fields_settings_context(ay)
+    ctx.update(
+        {
+            'back_url': reverse('core:admission_dashboard'),
+            'is_super_admin_settings': False,
+        }
+    )
+    return render(request, 'core/admission/required_fields_settings.html', ctx)
+
+
+@login_required
+def admin_admission_required_fields_settings(request, pk):
+    """Super admin: configure required SIF fields for any admission intake."""
+    from core.views import is_super_admin, user_can_admin
+
+    if not user_can_admin(request) or not is_super_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('core:admin_dashboard')
+    ay = get_object_or_404(AdmissionYear, pk=pk)
+    if request.method == 'POST':
+        _admission_required_fields_settings_handle_post(request, ay)
+        return redirect('core:admin_admission_required_fields_settings', pk=ay.pk)
+    ctx = _admission_required_fields_settings_context(ay)
+    ctx.update(
+        {
+            'back_url': reverse('core:admin_admission_years'),
+            'is_super_admin_settings': True,
+        }
+    )
+    return render(request, 'core/admission/required_fields_settings.html', ctx)
 
 
 @admission_login_required

@@ -1022,6 +1022,13 @@ def sidebar_links(request):
                 ),
             ),
             _make_link(request, 'New draft', 'core:admission_draft_new', 'fa-plus-circle', 'admission_draft_new'),
+            _make_link(
+                request,
+                'Required fields',
+                'core:admission_required_fields_settings',
+                'fa-sliders-h',
+                'admission_required_fields_settings',
+            ),
         ]
         if can_manage_adm_users:
             links.append(

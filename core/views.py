@@ -7349,6 +7349,170 @@ def _global_week_no_for_department_date(dept, d):
     return None
 
 
+def _daily_absent_lectures_for_date(dept, selected_date):
+    """Scheduled lectures for a date (schedule + extra), grouped by batch name."""
+    lectures_by_batch = defaultdict(list)
+    if not selected_date:
+        return {}
+    cancelled_set = get_cancelled_lectures_set(dept)
+    weekday = selected_date.strftime('%A')
+    slots = [s for s in _effective_slots_for_date(dept, selected_date) if s.day == weekday]
+    slots = sorted(slots, key=lambda s: (s.batch.name if s.batch else '', s.time_slot or ''))
+    seen = set()
+    for s in slots:
+        if (selected_date, s.batch_id, s.time_slot) not in cancelled_set:
+            seen.add((s.batch_id, s.time_slot))
+            lectures_by_batch[s.batch.name].append(s)
+    for ex in ExtraLecture.objects.filter(date=selected_date, batch__department=dept).select_related(
+        'batch', 'subject', 'faculty'
+    ):
+        if (selected_date, ex.batch_id, ex.time_slot) in cancelled_set or (ex.batch_id, ex.time_slot) in seen:
+            continue
+        seen.add((ex.batch_id, ex.time_slot))
+        virtual = type('Slot', (), {'batch': ex.batch, 'time_slot': ex.time_slot, 'subject': ex.subject, 'faculty': ex.faculty})()
+        lectures_by_batch[ex.batch.name].append(virtual)
+    return dict(lectures_by_batch)
+
+
+def _daily_absent_enrich_and_missing(dept, selected_date, lectures_by_batch):
+    """Attach absent_list to slots; return list of (faculty, batch, slot) missing attendance."""
+    missing = []
+    for batch_name, lectures in lectures_by_batch.items():
+        for slot in lectures:
+            fac, subj = get_faculty_subject_for_slot(selected_date, slot.batch, slot.time_slot)
+            effective_faculty = fac if fac is not None else slot.faculty
+            if subj is not None:
+                slot.subject = subj
+            if fac is not None:
+                slot.faculty = fac
+            att_qs = FacultyAttendance.objects.filter(
+                date=selected_date, batch_id=slot.batch.id, lecture_slot=slot.time_slot
+            )
+            rec = att_qs.filter(faculty=effective_faculty).first() or att_qs.first()
+            slot.absent_list = (
+                [x.strip() for x in (rec.absent_roll_numbers or '').split(',') if x.strip()] if rec else []
+            )
+            if not rec:
+                missing.append((effective_faculty.full_name, batch_name, slot.time_slot))
+    return missing
+
+
+def _daily_absent_attendance_for_lecture(selected_date, lec, fac=None):
+    """FacultyAttendance row for a lecture (same lookup order as Excel export)."""
+    att = FacultyAttendance.objects.filter(
+        date=selected_date, batch=lec.batch, lecture_slot=lec.time_slot
+    ).first()
+    if fac and not att:
+        att = FacultyAttendance.objects.filter(
+            faculty=fac, date=selected_date, batch=lec.batch, lecture_slot=lec.time_slot
+        ).first()
+    if not att:
+        att = FacultyAttendance.objects.filter(
+            faculty=lec.faculty, date=selected_date, batch=lec.batch, lecture_slot=lec.time_slot
+        ).first()
+    return att
+
+
+def _daily_absent_rows_for_batch(selected_date, lec_list):
+    """
+    Build export rows for one batch (No / Subject / Faculty / Absent Nos),
+    with black/red/blue absent styling matching ``daily_absent_excel``.
+    """
+    from django.utils.html import escape
+
+    lec_absents = []
+    rows_raw = []
+    for idx, lec in enumerate(lec_list, 1):
+        fac, subj = get_faculty_subject_for_slot(selected_date, lec.batch, lec.time_slot)
+        subj_name = subj.name if subj else lec.subject.name
+        fac_name = fac.full_name if fac else lec.faculty.full_name
+        att = _daily_absent_attendance_for_lecture(selected_date, lec, fac)
+        absent_nos = (att.absent_roll_numbers or '').strip() if att else ''
+        absents = [a.strip() for a in absent_nos.split(',') if a.strip()]
+        lec_absents.append(set(absents))
+        rows_raw.append({
+            'no': idx,
+            'subject': subj_name,
+            'faculty': fac_name,
+            'absents': absents,
+            'att': att,
+        })
+
+    num_lects = len(lec_absents)
+    all_absent = set()
+    for s in lec_absents:
+        all_absent.update(s)
+    absent_in_all = (
+        {r for r in all_absent if sum(1 for lec in lec_absents if r in lec) == num_lects}
+        if num_lects
+        else set()
+    )
+    absent_in_some = all_absent - absent_in_all
+
+    out = []
+    for row in rows_raw:
+        if not row['absents']:
+            out.append({
+                'no': row['no'],
+                'subject': row['subject'],
+                'faculty': row['faculty'],
+                'absent_html': 'NIL',
+            })
+            continue
+        reasons = {}
+        att = row['att']
+        if att and att.absent_reasons:
+            try:
+                reasons = json.loads(att.absent_reasons)
+            except Exception:
+                pass
+        parts = []
+        for j, r in enumerate(row['absents']):
+            reason = reasons.get(str(r), 'general')
+            if reason != 'general':
+                text = f'{escape(r)} ({escape(reason)})'
+                parts.append(f'<span class="da-abs-blue">{text}</span>')
+            elif r in absent_in_some:
+                parts.append(f'<span class="da-abs-red">{escape(r)}</span>')
+            else:
+                parts.append(f'<span class="da-abs-black">{escape(r)}</span>')
+            if j < len(row['absents']) - 1:
+                parts.append(', ')
+        out.append({
+            'no': row['no'],
+            'subject': row['subject'],
+            'faculty': row['faculty'],
+            'absent_html': ''.join(parts),
+        })
+    return out
+
+
+def _daily_absent_pdf_pair_blocks(selected_date, lectures_by_batch):
+    """Two batches per block, equal row heights — mirrors Excel grid layout."""
+    empty = {'no': '', 'subject': '', 'faculty': '', 'absent_html': ''}
+    batch_names = sorted(lectures_by_batch.keys())
+    pairs = [batch_names[i:i + 2] for i in range(0, len(batch_names), 2)]
+    blocks = []
+    for pair in pairs:
+        batches = []
+        for name in pair:
+            batches.append({
+                'name': name,
+                'rows': _daily_absent_rows_for_batch(selected_date, lectures_by_batch[name]),
+            })
+        max_rows = max(len(b['rows']) for b in batches) if batches else 0
+        for b in batches:
+            while len(b['rows']) < max_rows:
+                b['rows'].append(dict(empty))
+        grid_rows = []
+        for ridx in range(max_rows):
+            left = batches[0]['rows'][ridx]
+            right = batches[1]['rows'][ridx] if len(batches) > 1 else dict(empty)
+            grid_rows.append({'left': left, 'right': right})
+        blocks.append({'batches': batches, 'grid_rows': grid_rows})
+    return blocks
+
+
 @login_required
 def daily_absent(request):
     if not user_can_admin(request):
@@ -7371,23 +7535,7 @@ def daily_absent(request):
     else:
         selected_date = valid_dates[0] if valid_dates else None
 
-    lectures_by_batch = defaultdict(list)
-    if selected_date:
-        cancelled_set = get_cancelled_lectures_set(dept)
-        weekday = selected_date.strftime('%A')
-        slots = [s for s in _effective_slots_for_date(dept, selected_date) if s.day == weekday]
-        slots = sorted(slots, key=lambda s: (s.batch.name if s.batch else '', s.time_slot or ''))
-        seen = set()
-        for s in slots:
-            if (selected_date, s.batch_id, s.time_slot) not in cancelled_set:
-                seen.add((s.batch_id, s.time_slot))
-                lectures_by_batch[s.batch.name].append(s)
-        for ex in ExtraLecture.objects.filter(date=selected_date, batch__department=dept).select_related('batch', 'subject', 'faculty'):
-            if (selected_date, ex.batch_id, ex.time_slot) in cancelled_set or (ex.batch_id, ex.time_slot) in seen:
-                continue
-            seen.add((ex.batch_id, ex.time_slot))
-            virtual = type('Slot', (), {'batch': ex.batch, 'time_slot': ex.time_slot, 'subject': ex.subject, 'faculty': ex.faculty})()
-            lectures_by_batch[ex.batch.name].append(virtual)
+    lectures_by_batch = _daily_absent_lectures_for_date(dept, selected_date) if selected_date else {}
 
     attendance_map = defaultdict(lambda: defaultdict(list))
     if selected_date:
@@ -7399,24 +7547,7 @@ def daily_absent(request):
                 if r.strip():
                     attendance_map[a.batch.id][a.lecture_slot].append(r.strip())
 
-    missing = []
-    for batch_name, lectures in lectures_by_batch.items():
-        for slot in lectures:
-            batch_id = slot.batch.id
-            fac, subj = get_faculty_subject_for_slot(selected_date, slot.batch, slot.time_slot)
-            effective_faculty = fac if fac is not None else slot.faculty
-            if subj is not None:
-                slot.subject = subj
-            if fac is not None:
-                slot.faculty = fac
-            att_qs = FacultyAttendance.objects.filter(
-                date=selected_date, batch_id=batch_id, lecture_slot=slot.time_slot
-            )
-            rec = att_qs.filter(faculty=effective_faculty).first() or att_qs.first()
-            slot.absent_list = [x.strip() for x in (rec.absent_roll_numbers or '').split(',') if x.strip()] if rec else []
-            # Only "missing" when no attendance record; saved "all present" (empty absent) is valid
-            if not rec:
-                missing.append((effective_faculty.full_name, batch_name, slot.time_slot))
+    missing = _daily_absent_enrich_and_missing(dept, selected_date, lectures_by_batch) if selected_date else []
 
     can_generate = not missing and bool(lectures_by_batch)
     ctx = {
@@ -7678,6 +7809,63 @@ def daily_absent_excel(request):
     resp = HttpResponse(bio.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     resp['Content-Disposition'] = f'attachment; filename=DailyAbsent_{selected_date:%Y-%m-%d}.xlsx'
     return resp
+
+
+@login_required
+def daily_absent_pdf(request):
+    """Single-page landscape PDF: all batches on one sheet (like on-screen daily absent view)."""
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    dept = get_admin_department(request)
+    date_str = request.GET.get('date')
+    if not date_str or not dept:
+        return redirect('core:daily_absent')
+    try:
+        selected_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+    except Exception:
+        return redirect('core:daily_absent')
+    if selected_date in get_all_holiday_dates(dept):
+        messages.warning(request, 'Selected date is a holiday; no lectures scheduled.')
+        return redirect('core:daily_absent')
+
+    lectures_by_batch = _daily_absent_lectures_for_date(dept, selected_date)
+    missing = _daily_absent_enrich_and_missing(dept, selected_date, lectures_by_batch)
+    if missing:
+        messages.warning(request, 'Cannot generate PDF until all lectures have attendance marked.')
+        return redirect(f'{reverse("core:daily_absent")}?date={selected_date:%Y-%m-%d}')
+    if not lectures_by_batch:
+        messages.warning(request, 'No lectures for this date.')
+        return redirect('core:daily_absent')
+
+    sem = getattr(dept, 'institute_semester', None)
+    sem_lbl = (sem.label or str(sem)).strip() if sem else '—'
+    week_no = _global_week_no_for_department_date(dept, selected_date)
+    week_disp = str(week_no) if week_no is not None else '—'
+    date_line = (
+        f"Date: {selected_date.strftime('%d-%m-%Y')}     |     Week No: {week_disp}     |     "
+        f"Day: {selected_date.strftime('%A').upper()}"
+    )
+
+    html = render_to_string(
+        'core/admin/daily_absent_pdf.html',
+        {
+            'department': dept,
+            'semester_label': sem_lbl,
+            'selected_date': selected_date,
+            'date_line': date_line,
+            'pair_blocks': _daily_absent_pdf_pair_blocks(selected_date, lectures_by_batch),
+        },
+    )
+    from core.sif_pdf import sif_html_to_pdf_bytes
+
+    pdf_bytes, err = sif_html_to_pdf_bytes(html)
+    if not pdf_bytes:
+        messages.error(request, 'Could not generate PDF. Check that xhtml2pdf is installed.')
+        return redirect(f'{reverse("core:daily_absent")}?date={selected_date:%Y-%m-%d}')
+
+    response = HttpResponse(pdf_bytes, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename=DailyAbsent_{selected_date:%Y-%m-%d}.pdf'
+    return response
 
 
 # ---------- Admin: Attendance Sheet Manager ----------

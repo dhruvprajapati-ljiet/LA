@@ -49,6 +49,7 @@
                     <tr>
                         <th>Intake name</th>
                         <th>Portal username</th>
+                        <th>Required fields</th>
                         <th>Active</th>
                     </tr>
                 </thead>
@@ -64,12 +65,17 @@
                             <span class="text-muted">—</span>
                             {% endif %}
                         </td>
+                        <td>
+                            <a href="{% url 'core:admin_admission_required_fields_settings' y.pk %}" class="btn btn-sm btn-outline-primary">
+                                <i class="fas fa-sliders-h me-1"></i> Settings
+                            </a>
+                        </td>
                         <td>{% if y.is_active %}<span class="badge bg-success">Yes</span>{% else %}<span class="badge bg-secondary">No</span>{% endif %}</td>
                     </tr>
                     {% endwith %}
                     {% empty %}
                     <tr>
-                        <td colspan="3" class="text-center text-muted py-4">No intakes yet. Create one above.</td>
+                        <td colspan="4" class="text-center text-muted py-4">No intakes yet. Create one above.</td>
                     </tr>
                     {% endfor %}
                 </tbody>

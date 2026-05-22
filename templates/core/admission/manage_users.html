@@ -15,7 +15,7 @@
     </div>
 </div>
 
-<div class="card adm-card mb-4" style="max-width:560px;">
+<div class="card adm-card adm-card--fluid mb-4" style="max-width:560px;">
     <div class="card-header">Common history password for sub-users</div>
     <div class="card-body p-4 border-bottom">
         <p class="small text-muted mb-3">
@@ -57,7 +57,7 @@
             {% csrf_token %}
             <input type="hidden" name="action" value="set_page_lock">
             <input type="hidden" name="page_no" value="{{ lp.no }}">
-            <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2 adm-mobile-stack">
                 <span class="badge {% if lp.locked %}bg-danger{% else %}bg-success{% endif %}">Page {{ lp.no }} {% if lp.locked %}Locked{% else %}Unlocked{% endif %}</span>
                 <button type="submit" name="mode" value="lock" class="btn btn-sm btn-outline-danger">Lock</button>
                 <input type="password" name="sif_unlock_password" class="form-control form-control-sm" style="max-width:240px;" placeholder="SIF unlock password" autocomplete="off">

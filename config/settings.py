@@ -95,16 +95,9 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-        # Reduce "database is locked" under concurrent access or heavy rebuilds (e.g. DR cache refresh).
-        'OPTIONS': {
-            'timeout': 30,
-        },
-    }
-}
+from config.database import build_databases  # noqa: E402
+
+DATABASES = build_databases(BASE_DIR)
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},

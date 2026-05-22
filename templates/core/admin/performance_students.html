@@ -78,7 +78,8 @@
     </div>
     {% if show_compiled_marksheets %}
     <div class="col-sm-6 col-xl-4">
-        <a href="{% if marksheet_report_url %}{{ marksheet_report_url }}{% else %}#{% endif %}" class="card admin-stat-card text-decoration-none text-reset h-100 {% if not marksheet_report_url %}disabled{% endif %}">
+        <a href="{% if marksheet_report_url %}{{ marksheet_report_url }}{% else %}#{% endif %}" class="card admin-stat-card text-decoration-none text-reset h-100 {% if not marksheet_report_url %}disabled{% endif %}{% if marksheet_report_url %} report-export-busy{% endif %}"
+           {% if marksheet_report_url %}data-report-export-title="Building marksheet report…" data-report-export-detail="Generating department marksheet Excel (phases, totals, attendance). Please wait until the download starts."{% endif %}>
             <div class="card-body">
                 <div class="stat-icon bg-dark bg-opacity-10 text-dark"><i class="fas fa-file-excel"></i></div>
                 <div>
@@ -98,24 +99,39 @@
     <div class="card-body">
         <p class="small text-muted mb-3 mb-md-2">Batch-wise compiled, subject-wise, and phase-wise workbooks for <strong>this department</strong> (same engine as Exam Analytics Hub).</p>
         <div class="d-flex flex-wrap gap-2">
-            <a href="{% url 'core:admin_marks_compile_per_department_excel' %}" class="btn btn-success btn-sm"><i class="fas fa-download me-1"></i>Compiled (dept)</a>
-            <a href="{% url 'core:admin_marks_compile_subject_wise_excel' %}" class="btn btn-outline-success btn-sm"><i class="fas fa-download me-1"></i>Subject-wise (dept)</a>
-            <a href="{% url 'core:admin_marks_compile_phase_wise_excel' %}" class="btn btn-outline-primary btn-sm"><i class="fas fa-download me-1"></i>Phase compile (dept)</a>
+            <a href="{% url 'core:admin_marks_compile_per_department_excel' %}" class="btn btn-success btn-sm report-export-busy"
+               data-report-export-title="Compiling department workbook…"
+               data-report-export-detail="Building batch-wise compiled marks Excel for {{ department.name }}. This may take 1–3 minutes—please keep this tab open."><i class="fas fa-download me-1"></i>Compiled (dept)</a>
+            <a href="{% url 'core:admin_marks_compile_subject_wise_excel' %}" class="btn btn-outline-success btn-sm report-export-busy"
+               data-report-export-title="Building subject-wise Excel…"
+               data-report-export-detail="One sheet per subject for {{ department.name }}. Please wait until the download starts."><i class="fas fa-download me-1"></i>Subject-wise (dept)</a>
+            <a href="{% url 'core:admin_marks_compile_phase_wise_excel' %}" class="btn btn-outline-primary btn-sm report-export-busy"
+               data-report-export-title="Building phase compile…"
+               data-report-export-detail="Compiling phase-wise marks workbook for {{ department.name }}. Please wait until the download starts."><i class="fas fa-download me-1"></i>Phase compile (dept)</a>
             {% if marksheet_report_url %}
-            <a href="{{ marksheet_report_url }}" class="btn btn-outline-dark btn-sm"><i class="fas fa-file-excel me-1"></i>Marksheet report (dept)</a>
+            <a href="{{ marksheet_report_url }}" class="btn btn-outline-dark btn-sm report-export-busy"
+               data-report-export-title="Building marksheet report…"
+               data-report-export-detail="Generating marksheet report Excel with T1/T2/T3/T4 and cumulative attendance. Please wait until the download starts."><i class="fas fa-file-excel me-1"></i>Marksheet report (dept)</a>
             {% endif %}
         </div>
         {% if is_super_admin %}
         <hr class="my-3">
         <p class="small text-muted mb-2">Super admin — all departments in the active institute semester:</p>
         <div class="d-flex flex-wrap gap-2">
-            <a href="{% url 'core:admin_marks_compile_all_departments_excel' %}" class="btn btn-warning btn-sm text-dark"><i class="fas fa-download me-1"></i>Compiled — all departments</a>
-            <a href="{% url 'core:admin_marks_compile_subject_all_departments_excel' %}" class="btn btn-outline-warning btn-sm text-dark"><i class="fas fa-download me-1"></i>Subject-wise — all</a>
-            <a href="{% url 'core:admin_marksheet_report_all_departments_excel' %}" class="btn btn-outline-dark btn-sm"><i class="fas fa-file-excel me-1"></i>Marksheet report — all departments</a>
+            <a href="{% url 'core:admin_marks_compile_all_departments_excel' %}" class="btn btn-warning btn-sm text-dark report-export-busy"
+               data-report-export-title="Compiling all departments…"
+               data-report-export-detail="Building compiled workbooks for every department in this semester. This can take several minutes—please keep this tab open."><i class="fas fa-download me-1"></i>Compiled — all departments</a>
+            <a href="{% url 'core:admin_marks_compile_subject_all_departments_excel' %}" class="btn btn-outline-warning btn-sm text-dark report-export-busy"
+               data-report-export-title="Subject-wise — all departments…"
+               data-report-export-detail="Generating institute-wide subject-wise Excel. Please wait until the download starts."><i class="fas fa-download me-1"></i>Subject-wise — all</a>
+            <a href="{% url 'core:admin_marksheet_report_all_departments_excel' %}" class="btn btn-outline-dark btn-sm report-export-busy"
+               data-report-export-title="Marksheet report — all departments…"
+               data-report-export-detail="Building marksheet reports for all departments. This may take several minutes."><i class="fas fa-file-excel me-1"></i>Marksheet report — all departments</a>
         </div>
         {% endif %}
     </div>
 </div>
 {% endif %}
 {% endwith %}
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
 {% endblock %}

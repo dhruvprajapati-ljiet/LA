@@ -73,10 +73,20 @@
 </div>
 
 {% if can_generate_report and selected_date %}
-<div class="mt-4">
-    <a href="{% url 'core:daily_absent_excel' %}?date={{ selected_date|date:'Y-m-d' }}" class="btn btn-success">
+<div class="mt-4 d-flex flex-wrap gap-2">
+    <a href="{% url 'core:daily_absent_excel' %}?date={{ selected_date|date:'Y-m-d' }}"
+       class="btn btn-success report-export-busy"
+       data-report-export-title="Daily Absent Excel"
+       data-report-export-detail="Building spreadsheet…">
         <i class="fas fa-file-excel me-1"></i> Download Excel
+    </a>
+    <a href="{% url 'core:daily_absent_pdf' %}?date={{ selected_date|date:'Y-m-d' }}"
+       class="btn btn-danger report-export-busy"
+       data-report-export-title="Daily Absent PDF"
+       data-report-export-detail="Generating single-page PDF…">
+        <i class="fas fa-file-pdf me-1"></i> Download PDF
     </a>
 </div>
 {% endif %}
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
 {% endblock %}

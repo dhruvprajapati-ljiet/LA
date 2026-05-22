@@ -5,10 +5,13 @@
     <h1 class="page-title"><i class="fas fa-trash-alt me-2"></i>Delete draft</h1>
     <a href="{% url 'core:admission_dashboard' %}" class="btn btn-sm adm-btn-ghost-light">Cancel</a>
 </div>
-<div class="card adm-card" style="max-width: 520px;">
+<div class="card adm-card adm-card--fluid mx-auto" style="max-width: 520px;">
     <div class="card-body p-4">
         <p class="mb-2">Remove admission SIF draft for <strong>{{ draft.student_name }}</strong> (merit <strong>{{ draft.merit_number }}</strong>)?</p>
-        <p class="small text-muted mb-4">This does not delete enrolled students or their SIF records.</p>
+        {% if draft.is_approved %}
+        <p class="small text-warning mb-2">This record is in <strong>approved history</strong>. Deleting removes it from history permanently.</p>
+        {% endif %}
+        <p class="small text-muted mb-4">This does not delete enrolled students or their SIF records in the main portal.</p>
         <form method="post" class="d-flex flex-wrap gap-2">
             {% csrf_token %}
             <button type="submit" class="adm-action-btn adm-action-btn--delete" style="border-width:2px;"><i class="fas fa-trash-alt"></i>Delete draft</button>

@@ -27,6 +27,13 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        if settings.DATABASES['default'].get('ENGINE') != 'django.db.backends.sqlite3':
+            self.stderr.write(
+                self.style.ERROR(
+                    'Default database is not SQLite (use pg_dump or your host backup for PostgreSQL).'
+                )
+            )
+            return
         name = settings.DATABASES['default'].get('NAME')
         if not name:
             self.stderr.write(self.style.ERROR('No DATABASES["default"]["NAME"] configured.'))

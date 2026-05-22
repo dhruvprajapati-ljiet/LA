@@ -15,6 +15,11 @@ urlpatterns = [
     # Admission (pre-enrollment SIF drafts)
     path('admission/', admission_views.admission_dashboard, name='admission_dashboard'),
     path('admission/users/', admission_views.admission_manage_users, name='admission_manage_users'),
+    path(
+        'admission/required-fields/',
+        admission_views.admission_required_fields_settings,
+        name='admission_required_fields_settings',
+    ),
     path('admission/new/', admission_views.admission_draft_new, name='admission_draft_new'),
     path(
         'admission/export-excel/',
@@ -80,6 +85,11 @@ urlpatterns = [
     path('admin/analytics/at-risk-excel/', views.admin_analytics_at_risk_excel, name='admin_analytics_at_risk_excel'),
     path('admin/institute-semesters/', views.admin_institute_semester_list, name='admin_semester_list'),
     path('admin/admission-years/', views.admin_admission_years, name='admin_admission_years'),
+    path(
+        'admin/admission-years/<int:pk>/required-fields/',
+        admission_views.admin_admission_required_fields_settings,
+        name='admin_admission_required_fields_settings',
+    ),
     path(
         'admin/institute-semesters/<int:semester_pk>/dr-effective-load-rules/',
         views.admin_dr_effective_load_rules,
@@ -176,6 +186,7 @@ urlpatterns = [
     path('admin/manual-attendance/excel/', views.admin_manual_attendance_excel, name='admin_manual_attendance_excel'),
     path('admin/daily-absent/', views.daily_absent, name='daily_absent'),
     path('admin/daily-absent/excel/', views.daily_absent_excel, name='daily_absent_excel'),
+    path('admin/daily-absent/pdf/', views.daily_absent_pdf, name='daily_absent_pdf'),
     path('admin/attendance-sheet/', views.attendance_sheet_manager, name='attendance_sheet_manager'),
     path('admin/attendance-sheet/excel/', views.attendance_sheet_excel, name='attendance_sheet_excel'),
     path('admin/attendance-sheet/subjectwise/', views.attendance_sheet_subjectwise_manager, name='attendance_sheet_subjectwise_manager'),

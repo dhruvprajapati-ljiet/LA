@@ -139,7 +139,9 @@
             <i class="fas fa-info-circle"></i>
             <span>Format matches attendance sheet — Phase headers with subjects underneath. Cells with marks &lt; 9 are highlighted in red.</span>
         </div>
-        <form method="get" action="{% if is_admin %}{% url 'core:admin_mark_analytics_report_excel' %}{% else %}{% url 'core:faculty_mark_analytics_report_excel' %}{% endif %}" class="needs-validation" novalidate>
+        <form method="get" action="{% if is_admin %}{% url 'core:admin_mark_analytics_report_excel' %}{% else %}{% url 'core:faculty_mark_analytics_report_excel' %}{% endif %}" class="needs-validation report-export-busy-form" novalidate
+              data-report-export-title="Building marks report…"
+              data-report-export-detail="Generating phase/subject marks Excel for your selection. Please wait until the download starts.">
             <div class="row g-3 align-items-end">
                 <div class="col-12 col-md-6 col-lg-3">
                     <label class="form-label small fw-semibold text-secondary mb-1">Phase</label>
@@ -187,9 +189,13 @@
                             {% endfor %}
                         </select>
                         {% if is_admin %}
-                        <a href="#" id="mrAtRiskLink" class="mr-btn-outline text-center"><i class="fas fa-file-excel me-1"></i> Download</a>
+                        <a href="#" id="mrAtRiskLink" class="mr-btn-outline text-center report-export-busy"
+                           data-report-export-title="Building at-risk Excel…"
+                           data-report-export-detail="Exporting all at-risk students for the selected phase. Please wait."><i class="fas fa-file-excel me-1"></i> Download</a>
                         {% else %}
-                        <a href="#" id="mrAtRiskLink" class="mr-btn-outline text-center"><i class="fas fa-file-excel me-1"></i> Download</a>
+                        <a href="#" id="mrAtRiskLink" class="mr-btn-outline text-center report-export-busy"
+                           data-report-export-title="Building at-risk Excel…"
+                           data-report-export-detail="Please wait until the download starts."><i class="fas fa-file-excel me-1"></i> Download</a>
                         {% endif %}
                     </div>
                 </div>
@@ -209,4 +215,5 @@
     }
 })();
 </script>
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
 {% endblock %}

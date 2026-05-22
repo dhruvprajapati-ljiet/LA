@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Daily Absent {{ selected_date|date:"Y-m-d" }}</title>
+    <style type="text/css">
+        @page {
+            size: A4 landscape;
+            margin: 4mm 5mm;
+        }
+        body {
+            font-family: Helvetica, Arial, sans-serif;
+            font-size: 5.5pt;
+            color: #000;
+            margin: 0;
+            padding: 0;
+            line-height: 1.15;
+        }
+        .da-page {
+            width: 100%;
+            -pdf-keep-in-frame-mode: shrink;
+        }
+        table.da-banner-grid {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 1px;
+        }
+        table.da-banner-grid td {
+            border: 1px solid #000;
+            text-align: center;
+            font-weight: bold;
+            padding: 2px 3px;
+            vertical-align: middle;
+        }
+        .da-b-inst { background-color: #4F81BD; color: #fff; font-size: 9pt; }
+        .da-b-dept { background-color: #BDDCF2; color: #1F497D; font-size: 7.5pt; }
+        .da-b-leg-black { background-color: #E8E8E8; color: #000; font-size: 6pt; text-align: left; }
+        .da-b-leg-red { background-color: #FFD6D6; color: #FF0000; font-size: 6pt; text-align: left; }
+        .da-b-leg-blue { background-color: #C6E0FF; color: #0070C0; font-size: 6pt; text-align: left; }
+        .da-b-date { background-color: #E2F0D9; color: #375623; font-size: 7pt; }
+        .da-spacer { height: 3px; border: none !important; background: transparent !important; }
+
+        table.da-excel-grid {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+            margin-bottom: 3px;
+        }
+        table.da-excel-grid td,
+        table.da-excel-grid th {
+            border: 1px solid #000;
+            padding: 1px 2px;
+            vertical-align: middle;
+            font-size: 5.5pt;
+        }
+        .da-gap {
+            width: 2%;
+            border: none !important;
+            background: transparent !important;
+            padding: 0 !important;
+        }
+        .da-batch-bar {
+            background-color: #4F81BD;
+            color: #fff;
+            font-weight: bold;
+            font-size: 6.5pt;
+            text-align: center;
+            border: none !important;
+        }
+        .da-th {
+            background-color: #1F497D;
+            color: #fff;
+            font-weight: bold;
+            font-size: 6pt;
+            text-align: center;
+        }
+        .da-col-no { width: 4%; text-align: center; }
+        .da-col-subj { width: 11%; text-align: left; }
+        .da-col-fac { width: 9%; text-align: left; }
+        .da-col-abs { width: 16%; text-align: left; word-wrap: break-word; }
+        .da-data { background-color: #fff; font-size: 5.5pt; }
+        .da-abs-black { color: #000000; }
+        .da-abs-red { color: #FF0000; }
+        .da-abs-blue { color: #0000FF; }
+    </style>
+</head>
+<body>
+<div class="da-page">
+    <table class="da-banner-grid">
+        <tr><td class="da-b-inst" colspan="9">L J Institute of Engineering and Technology</td></tr>
+        <tr><td class="da-b-dept" colspan="9">Department: {{ department.name }}     |     Semester: {{ semester_label }}</td></tr>
+        <tr><td class="da-b-leg-black" colspan="9">FONT COLOUR: BLACK (Absent in all Lectures)</td></tr>
+        <tr><td class="da-b-leg-red" colspan="9">RED (Not attended all Lectures)</td></tr>
+        <tr><td class="da-b-leg-blue" colspan="9">BLUE (Absent reason: washroom/playing game/others)</td></tr>
+        <tr><td class="da-b-date" colspan="9">{{ date_line }}</td></tr>
+        <tr><td class="da-spacer" colspan="9">&nbsp;</td></tr>
+    </table>
+
+    {% for block in pair_blocks %}
+    <table class="da-excel-grid">
+        <tr>
+            <td colspan="4" class="da-batch-bar">Batch: {{ block.batches.0.name }}</td>
+            <td class="da-gap"></td>
+            {% if block.batches|length > 1 %}
+            <td colspan="4" class="da-batch-bar">Batch: {{ block.batches.1.name }}</td>
+            {% else %}
+            <td colspan="4" class="da-batch-bar">&nbsp;</td>
+            {% endif %}
+        </tr>
+        <tr>
+            <th class="da-th da-col-no">No</th>
+            <th class="da-th da-col-subj">Subject</th>
+            <th class="da-th da-col-fac">Faculty</th>
+            <th class="da-th da-col-abs">Absent Nos</th>
+            <td class="da-gap"></td>
+            <th class="da-th da-col-no">No</th>
+            <th class="da-th da-col-subj">Subject</th>
+            <th class="da-th da-col-fac">Faculty</th>
+            <th class="da-th da-col-abs">Absent Nos</th>
+        </tr>
+        {% for grid in block.grid_rows %}
+        <tr>
+            <td class="da-data da-col-no">{{ grid.left.no }}</td>
+            <td class="da-data da-col-subj">{{ grid.left.subject }}</td>
+            <td class="da-data da-col-fac">{{ grid.left.faculty }}</td>
+            <td class="da-data da-col-abs">{% if grid.left.absent_html %}{{ grid.left.absent_html|safe }}{% endif %}</td>
+            <td class="da-gap"></td>
+            <td class="da-data da-col-no">{{ grid.right.no }}</td>
+            <td class="da-data da-col-subj">{{ grid.right.subject }}</td>
+            <td class="da-data da-col-fac">{{ grid.right.faculty }}</td>
+            <td class="da-data da-col-abs">{% if grid.right.absent_html %}{{ grid.right.absent_html|safe }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% endfor %}
+</div>
+</body>
+</html>

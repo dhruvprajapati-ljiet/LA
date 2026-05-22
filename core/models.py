@@ -96,6 +96,15 @@ class AdmissionYear(models.Model):
         default=False,
         help_text='When on, approved Admission SIF page 5 (mentor) is read-only unless unlocked by password for the current session.',
     )
+    required_sif_field_keys = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text=(
+            'Per-intake required SIF fields as composite keys "section_key::field_key". '
+            'Null = built-in defaults; a saved list (even empty) is used as configured.'
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -130,12 +130,15 @@
     <div class="card-header"><i class="fas fa-file-excel me-2 text-success"></i>Compiled marksheets — {{ department.name }}</div>
     <div class="card-body p-3">
         <div class="d-flex flex-wrap gap-2">
-            <a href="{% url 'core:admin_marks_compile_per_department_excel' %}" class="btn btn-success btn-sm">Compiled (dept)</a>
-            <a href="{% url 'core:admin_marks_compile_subject_wise_excel' %}" class="btn btn-outline-success btn-sm">Subject-wise (dept)</a>
-            <a href="{% url 'core:admin_marks_compile_phase_wise_excel' %}" class="btn btn-outline-primary btn-sm">Phase compile (dept)</a>
+            <a href="{% url 'core:admin_marks_compile_per_department_excel' %}" class="btn btn-success btn-sm report-export-busy"
+               data-report-export-detail="Building compiled Excel—please wait until download starts.">Compiled (dept)</a>
+            <a href="{% url 'core:admin_marks_compile_subject_wise_excel' %}" class="btn btn-outline-success btn-sm report-export-busy">Subject-wise (dept)</a>
+            <a href="{% url 'core:admin_marks_compile_phase_wise_excel' %}" class="btn btn-outline-primary btn-sm report-export-busy">Phase compile (dept)</a>
             {% if is_super_admin %}
-            <a href="{% url 'core:admin_marks_compile_all_departments_excel' %}" class="btn btn-warning btn-sm text-dark">All departments</a>
-            <a href="{% url 'core:admin_marks_compile_subject_all_departments_excel' %}" class="btn btn-outline-warning btn-sm text-dark">Subject-wise all</a>
+            <a href="{% url 'core:admin_marks_compile_all_departments_excel' %}" class="btn btn-warning btn-sm text-dark report-export-busy"
+               data-report-export-title="Compiling all departments…"
+               data-report-export-detail="May take several minutes—keep this tab open.">All departments</a>
+            <a href="{% url 'core:admin_marks_compile_subject_all_departments_excel' %}" class="btn btn-outline-warning btn-sm text-dark report-export-busy">Subject-wise all</a>
             {% endif %}
         </div>
     </div>
@@ -180,7 +183,9 @@
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="mb-0 text-secondary">Analytics by Phase × Subject</h5>
-    <a href="{% url 'core:admin_detailed_mark_analytics_excel' %}?phase_id={{ selected_phase_id }}&subject_id={{ selected_subject_id }}&batch_id={{ selected_batch_id }}" class="dma-download-btn">
+    <a href="{% url 'core:admin_detailed_mark_analytics_excel' %}?phase_id={{ selected_phase_id }}&subject_id={{ selected_subject_id }}&batch_id={{ selected_batch_id }}" class="dma-download-btn report-export-busy"
+       data-report-export-title="Building analytics Excel…"
+       data-report-export-detail="Exporting detailed mark analytics for your filters. Please wait until the download starts.">
         <i class="fas fa-file-excel"></i> Download Excel
     </a>
 </div>
@@ -246,4 +251,5 @@
     <p class="mb-0">No marks data for the selected filters. Try changing phase, subject, or batch.</p>
 </div>
 {% endif %}
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
 {% endblock %}

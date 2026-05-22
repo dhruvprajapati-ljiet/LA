@@ -83,7 +83,7 @@
                                 <span class="badge rounded-pill bg-success px-3 py-2"><i class="fas fa-check-circle me-1"></i>Uploaded</span>
                                 <details class="text-start">
                                     <summary class="btn btn-sm btn-outline-secondary mb-0" style="cursor: pointer; list-style: none;">Replace marksheet…</summary>
-                                    <form method="post" action="{% url 'core:exam_phase_upload_marks' %}" enctype="multipart/form-data" class="mt-2 pt-2 border-top">
+                                    <form method="post" action="{% url 'core:exam_phase_upload_marks' %}" enctype="multipart/form-data" class="report-export-busy-upload-form mt-2 pt-2 border-top">
                                         {% csrf_token %}
                                         <input type="hidden" name="phase_id" value="{{ phase.id }}">
                                         <input type="hidden" name="subject_id" value="{{ s.id }}">
@@ -92,7 +92,7 @@
                                     </form>
                                     {% if is_super_admin and bulk_upload_departments %}
                                     <div class="mt-2 pt-2 border-top small fw-semibold">Bulk (multiple departments)</div>
-                                    <form method="post" action="{% url 'core:exam_phase_upload_marks' %}" enctype="multipart/form-data" class="mt-1 p-2 border rounded bg-light small">
+                                    <form method="post" action="{% url 'core:exam_phase_upload_marks' %}" enctype="multipart/form-data" class="report-export-busy-upload-form mt-1 p-2 border rounded bg-light small">
                                         {% csrf_token %}
                                         <input type="hidden" name="phase_id" value="{{ phase.id }}">
                                         <input type="hidden" name="subject_id" value="{{ s.id }}">
@@ -112,7 +112,7 @@
                                 </details>
                             </div>
                             {% else %}
-                            <form method="post" action="{% url 'core:exam_phase_upload_marks' %}" enctype="multipart/form-data" class="d-inline">
+                            <form method="post" action="{% url 'core:exam_phase_upload_marks' %}" enctype="multipart/form-data" class="report-export-busy-upload-form d-inline">
                                 {% csrf_token %}
                                 <input type="hidden" name="phase_id" value="{{ phase.id }}">
                                 <input type="hidden" name="subject_id" value="{{ s.id }}">
@@ -123,7 +123,7 @@
                             {% if is_super_admin and bulk_upload_departments %}
                             <details class="mt-2 text-start">
                                 <summary class="small fw-semibold" style="cursor:pointer;">Bulk upload (multiple departments)…</summary>
-                                <form method="post" action="{% url 'core:exam_phase_upload_marks' %}" enctype="multipart/form-data" class="mt-2 p-2 border rounded bg-light small">
+                                <form method="post" action="{% url 'core:exam_phase_upload_marks' %}" enctype="multipart/form-data" class="report-export-busy-upload-form mt-2 p-2 border rounded bg-light small">
                                     {% csrf_token %}
                                     <input type="hidden" name="phase_id" value="{{ phase.id }}">
                                     <input type="hidden" name="subject_id" value="{{ s.id }}">
@@ -233,4 +233,5 @@
     </div>
 </div>
 
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
 {% endblock %}

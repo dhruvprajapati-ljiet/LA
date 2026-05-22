@@ -123,11 +123,16 @@ def admission_extra_page6_values_from_post(post) -> dict[str, str]:
     return out
 
 
-def parse_and_validate_admission_extra_page6_post(post) -> tuple[dict[str, str], dict[str, str]]:
+def parse_and_validate_admission_extra_page6_post(
+    post,
+    *,
+    required_cell_keys: set[str] | frozenset[str] | None = None,
+) -> tuple[dict[str, str], dict[str, str]]:
     """
     Returns ``(values_by_field_key, errors_by_cell_key)``.
     ``errors`` maps ``x6_<field_key>`` → message; empty dict means valid.
-    All fields are required. Text fields are stored uppercased (max 500 chars).
+    When ``required_cell_keys`` is set, only those cell keys must be filled.
+    Text fields are stored uppercased (max 500 chars).
     """
     errors: dict[str, str] = {}
     data: dict[str, str] = {}
@@ -139,17 +144,20 @@ def parse_and_validate_admission_extra_page6_post(post) -> tuple[dict[str, str],
             raw = str(raw)
         raw_st = raw.strip()
         w = spec.get('widget') or 'text'
+        must_fill = required_cell_keys is None or ck in required_cell_keys
         if w == 'select':
             allowed = {pair[0] for pair in spec['choices']}
             if not raw_st:
-                errors[ck] = f"{spec['label']}: required."
+                if must_fill:
+                    errors[ck] = f'Required — please fill this field. ({spec["label"]})'
             elif raw_st not in allowed:
                 errors[ck] = f"{spec['label']}: choose a valid option."
             else:
                 data[k] = raw_st
         else:
             if not raw_st:
-                errors[ck] = f"{spec['label']}: required."
+                if must_fill:
+                    errors[ck] = f'Required — please fill this field. ({spec["label"]})'
             else:
                 data[k] = raw_st[:500].upper()
     return data, errors
@@ -162,7 +170,12 @@ def admission_extra_page6_filled_count(values: dict | None) -> int:
     return sum(1 for f in ADMISSION_EXTRA_PAGE6_FIELDS if (v.get(f['key']) or '').strip())
 
 
-def build_admission_extra_page6_rows(values: dict | None, *, apply_defaults: bool = True) -> list[dict]:
+def build_admission_extra_page6_rows(
+    values: dict | None,
+    *,
+    apply_defaults: bool = True,
+    required_cell_keys: set[str] | frozenset[str] | None = None,
+) -> list[dict]:
     """
     Rows compatible with ``templates/core/admission/draft_edit.html`` SIF table loop
     (Sr | label | value), matching pages 1–4 personal layout.
@@ -198,7 +211,7 @@ def build_admission_extra_page6_rows(values: dict | None, *, apply_defaults: boo
             'multiline': multiline,
             'maxlength': cap,
             'textarea_rows': 4,
-            'required': True,
+            'required': required_cell_keys is None or ck in required_cell_keys,
             'widget': w,
             'select_options': select_options,
         }

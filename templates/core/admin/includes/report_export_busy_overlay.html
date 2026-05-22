@@ -1,5 +1,7 @@
-{# Full-screen busy overlay + fetch() download for slow Excel/GET exports (same idea as SIF long-operation overlay). #}
-{# Use class "report-export-busy" on <a href="..."> or "report-export-busy-form" on <form method="get"> submit. #}
+{# Full-screen busy overlay for slow Excel downloads (fetch) and marksheet uploads (POST). #}
+{# Download: class report-export-busy on <a>, or report-export-busy-form on GET <form>. #}
+{# Upload: class report-export-busy-upload-form on POST multipart <form>. #}
+{# Optional: data-report-export-title, data-report-export-detail on the control. #}
 <style>
 #reportExportBusyOverlay {
     display: none;
@@ -16,7 +18,7 @@
     display: flex;
 }
 #reportExportBusyOverlay .report-export-busy-panel {
-    max-width: 26rem;
+    max-width: 28rem;
     width: 100%;
     border-radius: 14px;
     padding: 1.5rem 1.25rem;
@@ -31,8 +33,8 @@
 <div id="reportExportBusyOverlay" class="report-export-busy-overlay" aria-hidden="true" role="status" aria-live="assertive" aria-atomic="true">
     <div class="report-export-busy-panel">
         <div class="mb-3"><i class="fas fa-spinner fa-spin fa-3x" aria-hidden="true"></i></div>
-        <h2 class="h5 fw-semibold text-dark mb-2" id="reportExportBusyTitle">Building export…</h2>
-        <p class="text-secondary small mb-0" id="reportExportBusyDetail">The server is preparing your file. Large ranges can take several minutes—please keep this tab open.</p>
+        <h2 class="h5 fw-semibold text-dark mb-2" id="reportExportBusyTitle">Please wait…</h2>
+        <p class="text-secondary small mb-0" id="reportExportBusyDetail">Your request is being processed.</p>
     </div>
 </div>
 <script>
@@ -42,9 +44,26 @@
     var titleEl = document.getElementById('reportExportBusyTitle');
     var detailEl = document.getElementById('reportExportBusyDetail');
 
-    function show(title, detail) {
-        if (titleEl) titleEl.textContent = title || 'Building export…';
-        if (detailEl) detailEl.textContent = detail || 'Please wait.';
+    var defaultDownload = {
+        title: 'Building your Excel file…',
+        detail: 'The server is preparing your download. Large departments or all-faculty exports can take several minutes. Please keep this tab open until the file starts downloading.'
+    };
+    var defaultUpload = {
+        title: 'Uploading marksheet…',
+        detail: 'Reading your Excel file and saving marks by enrollment number. Large files can take a minute or more. The page will reload when finished—do not close this tab or use Back.'
+    };
+
+    function readMessages(el, kind) {
+        var base = kind === 'upload' ? defaultUpload : defaultDownload;
+        return {
+            title: (el && el.getAttribute('data-report-export-title')) || base.title,
+            detail: (el && el.getAttribute('data-report-export-detail')) || base.detail
+        };
+    }
+
+    function show(msg) {
+        if (titleEl) titleEl.textContent = msg.title;
+        if (detailEl) detailEl.textContent = msg.detail;
         overlay.classList.add('report-export-busy--active');
         overlay.setAttribute('aria-hidden', 'false');
     }
@@ -77,11 +96,8 @@
         );
     }
 
-    async function fetchDownload(url) {
-        show(
-            'Building your export…',
-            'The server is preparing your file. Large date ranges or all faculty can take several minutes. This message will clear when the download starts.'
-        );
+    async function fetchDownload(url, msg) {
+        show(msg || defaultDownload);
         try {
             var r = await fetch(url, { credentials: 'same-origin', redirect: 'follow' });
             if (!r.ok) {
@@ -94,6 +110,9 @@
                 hide();
                 window.location.assign(url);
                 return;
+            }
+            if (detailEl) {
+                detailEl.textContent = 'Download ready—saving file to your device…';
             }
             var blob = await r.blob();
             var fn = filenameFromCD(r.headers.get('Content-Disposition'));
@@ -115,6 +134,10 @@
         hide();
     }
 
+    window.reportExportBusyFetch = function (url, el) {
+        fetchDownload(url, readMessages(el, 'download'));
+    };
+
     document.querySelectorAll('a.report-export-busy').forEach(function (a) {
         a.addEventListener('click', function (ev) {
             if (a.getAttribute('data-report-export-skip') === '1') return;
@@ -123,7 +146,7 @@
             if (a.hasAttribute('download')) return;
             ev.preventDefault();
             ev.stopPropagation();
-            fetchDownload(new URL(href, window.location.href).href);
+            fetchDownload(new URL(href, window.location.href).href, readMessages(a, 'download'));
         });
     });
 
@@ -140,7 +163,26 @@
                 var qs = new URLSearchParams(fd).toString();
                 var join = action.indexOf('?') >= 0 ? '&' : '?';
                 var url = qs ? action + join + qs : action;
-                fetchDownload(url);
+                var sub = ev.submitter;
+                fetchDownload(url, readMessages(sub || form, 'download'));
+            },
+            true
+        );
+    });
+
+    document.querySelectorAll('form.report-export-busy-upload-form').forEach(function (form) {
+        form.addEventListener(
+            'submit',
+            function (ev) {
+                var fileInput = form.querySelector('input[type="file"][name="marksheet_file"], input[type="file"]');
+                if (fileInput && (!fileInput.files || !fileInput.files.length)) {
+                    return;
+                }
+                var sub = ev.submitter;
+                show(readMessages(sub || form, 'upload'));
+                form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (btn) {
+                    btn.disabled = true;
+                });
             },
             true
         );
