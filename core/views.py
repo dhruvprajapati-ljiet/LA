@@ -7857,17 +7857,24 @@ def daily_absent_pdf(request):
             'pair_blocks': pair_blocks,
         },
     )
-    from core.daily_absent_pdf import daily_absent_html_to_pdf_bytes
+    try:
+        from core.daily_absent_pdf import daily_absent_html_to_pdf_bytes
 
-    pdf_bytes, pdf_err = daily_absent_html_to_pdf_bytes(
-        html,
-        reportlab_context={
-            'department_name': dept.name,
-            'semester_label': sem_lbl,
-            'date_line': date_line,
-            'pair_blocks': pair_blocks,
-        },
-    )
+        pdf_bytes, pdf_err = daily_absent_html_to_pdf_bytes(
+            html,
+            reportlab_context={
+                'department_name': dept.name,
+                'semester_label': sem_lbl,
+                'date_line': date_line,
+                'pair_blocks': pair_blocks,
+            },
+        )
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).exception('Daily Absent PDF view failed')
+        messages.error(request, f'Could not generate PDF: {exc}')
+        return redirect(f'{reverse("core:daily_absent")}?date={selected_date:%Y-%m-%d}')
+
     if not pdf_bytes:
         messages.error(request, pdf_err or 'Could not generate PDF.')
         return redirect(f'{reverse("core:daily_absent")}?date={selected_date:%Y-%m-%d}')

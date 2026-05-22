@@ -73,9 +73,9 @@
     }
 
     function filenameFromCD(cd) {
-        if (!cd) return 'download.xlsx';
+        if (!cd) return 'download.bin';
         var m = /filename\*=UTF-8''([^;]+)|filename="([^"]+)"|filename=([^;\s]+)/i.exec(cd);
-        if (!m) return 'download.xlsx';
+        if (!m) return 'download.bin';
         var raw = (m[1] || m[2] || m[3] || '').trim();
         try {
             return decodeURIComponent(raw.replace(/^"|"$/g, ''));
@@ -91,6 +91,7 @@
             ct.indexOf('spreadsheet') >= 0 ||
             ct.indexOf('excel') >= 0 ||
             ct.indexOf('ms-excel') >= 0 ||
+            ct.indexOf('application/pdf') >= 0 ||
             ct.indexOf('octet-stream') >= 0 ||
             ct.indexOf('zip') >= 0
         );

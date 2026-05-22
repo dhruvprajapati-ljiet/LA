@@ -1,16 +1,9 @@
-"""Daily Absent report → PDF (xhtml2pdf with ReportLab fallback for production hosts)."""
+"""Daily Absent report → PDF (ReportLab primary; xhtml2pdf optional fallback)."""
 from __future__ import annotations
 
 import re
 from io import BytesIO
 from xml.sax.saxutils import escape
-
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT
-from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 
 def _absent_html_to_markup(absent_html: str) -> str:
@@ -35,6 +28,12 @@ def _absent_html_to_markup(absent_html: str) -> str:
     return s
 
 
+def _blank_cell(style):
+    from reportlab.platypus import Paragraph
+
+    return Paragraph('\u00a0', style)
+
+
 def build_daily_absent_pdf_reportlab(
     *,
     department_name: str,
@@ -44,10 +43,17 @@ def build_daily_absent_pdf_reportlab(
 ) -> bytes:
     """
     Landscape A4 PDF matching ``daily_absent_pdf.html`` / Excel colours.
-    Used when xhtml2pdf is not installed (e.g. some PythonAnywhere venvs).
+    ReportLab is imported here so missing installs do not break module import.
     """
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
     buf = BytesIO()
-    page_w, page_h = landscape(A4)
+    page_w, _page_h = landscape(A4)
     doc = SimpleDocTemplate(
         buf,
         pagesize=landscape(A4),
@@ -60,21 +66,42 @@ def build_daily_absent_pdf_reportlab(
 
     tiny = ParagraphStyle('daTiny', fontName='Helvetica', fontSize=5.5, leading=6.5, alignment=TA_LEFT)
     tiny_c = ParagraphStyle('daTinyC', parent=tiny, alignment=TA_CENTER)
-    banner_inst = ParagraphStyle('daBInst', fontName='Helvetica-Bold', fontSize=9, leading=10, alignment=TA_CENTER, textColor=colors.white)
-    banner_dept = ParagraphStyle('daBDept', fontName='Helvetica-Bold', fontSize=7.5, leading=8.5, alignment=TA_CENTER, textColor=colors.HexColor('#1F497D'))
+    banner_inst = ParagraphStyle(
+        'daBInst', fontName='Helvetica-Bold', fontSize=9, leading=10,
+        alignment=TA_CENTER, textColor=colors.white,
+    )
+    banner_dept = ParagraphStyle(
+        'daBDept', fontName='Helvetica-Bold', fontSize=7.5, leading=8.5,
+        alignment=TA_CENTER, textColor=colors.HexColor('#1F497D'),
+    )
     banner_leg = ParagraphStyle('daBLeg', fontName='Helvetica', fontSize=6, leading=7, alignment=TA_LEFT)
-    banner_date = ParagraphStyle('daBDate', fontName='Helvetica-Bold', fontSize=7, leading=8, alignment=TA_CENTER, textColor=colors.HexColor('#375623'))
+    banner_date = ParagraphStyle(
+        'daBDate', fontName='Helvetica-Bold', fontSize=7, leading=8,
+        alignment=TA_CENTER, textColor=colors.HexColor('#375623'),
+    )
+    batch_title = ParagraphStyle(
+        'daBatch', parent=tiny_c, fontName='Helvetica-Bold', fontSize=6.5, textColor=colors.white,
+    )
 
     story = []
 
     banner_rows = [
         [Paragraph('L J Institute of Engineering and Technology', banner_inst)],
-        [Paragraph(f'Department: {escape(department_name)}     |     Semester: {escape(semester_label)}', banner_dept)],
+        [Paragraph(
+            f'Department: {escape(department_name)}     |     Semester: {escape(semester_label)}',
+            banner_dept,
+        )],
         [Paragraph('FONT COLOUR: BLACK (Absent in all Lectures)', banner_leg)],
-        [Paragraph('RED (Not attended all Lectures)', ParagraphStyle('legR', parent=banner_leg, textColor=colors.HexColor('#FF0000')))],
-        [Paragraph('BLUE (Absent reason: washroom/playing game/others)', ParagraphStyle('legB', parent=banner_leg, textColor=colors.HexColor('#0070C0')))],
+        [Paragraph(
+            'RED (Not attended all Lectures)',
+            ParagraphStyle('legR', parent=banner_leg, textColor=colors.HexColor('#FF0000')),
+        )],
+        [Paragraph(
+            'BLUE (Absent reason: washroom/playing game/others)',
+            ParagraphStyle('legB', parent=banner_leg, textColor=colors.HexColor('#0070C0')),
+        )],
         [Paragraph(escape(date_line), banner_date)],
-        [''],
+        [_blank_cell(tiny)],
     ]
     banner = Table(banner_rows, colWidths=[usable_w])
     banner.setStyle(TableStyle([
@@ -97,20 +124,25 @@ def build_daily_absent_pdf_reportlab(
     story.append(banner)
     story.append(Spacer(1, 2 * mm))
 
-    # 4 + gap + 4 columns (percentages match HTML template)
     col_fracs = [0.04, 0.11, 0.09, 0.16, 0.02, 0.04, 0.11, 0.09, 0.16]
     col_widths = [usable_w * f for f in col_fracs]
     th_bg = colors.HexColor('#1F497D')
     batch_bg = colors.HexColor('#4F81BD')
+    gap = _blank_cell(tiny)
 
     def _cell(text, style=tiny, align='LEFT'):
         if isinstance(text, Paragraph):
             return text
         st = tiny_c if align == 'CENTER' else tiny
-        return Paragraph(escape(str(text)) if text is not None else '', st)
+        if text is None or text == '':
+            return _blank_cell(st)
+        return Paragraph(escape(str(text)), st)
 
     def _absent_para(html):
-        return Paragraph(_absent_html_to_markup(html), tiny)
+        markup = _absent_html_to_markup(html)
+        if not markup:
+            return _blank_cell(tiny)
+        return Paragraph(markup, tiny)
 
     for block in pair_blocks:
         batches = block.get('batches') or []
@@ -119,16 +151,16 @@ def build_daily_absent_pdf_reportlab(
 
         rows = []
         rows.append([
-            Paragraph(f'Batch: {escape(b0)}', ParagraphStyle('bb', parent=tiny_c, fontName='Helvetica-Bold', fontSize=6.5, textColor=colors.white)),
-            '', '', '',
-            '',
-            Paragraph(f'Batch: {escape(b1)}' if b1 else '&nbsp;', ParagraphStyle('bb2', parent=tiny_c, fontName='Helvetica-Bold', fontSize=6.5, textColor=colors.white)) if b1 else '',
-            '', '', '',
+            Paragraph(f'Batch: {escape(b0)}', batch_title),
+            _blank_cell(tiny), _blank_cell(tiny), _blank_cell(tiny),
+            gap,
+            Paragraph(f'Batch: {escape(b1)}', batch_title) if b1 else _blank_cell(tiny),
+            _blank_cell(tiny), _blank_cell(tiny), _blank_cell(tiny),
         ])
         rows.append([
             _cell('No', tiny_c, 'CENTER'), _cell('Subject', tiny_c, 'CENTER'),
             _cell('Faculty', tiny_c, 'CENTER'), _cell('Absent Nos', tiny_c, 'CENTER'),
-            '',
+            gap,
             _cell('No', tiny_c, 'CENTER'), _cell('Subject', tiny_c, 'CENTER'),
             _cell('Faculty', tiny_c, 'CENTER'), _cell('Absent Nos', tiny_c, 'CENTER'),
         ])
@@ -140,7 +172,7 @@ def build_daily_absent_pdf_reportlab(
                 _cell(left.get('subject')),
                 _cell(left.get('faculty')),
                 _absent_para(left.get('absent_html') or ''),
-                '',
+                gap,
                 _cell(right.get('no'), tiny_c, 'CENTER'),
                 _cell(right.get('subject')),
                 _cell(right.get('faculty')),
@@ -165,14 +197,11 @@ def build_daily_absent_pdf_reportlab(
             ('TEXTCOLOR', (0, 1), (3, 1), colors.white),
             ('TEXTCOLOR', (5, 1), (8, 1), colors.white),
             ('FONTNAME', (0, 1), (-1, 1), 'Helvetica-Bold'),
-        ]
-        # gap column: no border
-        style_cmds.extend([
             ('LINELEFT', (4, 0), (4, -1), 0, colors.white),
             ('LINERIGHT', (4, 0), (4, -1), 0, colors.white),
             ('LINEABOVE', (4, 0), (4, -1), 0, colors.white),
             ('LINEBELOW', (4, 0), (4, -1), 0, colors.white),
-        ])
+        ]
         tbl.setStyle(TableStyle(style_cmds))
         story.append(tbl)
         story.append(Spacer(1, 2 * mm))
@@ -183,37 +212,34 @@ def build_daily_absent_pdf_reportlab(
 
 def daily_absent_html_to_pdf_bytes(html: str, *, reportlab_context: dict | None = None) -> tuple[bytes | None, str | None]:
     """
-    Try xhtml2pdf first; on missing package or render error use ReportLab layout.
+    Prefer ReportLab (reliable on PythonAnywhere); fall back to xhtml2pdf if needed.
     Returns (pdf_bytes, error_message).
     """
+    if reportlab_context is not None:
+        try:
+            return (
+                build_daily_absent_pdf_reportlab(
+                    department_name=reportlab_context['department_name'],
+                    semester_label=reportlab_context['semester_label'],
+                    date_line=reportlab_context['date_line'],
+                    pair_blocks=reportlab_context['pair_blocks'],
+                ),
+                None,
+            )
+        except ImportError:
+            pass
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).exception('Daily Absent ReportLab PDF failed')
+            return None, f'Could not generate PDF: {exc}'
+
     from core.sif_pdf import sif_html_to_pdf_bytes
 
     pdf_bytes, err = sif_html_to_pdf_bytes(html)
     if pdf_bytes:
         return pdf_bytes, None
-
-    if reportlab_context is None:
-        if err == 1:
-            return None, (
-                'PDF engine not available. On the server run: pip install xhtml2pdf '
-                '(or reportlab for the built-in fallback).'
-            )
-        return None, 'Could not generate PDF (xhtml2pdf reported an error).'
-
-    try:
-        return (
-            build_daily_absent_pdf_reportlab(
-                department_name=reportlab_context['department_name'],
-                semester_label=reportlab_context['semester_label'],
-                date_line=reportlab_context['date_line'],
-                pair_blocks=reportlab_context['pair_blocks'],
-            ),
-            None,
-        )
-    except ImportError:
+    if err == 1:
         return None, (
-            'PDF libraries are not installed on this server. '
-            'Run: pip install xhtml2pdf reportlab'
+            'PDF engine not available. On the server run: pip install reportlab xhtml2pdf'
         )
-    except Exception as exc:
-        return None, f'Could not generate PDF: {exc}'
+    return None, 'Could not generate PDF (xhtml2pdf reported an error).'
