@@ -7,7 +7,9 @@ If the app is already deployed and you want to pull the latest changes:
 ```bash
 cd ~/attendance_portal
 git pull origin main
+source venv/bin/activate   # use the same venv as the Web tab (see Virtualenv path there)
 pip install -r requirements.txt
+python -c "import fpdf2; print('fpdf2 OK')"
 python manage.py migrate
 python manage.py collectstatic --noinput
 ```
