@@ -1,0 +1,130 @@
+{% extends 'core/admin/base_admin.html' %}
+{% load static %}
+{% block title %}Project solving requests — LJIET_Attendance{% endblock %}
+{% block content %}
+<div class="admin-hero">
+    <div class="d-flex align-items-center gap-3">
+        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
+        <div>
+            <h1 class="page-title mb-1">Project solving requests</h1>
+            <p class="page-subtitle mb-0">{{ department.name }} — Pending requests from faculty. Accept to count session toward project <strong>effective</strong> hours (60 min clock = 1.0 h).</p>
+        </div>
+    </div>
+    <a href="{% url 'core:admin_dashboard' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>
+</div>
+
+<div class="card admin-card mb-4">
+    <div class="card-header fw-semibold">Pending</div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Date</th>
+                    <th>Faculty</th>
+                    <th>Batches</th>
+                    <th>Time</th>
+                    <th>Location</th>
+                    <th>Question asked by students</th>
+                    <th>Students</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for req in pending %}
+                <tr>
+                    <td>{{ req.date|date:"d M Y" }}</td>
+                    <td>{{ req.faculty.short_name }} — {{ req.faculty.full_name }}</td>
+                    <td>{{ req.batches_label }}</td>
+                    <td>{{ req.start_time|time:"H:i" }} – {{ req.end_time|time:"H:i" }} ({{ req.duration_hours|floatformat:2 }} h effective)</td>
+                    <td class="small">{% if req.location %}{{ req.location }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                    <td class="small">{% if req.question_asked_by_students %}{{ req.question_asked_by_students }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                    <td class="small">
+                        {% for line in req.student_lines.all %}
+                        <div>{% firstof line.student.enrollment_no line.student.roll_no "—" %} — {{ line.student.name }} · {{ line.student.student_phone_number|default:"—" }}</div>
+                        {% endfor %}
+                    </td>
+                    <td>
+                        <form method="post" action="{% url 'core:hod_project_request_review' req.pk %}" class="d-inline-flex flex-column gap-1 align-items-start">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="accept">
+                            <input type="text" name="notes" class="form-control form-control-sm" placeholder="Optional note" maxlength="500" style="max-width:14rem">
+                            <button type="submit" class="btn btn-sm btn-success">Accept</button>
+                        </form>
+                        <button class="btn btn-sm btn-outline-danger mb-1" type="button" data-bs-toggle="collapse" data-bs-target="#rej{{ req.pk }}">Reject</button>
+                        <div class="collapse mt-2" id="rej{{ req.pk }}">
+                            <form method="post" action="{% url 'core:hod_project_request_review' req.pk %}" class="d-flex flex-column gap-1">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="reject">
+                                <input type="text" name="notes" class="form-control form-control-sm" placeholder="Optional note" maxlength="500">
+                                <button type="submit" class="btn btn-sm btn-danger">Confirm reject</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="8" class="text-secondary py-4 text-center">No pending requests.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card admin-card">
+    <div class="card-header fw-semibold">
+        Recently reviewed
+        <small class="d-block fw-normal text-muted mt-1 mb-0">Delete permanently removes the row from database and DR totals.</small>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Date</th>
+                    <th>Faculty</th>
+                    <th>Batches</th>
+                    <th>Question asked by students</th>
+                    <th>Status</th>
+                    <th>Students</th>
+                    <th>Reviewed</th>
+                    <th class="text-end">Effective (h)</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for req in recent %}
+                <tr>
+                    <td>{{ req.date|date:"d M Y" }}</td>
+                    <td>{{ req.faculty.short_name }}</td>
+                    <td>{{ req.batches_label }}</td>
+                    <td class="small">{% if req.question_asked_by_students %}{{ req.question_asked_by_students }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                    <td>
+                        {% if req.status == 'accepted' %}<span class="badge bg-success">Accepted</span>
+                        {% elif req.status == 'rejected' %}<span class="badge bg-secondary">Rejected</span>
+                        {% else %}{{ req.get_status_display }}{% endif %}
+                    </td>
+                    <td class="small">
+                        {% for line in req.student_lines.all %}
+                        <div>{% firstof line.student.enrollment_no line.student.roll_no "—" %} — {{ line.student.name }} · {{ line.student.student_phone_number|default:"—" }}</div>
+                        {% empty %}
+                        <span class="text-muted">—</span>
+                        {% endfor %}
+                    </td>
+                    <td class="small">{% if req.reviewed_at %}{{ req.reviewed_at|date:"d M Y H:i" }}{% else %}—{% endif %}</td>
+                    <td class="text-end small">{{ req.duration_hours|floatformat:2 }}</td>
+                    <td>
+                        <form method="post" action="{% url 'core:hod_project_request_delete' req.pk %}" class="d-inline"
+                              onsubmit="return confirm('Permanently delete this record? It will be removed from all reports and cannot be undone.');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Remove from database and all exports">
+                                <i class="fas fa-trash-alt"></i> Delete
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="9" class="text-secondary py-3 text-center">None yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

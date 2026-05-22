@@ -1,0 +1,13 @@
+{% load static %}
+{# Standalone HTML for first five SIF workbook pages — portrait A4 — merged before landscape faculty SIF PDF #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SIF {{ masthead_student_name }}</title>
+    <style>{% include "core/includes/admission_sif_pdf_common_styles.html" %}</style>
+</head>
+<body>
+{% include "core/includes/admission_sif_pdf_blocks_inner.html" %}
+</body>
+</html>

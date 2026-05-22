@@ -1,0 +1,34 @@
+# Environment
+.env
+.env.local
+*.pyc
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+venv/
+env/
+.venv/
+
+# Django
+*.log
+logs/
+db.sqlite3
+sqlite_export.json
+media/
+staticfiles/
+.cache/
+backups/
+
+# IDE
+.idea/
+.vscode/
+.cursor/
+*.swp
+*.swo
+
+# Local spreadsheets / exports (keep out of git)
+*.xlsx
+# Official SIF workbook — required at project root for load_sif_sections() (see core/sif_template.py)
+!SIF 2025_9-JUL-25.xlsx
+*.pdf

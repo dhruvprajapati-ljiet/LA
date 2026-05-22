@@ -1,0 +1,199 @@
+{% extends 'core/admission/base.html' %}
+{% block title %}New admission SIF draft{% endblock %}
+
+{% block admission_extra_css %}
+<style>
+.adm-sif-disclaimer-modal .modal-content {
+    border: none;
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+}
+.adm-sif-disclaimer-modal .modal-header {
+    background: linear-gradient(135deg, #1e293b 0%, #1e3a8a 55%, #2563eb 120%);
+    color: #fff;
+    border: none;
+    padding: 1.25rem 1.5rem;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.adm-sif-disclaimer-modal .modal-header .modal-title {
+    font-weight: 700;
+    font-size: 1.15rem;
+    letter-spacing: -0.02em;
+}
+.adm-sif-disclaimer-modal .btn-close {
+    filter: invert(1);
+    opacity: 0.85;
+}
+.adm-sif-disclaimer-modal .modal-body {
+    padding: 1.35rem 1.5rem 1.5rem;
+    background: linear-gradient(180deg, #fafbfc 0%, #fff 18%);
+    max-height: min(72vh, 640px);
+}
+.adm-sif-disclaimer-modal .adm-sif-disclaimer-lead {
+    font-size: 0.95rem;
+    color: #334155;
+    font-weight: 600;
+    margin-bottom: 0.85rem;
+}
+.adm-sif-disclaimer-modal ul.adm-sif-disclaimer-bullets {
+    margin: 0 0 1rem;
+    padding-left: 1.2rem;
+    color: #475569;
+    font-size: 0.9rem;
+    line-height: 1.55;
+}
+.adm-sif-disclaimer-modal ul.adm-sif-disclaimer-bullets li {
+    margin-bottom: 0.45rem;
+}
+.adm-sif-disclaimer-fine {
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    border-radius: 12px;
+    padding: 0.95rem 1.1rem;
+    font-size: 0.88rem;
+    color: #78350f;
+    line-height: 1.5;
+    margin-bottom: 1rem;
+}
+.adm-sif-disclaimer-fine strong {
+    color: #92400e;
+}
+.adm-sif-disclaimer-numbered {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 0.85rem 1rem 0.85rem 1.35rem;
+    margin: 0;
+    font-size: 0.88rem;
+    color: #334155;
+    line-height: 1.55;
+}
+.adm-sif-disclaimer-numbered li {
+    margin-bottom: 0.35rem;
+}
+.adm-sif-disclaimer-numbered li:last-child {
+    margin-bottom: 0;
+}
+.adm-sif-disclaimer-modal .modal-footer {
+    border-top: 1px solid #e2e8f0;
+    padding: 0.9rem 1.25rem;
+    background: #f8fafc;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="adm-hero">
+    <div>
+        <h1 class="page-title">New admission draft</h1>
+        <p class="page-subtitle">Enter merit number and name, then complete the {{ section_count }} SIF workbook pages (personal info + mentor).</p>
+        {% if admission_year %}
+        <p class="page-subtitle mb-0 mt-2"><strong>Intake:</strong> {{ admission_year.name }}</p>
+        {% endif %}
+    </div>
+    <a href="{% url 'core:admission_dashboard' %}" class="btn btn-sm adm-btn-ghost-light"><i class="fas fa-arrow-left me-1"></i>Back to list</a>
+</div>
+
+<div class="card adm-card adm-card--fluid mx-auto" style="max-width: 640px;">
+    <div class="card-header">Student identity</div>
+    <div class="card-body p-4">
+        <form method="post" id="adm-draft-new-form">
+            {% csrf_token %}
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Merit number <span class="text-danger">*</span></label>
+                <input type="text" name="merit_number" class="form-control" required maxlength="64" placeholder="e.g. 12345" autocomplete="off">
+            </div>
+            <div class="mb-4">
+                <label class="form-label fw-semibold">Student full name <span class="text-danger">*</span></label>
+                <input type="text" name="student_name" class="form-control" required maxlength="200" placeholder="As on admission documents">
+            </div>
+            <div class="mb-4">
+                <label class="form-label fw-semibold">Faculty name <span class="text-danger">*</span></label>
+                <input type="text" name="faculty_name" class="form-control" required maxlength="200" placeholder="e.g. DVP">
+            </div>
+            <div class="form-text mb-3">When students are added or uploaded with the same merit number, the first {{ section_count }} SIF pages can copy from this draft automatically.</div>
+            <button type="submit" class="btn adm-btn-primary px-4" id="adm-draft-new-submit"><i class="fas fa-arrow-right me-1"></i>Create &amp; open SIF</button>
+        </form>
+    </div>
+</div>
+
+<!-- Disclaimer: must read before creating draft -->
+<div class="modal fade adm-sif-disclaimer-modal" id="admSifDisclaimerModal" tabindex="-1" aria-labelledby="admSifDisclaimerTitle" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title d-flex align-items-center gap-2" id="admSifDisclaimerTitle">
+                    <i class="fas fa-file-signature"></i>
+                    Student Information Form — important instructions
+                </h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="adm-sif-disclaimer-lead mb-2">Disclaimer instructions for Student Information Form</p>
+                <ul class="adm-sif-disclaimer-bullets">
+                    <li>Read all instructions carefully before filling the form.</li>
+                    <li>Keep all required documents ready before start entry in the form.</li>
+                    <li>Ensure all details entered are correct and match official documents.</li>
+                    <li>Enter the student&rsquo;s full name exactly as per official records, as the same shall be considered for marksheet generation of all semesters.</li>
+                    <li>Use an active mobile number and email ID of student/parent for future communication.</li>
+                    <li>Ensure Date of Birth, address, and academic details are entered correctly.</li>
+                    <li>Verify all entered information in the hardcopy print before signing the same.</li>
+                </ul>
+                <div class="adm-sif-disclaimer-fine">
+                    After final approval of the form, if any correction/update is required in below listed submitted information,
+                    the student will have to pay a <strong>fine of Rs. 50/- per information update</strong>.
+                </div>
+                <ol class="adm-sif-disclaimer-numbered">
+                    <li>Student&rsquo;s Full Name</li>
+                    <li>Gender (Male/Female)</li>
+                    <li>Student&rsquo;s Aadhar Card No.</li>
+                    <li>Date of Birth</li>
+                    <li>Engineering Branch</li>
+                    <li>Student&rsquo;s Mobile No. (WhatsApp No.)</li>
+                    <li>Permanent Residential Address</li>
+                    <li>Father&rsquo;s Full Name</li>
+                    <li>Father&rsquo;s Mobile No. (WhatsApp No.)</li>
+                </ol>
+            </div>
+            <div class="modal-footer justify-content-end">
+                <button type="button" class="btn btn-outline-secondary rounded-3 px-3" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn adm-btn-primary px-4" id="admSifDisclaimerContinue">
+                    <i class="fas fa-check me-1"></i>Continue
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var form = document.getElementById('adm-draft-new-form');
+    var modalEl = document.getElementById('admSifDisclaimerModal');
+    var continueBtn = document.getElementById('admSifDisclaimerContinue');
+    if (!form || !modalEl || !continueBtn || typeof bootstrap === 'undefined') {
+        return;
+    }
+    var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!form.checkValidity()) {
+            form.reportValidity();
+            return;
+        }
+        modal.show();
+    });
+
+    continueBtn.addEventListener('click', function () {
+        modal.hide();
+        form.submit();
+    });
+})();
+</script>
+{% endblock %}

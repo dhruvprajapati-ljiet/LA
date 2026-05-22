@@ -1,0 +1,87 @@
+{% extends 'core/admin/base_admin.html' %}
+{% block title %}Admission years (intakes){% endblock %}
+{% block content %}
+<div class="admin-hero">
+    <div>
+        <h1 class="page-title mb-1">Admission years (intakes)</h1>
+        <p class="page-subtitle mb-0">
+            Each intake is <strong>separate</strong> from academic semesters: only the intake name plus the portal username and password for that admission login.
+            When entering drafts, users pick a <strong>department</strong> (departments still belong to institute semesters in the main system).
+            Staff use <a href="{% url 'accounts:admission_login' %}" class="link-light fw-semibold">Admission portal sign-in</a>.
+        </p>
+    </div>
+    <a href="{% url 'core:admin_dashboard' %}" class="btn btn-outline-light btn-sm">Dashboard</a>
+</div>
+
+<div class="card admin-card mb-4" style="max-width: 560px;">
+    <div class="card-header">Create intake + admission login</div>
+    <div class="card-body p-4">
+        <form method="post" autocomplete="off">
+            {% csrf_token %}
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Intake name <span class="text-danger">*</span></label>
+                <input type="text" name="name" class="form-control" required maxlength="200" placeholder="e.g. Admission 2026 Regular">
+            </div>
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Portal username <span class="text-danger">*</span></label>
+                <input type="text" name="portal_username" class="form-control" required maxlength="150" placeholder="e.g. admission2026_regular" autocomplete="username">
+                <div class="form-text">One login per intake; used only for the admission SIF portal.</div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Portal password <span class="text-danger">*</span></label>
+                <input type="password" name="portal_password" class="form-control" required autocomplete="new-password" minlength="6">
+            </div>
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" name="is_active" id="ay_active" checked>
+                <label class="form-check-label" for="ay_active">Intake active</label>
+            </div>
+            <button type="submit" class="btn btn-primary-app">Create intake &amp; login</button>
+        </form>
+    </div>
+</div>
+
+<div class="card admin-card">
+    <div class="card-header">Existing intakes</div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Intake name</th>
+                        <th>Portal username</th>
+                        <th>Required fields</th>
+                        <th>Active</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in admission_rows %}
+                    {% with y=row.intake %}
+                    <tr>
+                        <td class="fw-semibold">{{ y.name }}</td>
+                        <td>
+                            {% if row.portal_username %}
+                            <code>{{ row.portal_username }}</code>
+                            {% else %}
+                            <span class="text-muted">—</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{% url 'core:admin_admission_required_fields_settings' y.pk %}" class="btn btn-sm btn-outline-primary">
+                                <i class="fas fa-sliders-h me-1"></i> Settings
+                            </a>
+                        </td>
+                        <td>{% if y.is_active %}<span class="badge bg-success">Yes</span>{% else %}<span class="badge bg-secondary">No</span>{% endif %}</td>
+                    </tr>
+                    {% endwith %}
+                    {% empty %}
+                    <tr>
+                        <td colspan="4" class="text-center text-muted py-4">No intakes yet. Create one above.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="small text-muted mb-0 p-3 border-top">Rename or deactivate intakes in Django Admin if you have staff access.</p>
+    </div>
+</div>
+{% endblock %}

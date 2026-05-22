@@ -1,0 +1,215 @@
+{% extends 'core/admission/base.html' %}
+{% load static %}
+{% block title %}Admission SIF · LJIET{% endblock %}
+{% block content %}
+<div class="adm-hero">
+    <div>
+        <h1 class="page-title"><i class="fas fa-id-card me-2"></i>Admission — pre-enrollment SIF</h1>
+        <p class="page-subtitle mb-0">Create drafts by merit number. When students are added or uploaded with the same merit, the first {{ section_count }} SIF pages copy automatically.</p>
+        {% if admission_year %}
+        <p class="page-subtitle adm-intake-pill mb-0">
+            <i class="fas fa-graduation-cap" style="opacity:0.9;" aria-hidden="true"></i><span>Your intake: {{ admission_year.name }}</span>
+            {% if admission_can_manage_users %}
+            <span class="badge {% if admission_year.sif_page_1_locked %}bg-danger{% else %}bg-success{% endif %} ms-2">P1 {% if admission_year.sif_page_1_locked %}Locked{% else %}Unlocked{% endif %}</span>
+            <span class="badge {% if admission_year.sif_page_2_locked %}bg-danger{% else %}bg-success{% endif %} ms-1">P2 {% if admission_year.sif_page_2_locked %}Locked{% else %}Unlocked{% endif %}</span>
+            <span class="badge {% if admission_year.sif_page_3_locked %}bg-danger{% else %}bg-success{% endif %} ms-1">P3 {% if admission_year.sif_page_3_locked %}Locked{% else %}Unlocked{% endif %}</span>
+            <span class="badge {% if admission_year.sif_page_4_locked %}bg-danger{% else %}bg-success{% endif %} ms-1">P4 {% if admission_year.sif_page_4_locked %}Locked{% else %}Unlocked{% endif %}</span>
+            <span class="badge {% if admission_year.sif_page_5_locked %}bg-danger{% else %}bg-success{% endif %} ms-1">P5 {% if admission_year.sif_page_5_locked %}Locked{% else %}Unlocked{% endif %}</span>
+            {% endif %}
+        </p>
+        {% endif %}
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <span class="adm-badge"><i class="fas fa-layer-group me-1"></i>{{ section_count }} pages per draft</span>
+        {% if admission_can_manage_users %}
+        <a href="{% url 'core:admission_drafts_excel' %}{% if search_q %}?q={{ search_q|urlencode }}{% endif %}" class="btn btn-sm adm-btn-ghost-light text-nowrap"><i class="fas fa-file-excel me-1"></i>Download Excel</a>
+        <a href="{% url 'core:admission_extra_information_excel' %}{% if search_q %}?q={{ search_q|urlencode }}{% endif %}" class="btn btn-sm adm-btn-ghost-light text-nowrap"><i class="fas fa-table me-1"></i>Extra information Excel</a>
+        <a href="{% url 'core:admission_manage_users' %}" class="btn btn-sm adm-btn-ghost-light text-nowrap"><i class="fas fa-user-plus me-1"></i>Manage users</a>
+        {% endif %}
+        <a href="{% url 'core:admission_draft_new' %}" class="adm-btn-cta"><i class="fas fa-plus"></i>New draft</a>
+    </div>
+</div>
+
+<div class="card adm-card adm-search-card mb-4">
+    <div class="card-body p-3 p-md-4">
+        <form method="get" class="row g-3 align-items-stretch align-items-md-center adm-search-form">
+            <div class="col-12 col-md-4">
+                <label class="visually-hidden" for="adm-search-q">Search drafts</label>
+                <div class="position-relative adm-search-field">
+                    <i class="fas fa-search adm-search-field__icon" aria-hidden="true"></i>
+                    <input type="search" name="q" id="adm-search-q" value="{{ search_q }}" class="form-control adm-search-field__input" placeholder="Search by name or merit number…" autocomplete="off">
+                </div>
+            </div>
+            <div class="col-12 col-md-2">
+                <label class="form-label d-md-none small text-muted mb-1" for="adm-status">Status</label>
+                <label class="visually-hidden d-none d-md-block" for="adm-status">Status</label>
+                <select id="adm-status" name="status" class="form-control adm-search-field__input" style="padding-left:1rem;">
+                    <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>Pending</option>
+                    <option value="approved" {% if status_filter == 'approved' %}selected{% endif %}>Approved</option>
+                    <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All</option>
+                </select>
+            </div>
+            <div class="col-12 col-sm-6 col-md-2">
+                <label class="form-label d-md-none small text-muted mb-1" for="adm-date-from">From date</label>
+                <label class="visually-hidden d-none d-md-block" for="adm-date-from">From date</label>
+                <input type="date" id="adm-date-from" name="date_from" value="{{ date_from }}" class="form-control adm-search-field__input" style="padding-left:1rem;">
+            </div>
+            <div class="col-12 col-sm-6 col-md-2">
+                <label class="form-label d-md-none small text-muted mb-1" for="adm-date-to">To date</label>
+                <label class="visually-hidden d-none d-md-block" for="adm-date-to">To date</label>
+                <input type="date" id="adm-date-to" name="date_to" value="{{ date_to }}" class="form-control adm-search-field__input" style="padding-left:1rem;">
+            </div>
+            <div class="col-12 col-md-2 d-flex gap-2">
+                <button type="submit" class="adm-btn-primary adm-btn-fw"><i class="fas fa-search"></i>Search</button>
+                <a href="{% url 'core:admission_dashboard' %}" class="btn btn-outline-secondary">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% if show_pending_section %}
+<div class="card adm-card mb-4">
+    <div class="card-header"><i class="fas fa-list me-2"></i>Recent drafts (no password)</div>
+    <div class="card-body p-0 adm-table-wrap">
+        <div class="table-responsive">
+            <table class="table adm-dashboard-table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">Merit</th>
+                        <th scope="col">Name</th>
+                        <th scope="col">Faculty</th>
+                        <th scope="col">Date</th>
+                        <th scope="col" class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for d in pending_drafts %}
+                    <tr class="adm-row-data">
+                        <td><span class="adm-merit-pill">{{ d.merit_number }}</span></td>
+                        <td class="fw-semibold text-slate-800" style="color:#1e293b;">
+                            {{ d.student_name }}
+                            {% if admission_can_manage_users %}
+                            <div class="mt-1 w-100">
+                                <span class="badge {% if admission_year.sif_page_1_locked %}bg-danger{% else %}bg-success{% endif %}">P1</span>
+                                <span class="badge {% if admission_year.sif_page_2_locked %}bg-danger{% else %}bg-success{% endif %}">P2</span>
+                                <span class="badge {% if admission_year.sif_page_3_locked %}bg-danger{% else %}bg-success{% endif %}">P3</span>
+                                <span class="badge {% if admission_year.sif_page_4_locked %}bg-danger{% else %}bg-success{% endif %}">P4</span>
+                                <span class="badge {% if admission_year.sif_page_5_locked %}bg-danger{% else %}bg-success{% endif %}">P5</span>
+                            </div>
+                            {% endif %}
+                        </td>
+                        <td class="small text-muted">{{ d.faculty_name|default:"—" }}</td>
+                        <td class="small text-muted" style="color:#64748b;">{{ d.updated_at|date:"d M Y, H:i" }}</td>
+                        <td class="text-end">
+                            <div class="adm-actions">
+                                <a href="{% url 'core:admission_draft_edit' d.pk %}" class="adm-action-btn adm-action-btn--edit"><i class="fas fa-pen"></i>Edit</a>
+                                <a href="{% url 'core:admission_draft_print' d.pk %}" class="adm-action-btn adm-action-btn--print" target="_blank" rel="noopener"><i class="fas fa-print"></i>Print</a>
+                                <a href="{% url 'core:admission_draft_pdf' d.pk %}" class="adm-action-btn adm-action-btn--pdf" title="Download PDF"><i class="fas fa-file-pdf"></i></a>
+                                <form method="post" class="d-inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="approve_draft">
+                                    <input type="hidden" name="draft_id" value="{{ d.pk }}">
+                                    <button type="submit" class="adm-action-btn adm-action-btn--edit" title="Approve and move to protected history">
+                                        <i class="fas fa-check-circle"></i>Approve
+                                    </button>
+                                </form>
+                                <a href="{% url 'core:admission_draft_delete' d.pk %}" class="adm-action-btn adm-action-btn--delete"><i class="fas fa-trash-alt"></i>Delete</a>
+                            </div>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="5" class="text-center adm-empty-state">No pending drafts.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if history_locked %}
+<div class="card adm-card">
+    <div class="card-header"><i class="fas fa-lock me-2"></i>Approved history (password required)</div>
+    <div class="card-body p-3">
+        {% if needs_password_setup %}
+        <div class="alert alert-warning mb-0">
+            History password is not configured yet. Ask intake manager user to set it in
+            <a href="{% url 'core:admission_manage_users' %}">Manage users</a>.
+        </div>
+        {% else %}
+        <form method="post" class="row g-2 align-items-end">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="unlock_history">
+            <div class="col-12 col-md-8">
+                <label class="form-label mb-1">Common history password</label>
+                <input type="password" name="history_password" class="form-control" required autocomplete="current-password">
+            </div>
+            <div class="col-12 col-md-4">
+                <button type="submit" class="adm-btn-primary adm-btn-fw"><i class="fas fa-lock-open"></i>Unlock history</button>
+            </div>
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% else %}
+{% if show_approved_section %}
+<div class="card adm-card">
+    <div class="card-header"><i class="fas fa-archive me-2"></i>Approved history</div>
+    <div class="card-body p-0 adm-table-wrap">
+        <div class="table-responsive">
+            <table class="table adm-dashboard-table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">Merit</th>
+                        <th scope="col">Name</th>
+                        <th scope="col">Faculty</th>
+                        <th scope="col">Date</th>
+                        <th scope="col" class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for d in approved_drafts %}
+                    <tr class="adm-row-data">
+                        <td><span class="adm-merit-pill">{{ d.merit_number }}</span></td>
+                        <td class="fw-semibold text-slate-800" style="color:#1e293b;">
+                            {{ d.student_name }}
+                            {% if admission_can_manage_users %}
+                            <div class="mt-1 w-100">
+                                <span class="badge {% if admission_year.sif_page_1_locked %}bg-danger{% else %}bg-success{% endif %}">P1</span>
+                                <span class="badge {% if admission_year.sif_page_2_locked %}bg-danger{% else %}bg-success{% endif %}">P2</span>
+                                <span class="badge {% if admission_year.sif_page_3_locked %}bg-danger{% else %}bg-success{% endif %}">P3</span>
+                                <span class="badge {% if admission_year.sif_page_4_locked %}bg-danger{% else %}bg-success{% endif %}">P4</span>
+                                <span class="badge {% if admission_year.sif_page_5_locked %}bg-danger{% else %}bg-success{% endif %}">P5</span>
+                            </div>
+                            {% endif %}
+                        </td>
+                        <td class="small text-muted">{{ d.faculty_name|default:"—" }}</td>
+                        <td class="small text-muted" style="color:#64748b;">
+                            {% if d.approved_at %}{{ d.approved_at|date:"d M Y, H:i" }}{% else %}—{% endif %}
+                            {% if d.faculty_name %}<div>by {{ d.faculty_name }}</div>
+                            {% elif d.approved_by %}<div>by {{ d.approved_by.username }}</div>{% endif %}
+                        </td>
+                        <td class="text-end">
+                            <div class="adm-actions">
+                                <a href="{% url 'core:admission_draft_edit' d.pk %}" class="adm-action-btn adm-action-btn--edit"><i class="fas fa-pen"></i>Edit</a>
+                                <a href="{% url 'core:admission_draft_print' d.pk %}" class="adm-action-btn adm-action-btn--print" target="_blank" rel="noopener"><i class="fas fa-print"></i>Print</a>
+                                <a href="{% url 'core:admission_draft_pdf' d.pk %}" class="adm-action-btn adm-action-btn--pdf" title="Download PDF"><i class="fas fa-file-pdf"></i></a>
+                                <a href="{% url 'core:admission_draft_delete' d.pk %}" class="adm-action-btn adm-action-btn--delete" title="Delete this approved record"><i class="fas fa-trash-alt"></i>Delete</a>
+                            </div>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="5" class="text-center adm-empty-state">No approved drafts yet.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

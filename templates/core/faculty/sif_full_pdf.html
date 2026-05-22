@@ -1,0 +1,15 @@
+{% load static %}
+{% load sif_tags %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SIF · {{ student.roll_no }}</title>
+<style>
+{% include 'core/faculty/sif_full_pdf_styles.inc.html' %}
+</style>
+</head>
+<body>
+{% include 'core/faculty/sif_full_pdf_body_inner.html' %}
+</body>
+</html>

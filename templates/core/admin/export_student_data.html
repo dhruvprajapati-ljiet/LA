@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+{% block title %}Export Student Data{% endblock %}
+{% block content %}
+<div class="card border-0 shadow-sm">
+    <div class="card-body">
+        <h5 class="mb-2">Export Student Data</h5>
+        <p class="text-muted mb-3">
+            Download student information with columns: Roll No, Name, Enrollment No, Branch, Batch, Mentor, Student Phone, Parents Contact.
+        </p>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-primary" href="{% url 'core:admin_export_student_data_csv' %}">
+                <i class="fa fa-file-csv me-1"></i> Download CSV (All Branches)
+            </a>
+            <a class="btn btn-success" href="{% url 'core:admin_export_student_data_excel' %}">
+                <i class="fa fa-file-excel me-1"></i> Download Excel
+            </a>
+        </div>
+        {% if branch_filters %}
+        <hr>
+        <h6 class="mb-2">Branch-wise CSV</h6>
+        <div class="d-flex flex-wrap gap-2">
+            {% for b in branch_filters %}
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'core:admin_export_student_data_csv' %}?branch={{ b|urlencode }}">
+                CSV - {{ b }}
+            </a>
+            {% endfor %}
+        </div>
+        {% endif %}
+        <small class="text-muted d-block mt-3">
+            Excel includes first sheet with combined data, then additional branch-wise sheets.
+        </small>
+    </div>
+</div>
+{% endblock %}

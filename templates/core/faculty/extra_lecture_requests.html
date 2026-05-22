@@ -1,0 +1,120 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Extra lecture request — LJIET_Attendance{% endblock %}
+{% block content %}
+<div class="container-fluid main-content py-4">
+    <h1 class="page-title mb-1">Extra lecture request</h1>
+    <p class="text-secondary page-subtitle mb-3">
+        Submit an <strong>extra lecture</strong> using the department you selected in the header (batches belong to that department).
+        The request goes to the <strong>HOD of that department only</strong> — not to any other department’s HOD.
+        After approval, it behaves like <strong>Add Extra Lecture</strong> in admin: you can mark attendance, it appears on the
+        <strong>Daily Report</strong> and <strong>DR weekly load</strong>, and in compile totals.
+    </p>
+    <p class="small text-muted mb-4">
+        Whether extras count in <strong>attendance %</strong> is a department setting (HOD / Management):
+        {% if dept_includes_extras_in_percent %}
+        your department currently <strong>includes</strong> approved extra lectures in percentage totals.
+        {% else %}
+        your department currently <strong>excludes</strong> them from percentage totals (you can still mark attendance).
+        {% endif %}
+    </p>
+
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white fw-semibold py-3">New request</div>
+        <div class="card-body">
+            <form method="post" class="row g-3">
+                {% csrf_token %}
+                <div class="col-md-6 col-lg-3">
+                    <label class="form-label">Batch(es)</label>
+                    <select name="batch_ids" class="form-select" multiple size="5" required aria-describedby="batch-help">
+                        {% for b in batches %}
+                        <option value="{{ b.id }}">{{ b.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <div id="batch-help" class="form-text">Hold <kbd>Ctrl</kbd> (Windows) or <kbd>Cmd</kbd> (Mac) to select multiple batches for one extra lecture.</div>
+                </div>
+                <div class="col-md-6 col-lg-2">
+                    <label class="form-label">Date</label>
+                    <input type="date" name="date" class="form-control" required>
+                </div>
+                <div class="col-md-6 col-lg-2">
+                    <label class="form-label">Time slot</label>
+                    <select name="time_slot" class="form-select" required>
+                        <option value="">— Slot —</option>
+                        {% for ts in time_slots %}
+                        <option value="{{ ts }}">{{ ts }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-6 col-lg-3">
+                    <label class="form-label">Subject</label>
+                    <select name="subject_id" class="form-select" required>
+                        <option value="">— Subject —</option>
+                        {% for s in subjects %}
+                        <option value="{{ s.id }}">{{ s.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-6 col-lg-2">
+                    <label class="form-label">Room (optional)</label>
+                    <input type="text" name="room_number" class="form-control" maxlength="50" placeholder="e.g. 310">
+                </div>
+                <div class="col-12">
+                    <p class="small text-muted mb-2">
+                        Teaching faculty: <strong>{{ faculty.short_name }}</strong> (this request is for your own class).
+                    </p>
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-paper-plane me-1"></i> Send to HOD</button>
+                    <a href="{% url 'core:faculty_attendance_entry' %}" class="btn btn-outline-secondary ms-1">Mark attendance</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white fw-semibold py-3">Your requests</div>
+        <div class="card-body p-0">
+            {% if history %}
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Submitted</th>
+                            <th>Date</th>
+                            <th>Batch</th>
+                            <th>Slot</th>
+                            <th>Subject</th>
+                            <th>Room</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in history %}
+                        <tr>
+                            <td class="small">{{ r.created_at|date:"d M Y H:i" }}</td>
+                            <td>{{ r.date|date:"d M Y" }}</td>
+                            <td>{{ r.batches_display_label }}</td>
+                            <td>{{ r.time_slot }}</td>
+                            <td>{{ r.subject.name }}</td>
+                            <td>{{ r.room_number|default:"—" }}</td>
+                            <td>
+                                {% if r.status == 'pending' %}
+                                <span class="badge bg-warning text-dark">Pending</span>
+                                {% elif r.status == 'approved' %}
+                                <span class="badge bg-success">Approved</span>
+                                {% elif r.status == 'rejected' %}
+                                <span class="badge bg-secondary">Rejected</span>
+                                {% else %}{{ r.get_status_display }}{% endif %}
+                                {% if r.review_notes %}<div class="small text-muted mt-1">{{ r.review_notes }}</div>{% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-secondary p-4 mb-0">No requests yet.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

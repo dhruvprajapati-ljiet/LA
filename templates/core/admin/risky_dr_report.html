@@ -1,0 +1,136 @@
+{% extends 'core/admin/base_admin.html' %}
+{% load static %}
+{% block title %}Risky DR report — LJIET_Attendance{% endblock %}
+
+{% block content %}
+<div class="admin-hero">
+    <div class="d-flex align-items-center gap-3">
+        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
+        <div>
+            <h1 class="page-title mb-1">Risky DR report</h1>
+            <p class="page-subtitle mb-0">
+                Date-wise, batch-wise, faculty-wise low attendance lectures (only present count less than 5).
+            </p>
+        </div>
+    </div>
+</div>
+
+<div class="card admin-card mb-4">
+    <div class="card-body p-4">
+        <form method="get" class="row g-3 align-items-end">
+            {% if scope.show_semester_dropdown %}
+            <div class="col-lg-4 col-md-6">
+                <label class="form-label fw-semibold">Academic semester</label>
+                <select name="institute_semester_id" class="form-select" onchange="this.form.submit()">
+                    {% if scope.show_all_semesters_option %}
+                    <option value="all" {% if scope.selected_semester_id == 'all' %}selected{% endif %}>All semesters</option>
+                    {% endif %}
+                    {% for sem in scope.semester_choices %}
+                    <option value="{{ sem.pk }}" {% if scope.selected_semester_id == sem.pk|stringformat:"s" %}selected{% endif %}>{{ sem.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            {% if scope.show_department_dropdown %}
+            <div class="col-lg-4 col-md-6">
+                <label class="form-label fw-semibold">Department</label>
+                <select name="department_id" class="form-select" onchange="this.form.submit()">
+                    {% if scope.show_all_departments_option %}
+                    <option value="all" {% if scope.selected_department_id == 'all' %}selected{% endif %}>All departments</option>
+                    {% endif %}
+                    {% for d in scope.departments %}
+                    <option value="{{ d.pk }}" {% if scope.selected_department_id == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div class="col-lg-4 col-md-6">
+                <label class="form-label fw-semibold">Show data up to</label>
+                <select name="upto" class="form-select" onchange="this.form.submit()">
+                    {% for c in upto_choices %}
+                    <option value="{{ c.value }}" {% if c.value == selected_upto %}selected{% endif %}>{{ c.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-lg-3 col-md-6">
+                <button type="submit" class="btn btn-primary-app w-100">Apply</button>
+            </div>
+            <div class="col-lg-5">
+                <div class="small text-muted">
+                    Department:
+                    <strong>
+                        {% if scope.selected_department_id == 'all' %}
+                            All departments
+                        {% else %}
+                            {{ department.name }}
+                        {% endif %}
+                    </strong>
+                    {% if selected_label %} · Cutoff: <strong>{{ selected_label }}</strong>{% endif %}
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card admin-card">
+    <div class="card-header">Risky lectures (present &lt; 5)</div>
+    <div class="card-body p-0">
+        {% if risky_rows %}
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead>
+                    <tr>
+                        <th style="width:8rem">Phase</th>
+                        <th style="width:8rem">Week</th>
+                        <th style="width:12rem">Date</th>
+                        {% if show_department_column %}
+                        <th style="width:14rem">Department</th>
+                        {% endif %}
+                        <th style="width:12rem">Batch</th>
+                        <th style="width:12rem">Faculty</th>
+                        <th style="width:12rem">Subject</th>
+                        <th style="width:8rem">Slot</th>
+                        <th style="width:7rem" class="text-end">Present</th>
+                        <th>Students (all details)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in risky_rows %}
+                        {% for it in r.items %}
+                        <tr>
+                            <td>{{ r.phase }}</td>
+                            <td>{{ r.week_num }}</td>
+                            <td class="text-nowrap">{{ r.date|date:"D, d M Y" }}</td>
+                            {% if show_department_column %}
+                            <td>{{ it.department|default:"—" }}</td>
+                            {% endif %}
+                            <td>{{ it.batch|default:"—" }}</td>
+                            <td>
+                                {{ it.faculty|default:"—" }}
+                                {% if it.faculty_name %}
+                                <div class="small text-muted">{{ it.faculty_name }}</div>
+                                {% endif %}
+                            </td>
+                            <td>{{ it.subject|default:"—" }}</td>
+                            <td>{{ it.lecture_slot|default:"—" }}</td>
+                            <td class="text-end fw-bold text-danger">{{ it.present_count }}</td>
+                            <td>
+                                {% for st in it.students %}
+                                <span class="badge rounded-pill text-bg-light border me-1 mb-1">
+                                    {{ st.roll_no|default:"—" }}{% if st.enrollment_no %} · {{ st.enrollment_no }}{% endif %} · {{ st.name|default:"—" }}{% if st.phone %} · {{ st.phone }}{% endif %}
+                                </span>
+                                {% endfor %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="p-4 text-muted">No risky DR entries found for the selected range.</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+

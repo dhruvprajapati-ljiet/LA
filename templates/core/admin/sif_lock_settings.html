@@ -1,0 +1,165 @@
+{% extends 'core/admin/base_admin.html' %}
+{% block title %}SIF lock/unlock - LJIET_Attendance{% endblock %}
+{% block content %}
+<div class="admin-hero">
+    <div>
+        <h1 class="page-title mb-1">SIF lock/unlock</h1>
+        <p class="page-subtitle mb-0">
+            {% if scope_kind == 'department' %}
+            Scope: <strong>{{ scope_department.name }}</strong> (HOD department).
+            {% else %}
+            Scope: <strong>{{ scope_semester.label }}</strong> (all departments in semester).
+            {% endif %}
+            Locked pages are visible to mentors but not editable unless unlocked with password.
+            {% if scope_kind == 'semester' %}
+            <span class="d-block mt-2 small text-white-50">For the first five admission-style SIF pages, semester-wide toggles here also update matching admission intake locks (approved drafts on this semester).</span>
+            {% endif %}
+        </p>
+    </div>
+    <a href="{% url 'core:admin_dashboard' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>
+</div>
+
+{% if scope_kind == 'department' %}
+<div class="card admin-card mb-4" style="max-width: 680px;">
+    <div class="card-header">Unlock password</div>
+    <div class="card-body p-4">
+        <p class="small text-muted mb-2">
+            SIF unlock passwords are set only by the <strong>institute super admin</strong> under semester scope (default for all departments, plus optional per-department overrides). HOD accounts cannot change these passwords.
+        </p>
+        <p class="small mb-0">
+            {% if hod_effective_unlock_configured %}
+            <span class="badge bg-success">Unlock password configured</span>
+            <span class="text-muted ms-1">Mentors can unlock locked pages using the password from the institute.</span>
+            {% else %}
+            <span class="badge bg-warning text-dark">Not configured</span>
+            <span class="text-muted ms-1">Ask the institute super admin to set Admin → SIF lock/unlock for this semester or your department.</span>
+            {% endif %}
+        </p>
+    </div>
+</div>
+{% else %}
+<div class="card admin-card mb-4" style="max-width: 680px;">
+    <div class="card-header">Semester default — unlock password</div>
+    <div class="card-body p-4">
+        <p class="small text-muted mb-3">
+            Used for all departments in this semester unless a department has its own override below.
+            {% if unlock_password_set %}
+            <span class="badge bg-success ms-1">Configured</span>
+            {% else %}
+            <span class="badge bg-warning text-dark ms-1">Not set</span>
+            {% endif %}
+        </p>
+        {% if can_configure_sif_unlock_password %}
+        <form method="post" class="row g-3">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="set_unlock_password">
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Unlock password</label>
+                <input type="password" name="unlock_password" class="form-control" minlength="4" required>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Confirm password</label>
+                <input type="password" name="unlock_password_confirm" class="form-control" minlength="4" required>
+            </div>
+            <div class="col-12">
+                <button type="submit" class="btn btn-primary-app">Save semester default</button>
+            </div>
+        </form>
+        {% else %}
+        <p class="small text-muted mb-0">Only the institute super admin can change this password. If it is missing, ask them to sign in and open this page.</p>
+        {% endif %}
+    </div>
+</div>
+
+{% if can_configure_sif_unlock_password and department_password_rows %}
+<div class="card admin-card mb-4">
+    <div class="card-header">Department overrides (optional)</div>
+    <div class="card-body p-0">
+        <p class="small text-muted px-4 pt-3 mb-0">Same unlock experience everywhere: if set, this password is used for that department instead of the semester default.</p>
+        <div class="table-responsive mt-3">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>Department</th>
+                        <th>Override</th>
+                        <th class="text-end">Set password</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in department_password_rows %}
+                    <tr>
+                        <td class="fw-medium">{{ row.department.name }}</td>
+                        <td>
+                            {% if row.override_set %}
+                            <span class="badge bg-primary">Custom</span>
+                            {% else %}
+                            <span class="badge bg-secondary">Uses semester default</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">
+                            <form method="post" class="d-inline-flex flex-wrap gap-2 justify-content-end align-items-center">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="set_dept_unlock_password">
+                                <input type="hidden" name="department_id" value="{{ row.department.pk }}">
+                                <input type="password" name="unlock_password" class="form-control form-control-sm" style="max-width: 140px;" minlength="4" placeholder="New" required>
+                                <input type="password" name="unlock_password_confirm" class="form-control form-control-sm" style="max-width: 140px;" minlength="4" placeholder="Confirm" required>
+                                <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endif %}
+
+<div class="card admin-card">
+    <div class="card-header">Page-wise lock toggles</div>
+    <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th style="width: 45%;">SIF Page</th>
+                    <th>Status</th>
+                    <th class="text-end">Toggle</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>
+                    <td class="fw-medium">{{ row.label }}</td>
+                    <td>
+                        {% if row.locked %}
+                        <span class="badge bg-danger">Locked</span>
+                        {% else %}
+                        <span class="badge bg-success">Unlocked</span>
+                        {% endif %}
+                        {% if row.forced_by_semester %}
+                        <span class="badge bg-secondary ms-1">Semester locked</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <form method="post" class="d-inline">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="toggle_page_lock">
+                            <input type="hidden" name="section_key" value="{{ row.key }}">
+                            <div class="btn-group btn-group-sm">
+                                <button type="submit" name="lock_mode" value="on" class="btn btn-outline-danger">On</button>
+                                <button type="submit" name="lock_mode" value="off" class="btn btn-outline-success" {% if row.forced_by_semester %}disabled{% endif %}>Off</button>
+                            </div>
+                        </form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="3" class="text-center text-muted py-4">No SIF pages found in template.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

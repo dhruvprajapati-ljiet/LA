@@ -1,0 +1,191 @@
+{# Full-screen busy overlay for slow Excel downloads (fetch) and marksheet uploads (POST). #}
+{# Download: class report-export-busy on <a>, or report-export-busy-form on GET <form>. #}
+{# Upload: class report-export-busy-upload-form on POST multipart <form>. #}
+{# Optional: data-report-export-title, data-report-export-detail on the control. #}
+<style>
+#reportExportBusyOverlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 20000;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    background: rgba(15, 23, 42, 0.75);
+    backdrop-filter: blur(5px);
+}
+#reportExportBusyOverlay.report-export-busy--active {
+    display: flex;
+}
+#reportExportBusyOverlay .report-export-busy-panel {
+    max-width: 28rem;
+    width: 100%;
+    border-radius: 14px;
+    padding: 1.5rem 1.25rem;
+    background: #fff;
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.3);
+    text-align: center;
+}
+#reportExportBusyOverlay .report-export-busy-panel .fa-spinner {
+    color: #2563eb;
+}
+</style>
+<div id="reportExportBusyOverlay" class="report-export-busy-overlay" aria-hidden="true" role="status" aria-live="assertive" aria-atomic="true">
+    <div class="report-export-busy-panel">
+        <div class="mb-3"><i class="fas fa-spinner fa-spin fa-3x" aria-hidden="true"></i></div>
+        <h2 class="h5 fw-semibold text-dark mb-2" id="reportExportBusyTitle">Please wait…</h2>
+        <p class="text-secondary small mb-0" id="reportExportBusyDetail">Your request is being processed.</p>
+    </div>
+</div>
+<script>
+(function () {
+    var overlay = document.getElementById('reportExportBusyOverlay');
+    if (!overlay) return;
+    var titleEl = document.getElementById('reportExportBusyTitle');
+    var detailEl = document.getElementById('reportExportBusyDetail');
+
+    var defaultDownload = {
+        title: 'Building your Excel file…',
+        detail: 'The server is preparing your download. Large departments or all-faculty exports can take several minutes. Please keep this tab open until the file starts downloading.'
+    };
+    var defaultUpload = {
+        title: 'Uploading marksheet…',
+        detail: 'Reading your Excel file and saving marks by enrollment number. Large files can take a minute or more. The page will reload when finished—do not close this tab or use Back.'
+    };
+
+    function readMessages(el, kind) {
+        var base = kind === 'upload' ? defaultUpload : defaultDownload;
+        return {
+            title: (el && el.getAttribute('data-report-export-title')) || base.title,
+            detail: (el && el.getAttribute('data-report-export-detail')) || base.detail
+        };
+    }
+
+    function show(msg) {
+        if (titleEl) titleEl.textContent = msg.title;
+        if (detailEl) detailEl.textContent = msg.detail;
+        overlay.classList.add('report-export-busy--active');
+        overlay.setAttribute('aria-hidden', 'false');
+    }
+    function hide() {
+        overlay.classList.remove('report-export-busy--active');
+        overlay.setAttribute('aria-hidden', 'true');
+    }
+
+    function filenameFromCD(cd) {
+        if (!cd) return 'download.xlsx';
+        var m = /filename\*=UTF-8''([^;]+)|filename="([^"]+)"|filename=([^;\s]+)/i.exec(cd);
+        if (!m) return 'download.xlsx';
+        var raw = (m[1] || m[2] || m[3] || '').trim();
+        try {
+            return decodeURIComponent(raw.replace(/^"|"$/g, ''));
+        } catch (e) {
+            return raw;
+        }
+    }
+
+    function looksLikeBinaryExport(ct) {
+        if (!ct) return true;
+        ct = ct.toLowerCase();
+        return (
+            ct.indexOf('spreadsheet') >= 0 ||
+            ct.indexOf('excel') >= 0 ||
+            ct.indexOf('ms-excel') >= 0 ||
+            ct.indexOf('octet-stream') >= 0 ||
+            ct.indexOf('zip') >= 0
+        );
+    }
+
+    async function fetchDownload(url, msg) {
+        show(msg || defaultDownload);
+        try {
+            var r = await fetch(url, { credentials: 'same-origin', redirect: 'follow' });
+            if (!r.ok) {
+                hide();
+                window.alert('Export failed (HTTP ' + r.status + '). Please try again or check your session.');
+                return;
+            }
+            var ct = r.headers.get('Content-Type') || '';
+            if (!looksLikeBinaryExport(ct)) {
+                hide();
+                window.location.assign(url);
+                return;
+            }
+            if (detailEl) {
+                detailEl.textContent = 'Download ready—saving file to your device…';
+            }
+            var blob = await r.blob();
+            var fn = filenameFromCD(r.headers.get('Content-Disposition'));
+            var u = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = u;
+            a.download = fn;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(function () {
+                URL.revokeObjectURL(u);
+            }, 2500);
+        } catch (e) {
+            hide();
+            window.alert('Could not complete the export. Check your network and try again.');
+            return;
+        }
+        hide();
+    }
+
+    window.reportExportBusyFetch = function (url, el) {
+        fetchDownload(url, readMessages(el, 'download'));
+    };
+
+    document.querySelectorAll('a.report-export-busy').forEach(function (a) {
+        a.addEventListener('click', function (ev) {
+            if (a.getAttribute('data-report-export-skip') === '1') return;
+            var href = a.getAttribute('href');
+            if (!href || href === '#' || href.indexOf('javascript:') === 0) return;
+            if (a.hasAttribute('download')) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            fetchDownload(new URL(href, window.location.href).href, readMessages(a, 'download'));
+        });
+    });
+
+    document.querySelectorAll('form.report-export-busy-form').forEach(function (form) {
+        var method = (form.getAttribute('method') || 'get').toLowerCase();
+        if (method !== 'get') return;
+        form.addEventListener(
+            'submit',
+            function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                var action = form.getAttribute('action') || window.location.pathname;
+                var fd = new FormData(form);
+                var qs = new URLSearchParams(fd).toString();
+                var join = action.indexOf('?') >= 0 ? '&' : '?';
+                var url = qs ? action + join + qs : action;
+                var sub = ev.submitter;
+                fetchDownload(url, readMessages(sub || form, 'download'));
+            },
+            true
+        );
+    });
+
+    document.querySelectorAll('form.report-export-busy-upload-form').forEach(function (form) {
+        form.addEventListener(
+            'submit',
+            function (ev) {
+                var fileInput = form.querySelector('input[type="file"][name="marksheet_file"], input[type="file"]');
+                if (fileInput && (!fileInput.files || !fileInput.files.length)) {
+                    return;
+                }
+                var sub = ev.submitter;
+                show(readMessages(sub || form, 'upload'));
+                form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (btn) {
+                    btn.disabled = true;
+                });
+            },
+            true
+        );
+    });
+})();
+</script>

@@ -1,0 +1,508 @@
+{% extends 'core/admin/base_admin.html' %}
+{% load static %}
+{% block title %}SIF bulk import - LJIET_Attendance{% endblock %}
+{% block content %}
+<div id="sif-bulk-import-root">
+<div class="admin-hero">
+    <div class="d-flex align-items-center gap-3">
+        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
+        <div>
+            <h1 class="page-title mb-1">SIF bulk import</h1>
+            <p class="page-subtitle mb-0">Personal (1–4), MOOC (31), hostel / co-curricular / scholarship (34–37), project titles (41–47) — students in your admin scope with SIF enabled.</p>
+        </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'core:admin_sif_students' %}" class="btn btn-outline-light btn-sm fw-semibold"><i class="fas fa-id-card me-1"></i>SIF students</a>
+        <a href="{% url 'core:admin_dashboard' %}" class="btn btn-light btn-sm fw-semibold"><i class="fas fa-arrow-left me-1"></i>Dashboard</a>
+    </div>
+</div>
+
+<p class="text-secondary small mb-4">
+    Scope: <strong>{{ departments_n }}</strong> department(s) visible to you ·
+    <strong>{{ sif_enabled_departments_n }}</strong> with SIF on for faculty ·
+    <strong>{{ student_count }}</strong> student(s) eligible for import.
+    <span class="d-block mt-2 text-dark">After you click Apply, Upload, or Import, keep this tab open until the page reloads—a progress message appears while the server works (large batches can take several minutes).</span>
+</p>
+
+<div class="card admin-card mb-4">
+    <div class="card-header"><i class="fas fa-file-invoice me-2"></i>Fetch semester marksheet from uploaded marks</div>
+    <div class="card-body">
+        <p class="small text-secondary">
+            Select which <strong>SIF semester marksheet</strong> to fill, then pick the <strong>academic semester</strong>.
+            Apply will fetch T1/T2/T3/SEE and attendance (existing logic) for all students in your admin scope.
+        </p>
+        <form method="post" action="{% url 'core:admin_sif_bulk_fetch_marksheet' %}" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold">Fill marksheet for semester</label>
+                <select name="marksheet_semester" class="form-select form-select-sm" required>
+                    {% for opt in sif_marksheet_sem_choices %}
+                    <option value="{{ opt.value }}">{{ opt.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5 col-lg-5">
+                <label class="form-label small fw-semibold">Academic semester</label>
+                <select name="academic_semester" class="form-select form-select-sm" required>
+                    {% for sem in sif_academic_semester_choices %}
+                    <option value="{{ sem.id }}" {% if selected_academic_semester_id == sem.id|stringformat:"s" %}selected{% endif %}>{{ sem }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3 col-lg-4 d-grid">
+                <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-check me-1"></i>Apply</button>
+            </div>
+        </form>
+        <hr class="my-3">
+        <p class="small text-secondary mb-2">
+            Or upload the final marksheet Excel (same format as your generated report) and write it directly into SIF marksheet fields.
+        </p>
+        <form method="post" action="{% url 'core:admin_sif_bulk_upload_marksheet' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label small fw-semibold">SIF semester</label>
+                <select name="marksheet_semester" class="form-select form-select-sm" required>
+                    {% for opt in sif_marksheet_sem_choices %}
+                    <option value="{{ opt.value }}">{{ opt.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 col-lg-4">
+                <label class="form-label small fw-semibold">Academic semester</label>
+                <select name="academic_semester" class="form-select form-select-sm" required>
+                    {% for sem in sif_academic_semester_choices %}
+                    <option value="{{ sem.id }}" {% if selected_academic_semester_id == sem.id|stringformat:"s" %}selected{% endif %}>{{ sem }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3 col-lg-4">
+                <label class="form-label small fw-semibold">Marksheet Excel (.xlsx)</label>
+                <input type="file" name="marksheet_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-md-2 col-lg-2 d-grid">
+                <button type="submit" class="btn btn-outline-primary btn-sm"><i class="fas fa-upload me-1"></i>Upload</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card admin-card mb-4">
+    <div class="card-header"><i class="fas fa-id-card me-2"></i>Import personal info (pages 1–4)</div>
+    <div class="card-body">
+        <p class="small text-secondary">Same layout as <strong>D2D … SIF Page 1 to 4 Entry</strong> (row 4 = headers, data from row 5). Match by enrollment.</p>
+        <form method="post" action="{% url 'core:admin_sif_import_personal' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-5 col-lg-4">
+                <label class="form-label small fw-semibold">Excel (.xlsx)</label>
+                <input type="file" name="personal_info_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" {% if not import_preview_ready %}required{% endif %}>
+            </div>
+            <div class="col-md-4 col-lg-4">
+                <label class="form-label small fw-semibold">Sheet <span class="text-secondary fw-normal">(optional)</span></label>
+                <input type="text" name="sheet_name" class="form-control form-control-sm" placeholder="First sheet if blank">
+            </div>
+            <div class="col-md-3 col-lg-4 d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="preview_import" class="btn btn-outline-primary btn-sm flex-grow-1"><i class="fas fa-eye me-1"></i>Preview</button>
+                <button type="submit" name="action" value="apply" class="btn btn-primary btn-sm flex-grow-1"><i class="fas fa-cloud-upload-alt me-1"></i>Upload &amp; fill</button>
+            </div>
+        </form>
+        {% if import_preview_rows %}
+        <div class="mt-4 pt-3 border-top">
+            <h3 class="h6">Preview</h3>
+            <div class="table-responsive rounded border" style="font-size: 0.85rem;">
+                <table class="table table-sm table-striped mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Enrollment</th>
+                            <th>Match</th>
+                            <th class="text-end">Fields</th>
+                            <th class="text-end">Sections</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in import_preview_rows %}
+                        <tr>
+                            <td class="font-monospace">{{ row.enrollment }}</td>
+                            <td>{% if row.in_mentorship %}<span class="text-success fw-semibold">{{ row.student_name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end">{{ row.field_count }}</td>
+                            <td class="text-end">{{ row.sections_nonempty }}</td>
+                            <td class="small">{% if row.warnings %}{% for w in row.warnings %}<span class="d-block text-warning-emphasis">{{ w }}</span>{% endfor %}{% else %}<span class="text-muted">OK</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if import_preview_ready %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <form method="post" action="{% url 'core:admin_sif_import_personal' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="confirm_import" class="btn btn-success btn-sm"><i class="fas fa-check me-1"></i>Apply import</button>
+                </form>
+                <form method="post" action="{% url 'core:admin_sif_import_personal' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="cancel_import" class="btn btn-outline-secondary btn-sm">Cancel</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card admin-card mb-4">
+    <div class="card-header"><i class="fas fa-laptop-code me-2"></i>Import MOOC / Coursera (page 31)</div>
+    <div class="card-body">
+        <p class="small text-secondary">Coursera gradebook style: header row with ENROLLMENT NO, Type of Course, Semester, Course Start Date, No of Weeks, Course Title, Certifying Authority, Result, optional <strong>Course certificate</strong> (URL), etc.</p>
+        <form method="post" action="{% url 'core:admin_sif_import_mooc' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-5 col-lg-4">
+                <label class="form-label small fw-semibold">Excel (.xlsx)</label>
+                <input type="file" name="mooc_gradebook_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" {% if not mooc_preview_ready %}required{% endif %}>
+            </div>
+            <div class="col-md-4 col-lg-4">
+                <label class="form-label small fw-semibold">Sheet <span class="text-secondary fw-normal">(optional)</span></label>
+                <input type="text" name="mooc_sheet_name" class="form-control form-control-sm" placeholder="First sheet if blank">
+            </div>
+            <div class="col-md-3 col-lg-4 d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="preview_mooc_import" class="btn btn-outline-primary btn-sm flex-grow-1"><i class="fas fa-eye me-1"></i>Preview</button>
+                <button type="submit" name="action" value="apply" class="btn btn-primary btn-sm flex-grow-1"><i class="fas fa-cloud-upload-alt me-1"></i>Upload &amp; fill</button>
+            </div>
+        </form>
+        {% if mooc_preview_rows %}
+        <div class="mt-4 pt-3 border-top">
+            <h3 class="h6">MOOC preview</h3>
+            <div class="table-responsive rounded border" style="font-size: 0.85rem;">
+                <table class="table table-sm table-striped mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Enrollment</th>
+                            <th>Student</th>
+                            <th class="text-end">Courses</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in mooc_preview_rows %}
+                        <tr>
+                            <td class="font-monospace">{{ row.enrollment }}</td>
+                            <td>{% if row.in_scope %}<span class="text-success fw-semibold">{{ row.student_name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end">{{ row.course_count }}</td>
+                            <td class="small">{% if row.warnings %}{% for w in row.warnings %}<span class="d-block text-warning-emphasis">{{ w }}</span>{% endfor %}{% else %}<span class="text-muted">OK</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if mooc_preview_ready %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <form method="post" action="{% url 'core:admin_sif_import_mooc' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="confirm_import" class="btn btn-success btn-sm"><i class="fas fa-check me-1"></i>Apply MOOC import</button>
+                </form>
+                <form method="post" action="{% url 'core:admin_sif_import_mooc' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="cancel_mooc_import" class="btn btn-outline-secondary btn-sm">Cancel</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card admin-card mb-4">
+    <div class="card-header"><i class="fas fa-project-diagram me-2"></i>Import project titles (pages 41–47)</div>
+    <div class="card-body">
+        <p class="small text-secondary">
+            Batch workbook with <strong>one sheet per subject</strong> (headers: Group ID, CASE, Enrollment No, Project Title, …).
+            All sheets are read. Pick the <strong>SIF semester page</strong> (maps to workbook pages 41–47); data is written only for students in your admin scope.
+        </p>
+        <form method="post" action="{% url 'core:admin_sif_import_project_titles' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold">Target SIF semester</label>
+                <select name="project_semester" class="form-select form-select-sm" required>
+                    {% for val, label in sif_project_semester_choices %}
+                    <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5 col-lg-4">
+                <label class="form-label small fw-semibold">Excel (.xlsx)</label>
+                <input type="file" name="project_title_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" {% if not project_title_preview_ready %}required{% endif %}>
+            </div>
+            <div class="col-md-3 col-lg-5 d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="preview_project_title_import" class="btn btn-outline-primary btn-sm flex-grow-1"><i class="fas fa-eye me-1"></i>Preview</button>
+                <button type="submit" name="action" value="apply" class="btn btn-primary btn-sm flex-grow-1"><i class="fas fa-cloud-upload-alt me-1"></i>Upload &amp; fill</button>
+            </div>
+        </form>
+        {% if project_title_preview_rows %}
+        <div class="mt-4 pt-3 border-top">
+            <h3 class="h6">Project title preview{% if project_title_preview_sem %} · {% for val, label in sif_project_semester_choices %}{% if val == project_title_preview_sem %}{{ label }}{% endif %}{% endfor %}{% endif %}</h3>
+            <div class="table-responsive rounded border" style="font-size: 0.85rem;">
+                <table class="table table-sm table-striped mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Enrollment</th>
+                            <th>Student</th>
+                            <th class="text-end">Subject rows</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in project_title_preview_rows %}
+                        <tr>
+                            <td class="font-monospace">{{ row.enrollment }}</td>
+                            <td>{% if row.in_scope %}<span class="text-success fw-semibold">{{ row.student_name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end">{{ row.entry_count }}</td>
+                            <td class="small">{% if row.warnings %}{% for w in row.warnings %}<span class="d-block text-warning-emphasis">{{ w }}</span>{% endfor %}{% else %}<span class="text-muted">OK</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if project_title_preview_ready %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <form method="post" action="{% url 'core:admin_sif_import_project_titles' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="confirm_import" class="btn btn-success btn-sm"><i class="fas fa-check me-1"></i>Apply import</button>
+                </form>
+                <form method="post" action="{% url 'core:admin_sif_import_project_titles' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="cancel_project_title_import" class="btn btn-outline-secondary btn-sm">Cancel</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card admin-card mb-4">
+    <div class="card-header"><i class="fas fa-bed me-2"></i>Import hostel, co-curricular, scholarship &amp; friends (34–37 &amp; 40)</div>
+    <div class="card-body">
+        <p class="small text-secondary">
+            Same wide layout as <strong>formate of studenst details.xlsx</strong>. Choose <strong>All</strong> to update hostel, co-curricular, scholarship, <em>and</em> page 40 (friends for the selected semester) in one upload, or one page only.
+            Scholarship: Sem 1–4 → page 36 (L), Sem 5–8 → page 37 (R).
+        </p>
+        <form method="post" action="{% url 'core:admin_sif_import_misc_semester' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold">SIF page</label>
+                <select name="misc_page_kind" class="form-select form-select-sm" required>
+                    {% for val, label in sif_misc_page_choices %}
+                    <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label small fw-semibold">Semester</label>
+                <select name="misc_semester" class="form-select form-select-sm" required>
+                    {% for val, label in sif_misc_semester_choices %}
+                    <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5 col-lg-4">
+                <label class="form-label small fw-semibold">Excel (.xlsx)</label>
+                <input type="file" name="misc_details_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" {% if not misc_preview_ready %}required{% endif %}>
+            </div>
+            <div class="col-md-12 col-lg-3 d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="preview_misc_import" class="btn btn-outline-primary btn-sm flex-grow-1"><i class="fas fa-eye me-1"></i>Preview</button>
+                <button type="submit" name="action" value="apply" class="btn btn-primary btn-sm flex-grow-1"><i class="fas fa-cloud-upload-alt me-1"></i>Upload &amp; fill</button>
+            </div>
+        </form>
+        {% if misc_preview_rows %}
+        <div class="mt-4 pt-3 border-top">
+            <h3 class="h6">Misc import preview
+                {% if misc_preview_page %} · {% for val, label in sif_misc_page_choices %}{% if val == misc_preview_page %}{{ label }}{% endif %}{% endfor %}{% endif %}
+                {% if misc_preview_sem %} · {% for val, label in sif_misc_semester_choices %}{% if val == misc_preview_sem %}{{ label }}{% endif %}{% endfor %}{% endif %}
+            </h3>
+            <div class="table-responsive rounded border" style="font-size: 0.85rem;">
+                <table class="table table-sm table-striped mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Enrollment</th>
+                            <th>Student</th>
+                            <th class="text-end">Cells</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in misc_preview_rows %}
+                        <tr>
+                            <td class="font-monospace">{{ row.enrollment }}</td>
+                            <td>{% if row.in_scope %}<span class="text-success fw-semibold">{{ row.student_name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end">{{ row.field_count }}</td>
+                            <td class="small">{% if row.warnings %}{% for w in row.warnings %}<span class="d-block text-warning-emphasis">{{ w }}</span>{% endfor %}{% else %}<span class="text-muted">OK</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if misc_preview_ready %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <form method="post" action="{% url 'core:admin_sif_import_misc_semester' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="confirm_import" class="btn btn-success btn-sm"><i class="fas fa-check me-1"></i>Apply import</button>
+                </form>
+                <form method="post" action="{% url 'core:admin_sif_import_misc_semester' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="cancel_misc_sem_import" class="btn btn-outline-secondary btn-sm">Cancel</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card admin-card mb-4">
+    <div class="card-header"><i class="fas fa-phone-volume me-2"></i>Import less-attendance calls (pages 18–25)</div>
+    <div class="card-body">
+        <p class="small text-secondary">
+            Upload workbook like <strong>LESS_ATTENDANCE_DATA_SEM ...xlsx</strong> (all WEEK sheets are read).
+            Mapping used: <strong>DATE OF PHONE CALL</strong> → Date, <strong>TIME</strong> → Time (rounded to minutes),
+            <strong>CONTACT PERSON</strong> → Relation, <strong>week no</strong> → Teaching Week,
+            <strong>Overall %</strong> → % of Attend., <strong>REMARK(reason for Less attendance)</strong> → Parents Remarks,
+            <strong>MENTOR NAME</strong> → Faculty Name &amp; Sign. Semester column is filled from selected Sem (Roman I–VIII).
+        </p>
+        <form method="post" action="{% url 'core:admin_sif_import_less_attendance' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label small fw-semibold">Semester</label>
+                <select name="less_semester" class="form-select form-select-sm" required>
+                    {% for val, label in sif_less_semester_choices %}
+                    <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5 col-lg-6">
+                <label class="form-label small fw-semibold">Excel (.xlsx)</label>
+                <input type="file" name="less_attendance_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" {% if not less_preview_ready %}required{% endif %}>
+            </div>
+            <div class="col-md-4 col-lg-4 d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="preview_less_import" class="btn btn-outline-primary btn-sm flex-grow-1"><i class="fas fa-eye me-1"></i>Preview</button>
+                <button type="submit" name="action" value="apply" class="btn btn-primary btn-sm flex-grow-1"><i class="fas fa-cloud-upload-alt me-1"></i>Upload &amp; fill</button>
+            </div>
+        </form>
+        {% if less_preview_rows %}
+        <div class="mt-4 pt-3 border-top">
+            <h3 class="h6">Less-attendance preview{% if less_preview_sem %} · {% for val, label in sif_less_semester_choices %}{% if val == less_preview_sem %}{{ label }}{% endif %}{% endfor %}{% endif %}</h3>
+            {% if less_preview_detected %}
+            <p class="small text-secondary mb-2">Workbook semester hint(s):
+                {% for s in less_preview_detected %}Sem-{{ s }}{% if not forloop.last %}, {% endif %}{% endfor %}
+            </p>
+            {% endif %}
+            <div class="table-responsive rounded border" style="font-size: 0.85rem;">
+                <table class="table table-sm table-striped mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Enrollment</th>
+                            <th>Student</th>
+                            <th class="text-end">Rows in file</th>
+                            <th class="text-end">Rows written</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in less_preview_rows %}
+                        <tr>
+                            <td class="font-monospace">{{ row.enrollment }}</td>
+                            <td>{% if row.in_scope %}<span class="text-success fw-semibold">{{ row.student_name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end">{{ row.entry_count }}</td>
+                            <td class="text-end">{{ row.written_count }}</td>
+                            <td class="small">{% if row.warnings %}{% for w in row.warnings %}<span class="d-block text-warning-emphasis">{{ w }}</span>{% endfor %}{% else %}<span class="text-muted">OK</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if less_preview_ready %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <form method="post" action="{% url 'core:admin_sif_import_less_attendance' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="confirm_less_import" class="btn btn-success btn-sm"><i class="fas fa-check me-1"></i>Apply import</button>
+                </form>
+                <form method="post" action="{% url 'core:admin_sif_import_less_attendance' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="cancel_less_import" class="btn btn-outline-secondary btn-sm">Cancel</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card admin-card mb-4">
+    <div class="card-header"><i class="fas fa-phone me-2"></i>Import poor-result calls (pages 26–29)</div>
+    <div class="card-body">
+        <p class="small text-secondary">
+            Upload workbook like <strong>FAIL_STUDENT_DATA_SEM ...xlsx</strong> (all sheets are read).
+            Mapping used: <strong>DATE OF PHONE CALL</strong> → Date, <strong>TIME</strong> → Time &amp; Duration,
+            <strong>CONTACT PERSON (FATHER/MOTHER)</strong> → Discussed with Father / Mother / Sister / Brother / Guardian,
+            <strong>Name of Exam + MARKS</strong> → Name of Exam column (saved as <em>Exam (Marks)</em>),
+            <strong>SUBJECT</strong> → Subject name in which failed,
+            <strong>REMARK(REASON FOR FAIL IN EXAM)</strong> → Parents/Faculty Remarks,
+            <strong>MENTOR NAME</strong> → Faculty Name &amp; Sign.
+            Semester column is filled from selected Sem (Roman I–VIII).
+        </p>
+        <form method="post" action="{% url 'core:admin_sif_import_poor_result' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label small fw-semibold">Semester</label>
+                <select name="poor_semester" class="form-select form-select-sm" required>
+                    {% for val, label in sif_poor_semester_choices %}
+                    <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5 col-lg-6">
+                <label class="form-label small fw-semibold">Excel (.xlsx)</label>
+                <input type="file" name="poor_result_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" {% if not poor_preview_ready %}required{% endif %}>
+            </div>
+            <div class="col-md-4 col-lg-4 d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="preview_poor_import" class="btn btn-outline-primary btn-sm flex-grow-1"><i class="fas fa-eye me-1"></i>Preview</button>
+                <button type="submit" name="action" value="apply" class="btn btn-primary btn-sm flex-grow-1"><i class="fas fa-cloud-upload-alt me-1"></i>Upload &amp; fill</button>
+            </div>
+        </form>
+        {% if poor_preview_rows %}
+        <div class="mt-4 pt-3 border-top">
+            <h3 class="h6">Poor-result preview{% if poor_preview_sem %} · {% for val, label in sif_poor_semester_choices %}{% if val == poor_preview_sem %}{{ label }}{% endif %}{% endfor %}{% endif %}</h3>
+            {% if poor_preview_detected %}
+            <p class="small text-secondary mb-2">Workbook semester hint(s):
+                {% for s in poor_preview_detected %}Sem-{{ s }}{% if not forloop.last %}, {% endif %}{% endfor %}
+            </p>
+            {% endif %}
+            <div class="table-responsive rounded border" style="font-size: 0.85rem;">
+                <table class="table table-sm table-striped mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Enrollment</th>
+                            <th>Student</th>
+                            <th class="text-end">Rows in file</th>
+                            <th class="text-end">Rows written</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in poor_preview_rows %}
+                        <tr>
+                            <td class="font-monospace">{{ row.enrollment }}</td>
+                            <td>{% if row.in_scope %}<span class="text-success fw-semibold">{{ row.student_name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end">{{ row.entry_count }}</td>
+                            <td class="text-end">{{ row.written_count }}</td>
+                            <td class="small">{% if row.warnings %}{% for w in row.warnings %}<span class="d-block text-warning-emphasis">{{ w }}</span>{% endfor %}{% else %}<span class="text-muted">OK</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if poor_preview_ready %}
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <form method="post" action="{% url 'core:admin_sif_import_poor_result' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="confirm_poor_import" class="btn btn-success btn-sm"><i class="fas fa-check me-1"></i>Apply import</button>
+                </form>
+                <form method="post" action="{% url 'core:admin_sif_import_poor_result' %}" class="d-inline">{% csrf_token %}
+                    <button type="submit" name="action" value="cancel_poor_import" class="btn btn-outline-secondary btn-sm">Cancel</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% include 'core/admin/includes/sif_long_operation_overlay.html' with sif_long_op_wrapper_id='sif-bulk-import-root' %}
+</div>
+{% endblock %}

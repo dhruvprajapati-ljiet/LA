@@ -1,0 +1,1315 @@
+{% extends 'core/admission/base.html' %}
+{% load static %}
+{% load sif_tags %}
+{% block title %}Admission SIF · {{ draft.student_name }}{% endblock %}
+{% block admission_extra_css %}
+<style>
+#admission-sif-section-form .sif-inline-error:empty { display: none !important; }
+#admission-sif-req-summary {
+    font-size: 1rem;
+    border: 2px solid #b91c1c;
+    border-left: 6px solid #dc2626;
+    box-shadow: 0 4px 14px rgba(220, 38, 38, 0.15);
+}
+#admission-sif-section-form .sif-req-hint {
+    font-weight: 700;
+    font-size: 0.82rem;
+    color: #b91c1c !important;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-left: 4px solid #dc2626;
+    border-radius: 6px;
+    padding: 0.45rem 0.55rem;
+    margin-bottom: 0.4rem !important;
+}
+.sif-required-legend {
+    border: 2px solid #2563eb;
+    border-left: 6px solid #1d4ed8;
+    background: linear-gradient(90deg, #eff6ff 0%, #fff 100%);
+    color: #1e3a8a;
+    font-size: 0.88rem;
+    font-weight: 600;
+    margin: 0 0.75rem 0.75rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: 8px;
+}
+.sif-required-legend .sif-req-sample {
+    display: inline-block;
+    background: #dbeafe;
+    border: 2px solid #3b82f6;
+    color: #1e40af;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 0.1rem 0.45rem;
+    border-radius: 4px;
+    margin-right: 0.35rem;
+    vertical-align: middle;
+}
+.sif-field-required-badge {
+    display: inline-block;
+    background: #2563eb;
+    color: #fff;
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 0.12rem 0.4rem;
+    border-radius: 4px;
+    margin-bottom: 0.25rem;
+    line-height: 1.2;
+}
+.sif-table tr.sif-required-row .label-cell,
+.sif-table tr.sif-required-row .plain-cell {
+    background: #dbeafe !important;
+    color: #1e3a8a !important;
+    font-weight: 800 !important;
+}
+.sif-table .value-cell.important-field {
+    background: #dbeafe !important;
+    border-left: 4px solid #2563eb !important;
+    box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.25);
+}
+.sif-table .value-cell.important-field input.form-control,
+.sif-table .value-cell.important-field select.form-control,
+.sif-table .value-cell.important-field select.form-select,
+.sif-table .value-cell.important-field textarea.form-control {
+    border: 2px solid #2563eb !important;
+    background: #fff !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.sif-table .value-cell.important-field input.form-control:focus,
+.sif-table .value-cell.important-field select:focus,
+.sif-table .value-cell.important-field textarea:focus {
+    border-color: #1d4ed8 !important;
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.25);
+}
+.sif-table .value-cell.important-field.is-invalid input,
+.sif-table .value-cell.important-field.is-invalid select,
+.sif-table .value-cell.important-field.is-invalid textarea {
+    border-color: #dc2626 !important;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.2);
+}
+/* Same visual language as circulated PDF + draft_print (workbook grid, formal masthead) */
+.adm-sif-page-bg {
+    background: #f3f4f6;
+    border-radius: 16px;
+    padding: 1rem 1rem 2rem;
+    margin: 0 -0.25rem;
+}
+.sif-official-masthead {
+    text-align: center;
+    margin-bottom: 1rem;
+    padding: 0.75rem 1rem 1rem;
+    background: #fff;
+    border: 2px solid #000;
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+}
+.sif-official-masthead .sif-form-title {
+    font-size: 1.05rem;
+    font-weight: 800;
+    margin: 0 0 0.35rem;
+    letter-spacing: 0.02em;
+    color: #000;
+}
+.sif-form-year-input {
+    display: inline-block;
+    width: 4.5rem;
+    text-align: center;
+    border: 1px solid #111;
+    border-radius: 4px;
+    padding: 0.08rem 0.25rem;
+    font-size: 0.95rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    background: #fff;
+}
+.sif-official-masthead .sif-form-meta {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: #111;
+}
+.sif-panel {
+    background: #fff;
+    border-radius: 4px;
+    border: 2px solid #000;
+    overflow: hidden;
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
+}
+.sif-panel-hero {
+    padding: 0.75rem 1rem;
+    background: #e8e8e8;
+    border-bottom: 2px solid #000;
+}
+.sif-panel-hero h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 800;
+    color: #000;
+    text-align: center;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.sif-panel-hero .sif-section-sub {
+    font-size: 0.78rem;
+    margin: 0.5rem 0 0;
+    text-align: center;
+    line-height: 1.35;
+    color: #222;
+    font-weight: 500;
+}
+.sif-panel-hero .page-progress {
+    font-size: 0.75rem;
+    text-align: center;
+    margin-top: 0.35rem;
+    color: #444;
+    font-weight: 600;
+}
+.sif-table-wrap { overflow-x: auto; padding: 0.5rem 0.75rem 1rem; background: #fff; -webkit-overflow-scrolling: touch; }
+
+@media (max-width: 767.98px) {
+    .adm-sif-page-bg {
+        margin-left: 0;
+        margin-right: 0;
+        padding-left: max(0.5rem, env(safe-area-inset-left));
+        padding-right: max(0.5rem, env(safe-area-inset-right));
+        border-radius: 12px;
+        padding-top: 0.75rem;
+    }
+    .adm-hero .d-flex.flex-wrap.gap-2 { width: 100%; }
+    .adm-hero .adm-btn-ghost-light { flex: 1 1 45%; min-height: 2.5rem; }
+    .sif-official-masthead .sif-form-title {
+        font-size: 0.92rem;
+        line-height: 1.35;
+        word-break: break-word;
+    }
+    .sif-form-year-input { width: 3.5rem; font-size: 16px !important; }
+    .sif-required-legend {
+        margin-left: 0.5rem;
+        margin-right: 0.5rem;
+        font-size: 0.82rem;
+    }
+    .sif-table-wrap {
+        margin-left: 0;
+        margin-right: 0;
+        padding-left: 0.5rem;
+        padding-right: 0.5rem;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+    .sif-action-bar {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        position: sticky;
+        bottom: 0;
+        z-index: 20;
+        box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.12);
+    }
+    .sif-action-bar .btn,
+    .sif-action-bar a.btn {
+        width: 100%;
+        justify-content: center;
+        min-height: 2.75rem;
+        font-size: 1rem;
+    }
+    .sif-action-bar .ms-auto { margin-left: 0 !important; }
+    .sif-panel-hero h3 { font-size: 0.92rem; }
+    .sif-panel-hero .page-progress { font-size: 0.72rem; }
+    /* Keep workbook table + photo strip layout (label | field columns), same as desktop */
+    body.admission-scope .main-content:has(.adm-sif-page-bg) {
+        padding-left: 0.5rem !important;
+        padding-right: 0.5rem !important;
+    }
+    .adm-sif-page-bg {
+        padding-left: 0.35rem;
+        padding-right: 0.35rem;
+    }
+    .sif-preset-personal .sif-table { table-layout: fixed; width: 100%; }
+    .sif-table-wrap {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+    body.admission-scope .adm-sif-page-bg .sif-table .value-cell input.form-control,
+    body.admission-scope .adm-sif-page-bg .sif-table .value-cell select.form-control,
+    body.admission-scope .adm-sif-page-bg .sif-table .value-cell select.form-select,
+    body.admission-scope .adm-sif-page-bg .sif-table .value-cell textarea.form-control {
+        font-size: 0.8rem !important;
+        min-height: auto !important;
+        padding: 0.28rem 0.4rem !important;
+    }
+}
+
+.sif-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+    color: #000;
+}
+.sif-table td {
+    border: 1px solid #000;
+    padding: 0.3rem 0.45rem;
+    vertical-align: middle;
+}
+.sif-table .label-cell { background: #e8e8e8; font-weight: 700; color: #000; }
+.sif-table .label-cell.sif-label-pre-wrap { white-space: pre-wrap; }
+.sif-table .plain-cell { background: #fff; font-weight: 600; }
+.sif-table .blank-cell { background: #f5f5f5; }
+.sif-table .value-cell { background: #fff; }
+.sif-table .value-cell input.form-control {
+    border: 1px solid #333;
+    border-radius: 2px;
+    font-size: 0.8rem;
+    padding: 0.28rem 0.4rem;
+    font-weight: 600;
+    color: #000;
+    background: #fff;
+    text-transform: uppercase;
+}
+.sif-table .value-cell textarea.form-control {
+    border: 1px solid #333;
+    border-radius: 2px;
+    font-size: 0.8rem;
+    padding: 0.28rem 0.4rem;
+    font-weight: 600;
+    color: #000;
+    background: #fff;
+    text-transform: none;
+    resize: vertical;
+    min-height: 4.5rem;
+}
+.sif-table .value-cell select.form-control {
+    border: 1px solid #333;
+    border-radius: 2px;
+    font-size: 0.8rem;
+    padding: 0.28rem 0.4rem;
+    font-weight: 600;
+    color: #000;
+    background: #fff;
+}
+.sif-table .label-cell.important-label {
+    background: #dbeafe;
+    color: #1e3a8a;
+    font-weight: 800;
+}
+.sif-table tr.important-row .label-cell {
+    background: #dbeafe;
+    color: #1e3a8a;
+    font-weight: 800;
+}
+.sif-table tr.important-row .plain-cell {
+    background: #eff6ff;
+    color: #1e3a8a;
+    font-weight: 700;
+}
+.sif-clean-grid-page .sif-table {
+    border: 2px solid #0a0a0a !important;
+    border-collapse: collapse;
+    table-layout: fixed;
+    width: 100%;
+}
+.sif-clean-grid-page .sif-table td {
+    border: 1px solid #0f172a !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    vertical-align: middle;
+}
+.sif-clean-grid-page .sif-table .label-cell {
+    text-align: center;
+    font-weight: 800;
+    font-size: 0.75rem;
+    line-height: 1.2;
+}
+.sif-clean-grid-page .sif-table td.sif-excel-col-a {
+    text-align: center !important;
+    font-weight: 800 !important;
+}
+.sif-clean-grid-page .sif-table .value-cell input.form-control {
+    font-size: 0.95rem !important;
+    font-weight: 700 !important;
+    line-height: 1.35;
+    white-space: normal;
+}
+.sif-preset-personal .sif-table { table-layout: fixed; }
+.sif-preset-personal .sif-table col.col-sr { width: 8%; }
+.sif-preset-personal .sif-table col.col-label { width: 34%; }
+.sif-preset-personal .sif-table col.col-value { width: 58%; }
+.sif-preset-mentor .sif-table { font-size: 0.72rem; }
+.sif-preset-mentor .sif-table td { padding: 0.2rem 0.3rem; }
+
+/* Mobile: mentor (page 5) and any clean-grid sheets — scroll wide tables instead of clipping */
+@media (max-width: 991.98px) {
+    .sif-panel.sif-preset-mentor .sif-table-wrap,
+    .sif-panel.sif-clean-grid-page .sif-table-wrap {
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+    }
+    .sif-panel.sif-preset-mentor .sif-table {
+        table-layout: auto !important;
+        width: max-content !important;
+        min-width: min(100%, 52rem) !important;
+        max-width: none !important;
+    }
+    .sif-panel.sif-clean-grid-page .sif-table {
+        table-layout: auto !important;
+        width: max-content !important;
+        min-width: min(100%, 48rem) !important;
+        max-width: none !important;
+    }
+}
+
+.admission-photo-strip {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 8px;
+    margin: 0;
+    padding: 0 0.75rem 0.75rem;
+    background: #fff;
+}
+.admission-photo-strip td {
+    width: 33.33%;
+    border: 2px dashed #000;
+    min-height: 140px;
+    height: 46mm;
+    text-align: center;
+    vertical-align: middle;
+    font-size: 0.85rem;
+    font-weight: 800;
+    background: #fafafa;
+    padding: 0.5rem;
+}
+.admission-photo-strip .sif-photo-hint {
+    display: block;
+    font-size: 0.65rem;
+    font-weight: 600;
+    margin-top: 0.35rem;
+    color: #333;
+    line-height: 1.3;
+}
+
+.adm-nav-grid a .nav-label-short { font-size: 0.72rem; opacity: 0.9; }
+
+@media print {
+    .admission-photo-strip td { border: 1px solid #000 !important; background: #fff !important; }
+    .adm-nav-grid, .adm-hero .btn, .adm-hero .adm-btn-cta, .adm-hero .adm-btn-ghost-light, .sif-action-bar .btn-outline-secondary { display: none !important; }
+    .sif-official-masthead, .sif-panel { box-shadow: none !important; }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="adm-hero">
+    <div>
+        <h1 class="page-title">{{ draft.student_name }}</h1>
+        <p class="page-subtitle">Merit <strong>{{ draft.merit_number }}</strong>{% if draft.department %} · {{ draft.department.name }}{% endif %}{% if draft.institute_semester %} · {{ draft.institute_semester.label }}{% endif %}</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'core:admission_draft_print' draft.pk %}" class="adm-btn-cta" target="_blank" rel="noopener"><i class="fas fa-print"></i>Print preview</a>
+        <a href="{% url 'core:admission_draft_pdf' draft.pk %}" class="adm-btn-cta"><i class="fas fa-file-pdf"></i>Download PDF</a>
+        <a href="{% url 'core:admission_dashboard' %}" class="btn btn-sm adm-btn-ghost-light"><i class="fas fa-list me-1"></i>All drafts</a>
+    </div>
+</div>
+
+<div class="adm-sif-page-bg">
+    <div class="sif-official-masthead">
+        <p class="sif-form-title mb-2">
+            Student's Information Form ( L J I E T -
+            <form method="post" class="d-inline align-middle">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="save_batch_year">
+                <input type="hidden" name="section_key" value="{{ selected_key }}">
+                <input
+                    type="text"
+                    name="batch_year"
+                    value="{{ admission_batch_year_value }}"
+                    class="sif-form-year-input"
+                    maxlength="4"
+                    inputmode="numeric"
+                    pattern="\d{0,4}"
+                    placeholder="20__"
+                    title="Batch year (e.g. 2026)"
+                    onchange="this.form.submit()"
+                >
+            </form>
+            Batch )
+        </p>
+        <div class="sif-form-meta"><strong>Merit No.</strong> {{ draft.merit_number }} &nbsp;·&nbsp; <strong>Name</strong> {{ draft.student_name }}</div>
+    </div>
+
+    <nav class="adm-nav-grid" aria-label="SIF pages">
+        {% for nav in nav_sections %}
+        <a href="?section={{ nav.key }}" class="adm-sif-nav-page {% if nav.key == selected_key %}is-active{% endif %}" title="{{ nav.display_heading }}" data-page-index="{{ nav.index }}">
+            <span class="n">{{ nav.index }}</span>
+            <span class="nav-label-short">Page {{ nav.index }}</span>
+        </a>
+        {% endfor %}
+    </nav>
+
+    <div class="sif-panel{% if is_extra_page6 or sif_layout_preset == 'personal' %} sif-preset-personal{% elif sif_layout_preset == 'mentor' %} sif-preset-mentor{% endif %}{% if not is_extra_page6 %}{% if 'mooc' in selected_key or 'apology' in selected_key or 'assurance' in selected_key or 'hostel_data' in selected_key %} sif-clean-grid-page{% endif %}{% endif %}">
+        {% if is_locked_page and not is_page_unlocked and not is_extra_page6 %}
+        <div class="alert alert-warning m-3 mb-0">
+            <strong>Page {{ selected_lock_page_no }} is locked.</strong> After approval, this page is read-only.
+            {% if lock_password_set %}Enter unlock password to edit in this session.{% else %}Unlock password is not set for this draft’s semester/department. Ask the institute super admin to configure <strong>Admin → SIF lock/unlock</strong>.{% endif %}
+        </div>
+        {% if lock_password_set %}
+        <form method="post" class="px-3 pt-3">
+            {% csrf_token %}
+            <input type="hidden" name="section_key" value="{{ selected_key }}">
+            <input type="hidden" name="action" value="unlock_page">
+            <div class="d-flex flex-wrap align-items-end gap-2">
+                <div>
+                    <label class="form-label small mb-1">Unlock password</label>
+                    <input type="password" name="unlock_password" class="form-control form-control-sm" required>
+                </div>
+                <button type="submit" class="btn btn-sm btn-warning">Unlock page {{ selected_lock_page_no }}</button>
+            </div>
+        </form>
+        {% endif %}
+        {% endif %}
+        <div class="sif-panel-hero">
+            <h3>{{ selected_display_heading }}</h3>
+            {% if selected_display_subheading %}
+            <p class="sif-section-sub">{{ selected_display_subheading }}</p>
+            {% endif %}
+            <p class="page-progress mb-0">— {{ page_index }} of {{ page_total }} — · {{ filled_key_count }} / {{ total_editable_keys }} fields filled</p>
+        </div>
+
+        {% if show_admission_photo_placeholder %}
+        <table class="admission-photo-strip" aria-label="Passport photographs">
+            <tr>
+                <td>Father<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
+                <td>Mother<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
+                <td>Student<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
+            </tr>
+        </table>
+        {% endif %}
+
+        <form method="post" id="admission-sif-section-form">
+            {% csrf_token %}
+            <input type="hidden" name="section_key" value="{{ selected_key }}">
+            {% if admission_required_field_keys %}
+            <div class="sif-required-legend" role="note">
+                <span class="sif-req-sample">Required</span>
+                <strong>{{ admission_required_field_keys|length }} compulsory field{{ admission_required_field_keys|length|pluralize }}</strong> on this page
+                (blue label + blue box). Fill every required field before <strong>Save</strong> or <strong>Next</strong>.
+                Empty required fields show a red message when you try to continue.
+            </div>
+            {% endif %}
+            <div class="sif-table-wrap">
+                <table class="sif-table mb-0">
+                    {% if sif_layout_preset == 'personal' or is_extra_page6 %}
+                    <colgroup>
+                        <col class="col-sr">
+                        <col class="col-label">
+                        <col class="col-value">
+                    </colgroup>
+                    {% endif %}
+                    <tbody>
+                    {% for row in selected_rows %}
+                    <tr>
+                        {% for cell in row.cells %}
+                            {% if cell.skip %}
+                            {% else %}
+                                {% if cell.editable %}
+                                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}" class="value-cell{% if cell.c == 1 %} sif-excel-col-a{% endif %}{% if cell.required %} important-field{% endif %}">
+                                    {% if cell.required %}<span class="sif-field-required-badge" aria-hidden="true">Required</span>{% endif %}
+                                    {% if cell.multiline %}
+                                    <textarea name="field_{{ cell.key }}" id="id_field_{{ cell.key }}"
+                                           class="form-control form-control-sm{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}"
+                                           rows="{{ cell.textarea_rows|default:3 }}"
+                                           maxlength="{% if cell.maxlength %}{{ cell.maxlength }}{% else %}2000{% endif %}"
+                                           autocomplete="off"
+                                           {% if cell.required %}required{% endif %}
+                                           {% if is_locked_page and not is_page_unlocked %}readonly{% endif %}>{{ cell.value }}</textarea>
+                                    {% elif cell.select_options %}
+                                    <select name="field_{{ cell.key }}" id="id_field_{{ cell.key }}"
+                                           class="form-control form-control-sm{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}"
+                                           autocomplete="off"
+                                           {% if cell.required %}required{% endif %}
+                                           {% if is_locked_page and not is_page_unlocked %}disabled{% endif %}>
+                                        <option value="">— Select —</option>
+                                        {% for opt_val, opt_label in cell.select_options %}
+                                        <option value="{{ opt_val }}" {% if cell.value == opt_val %}selected{% endif %}>{{ opt_label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                    {% else %}
+                                    <input type="text" name="field_{{ cell.key }}" id="id_field_{{ cell.key }}" value="{{ cell.value }}"
+                                           class="form-control{% if cell.key in aadhar_field_keys %} sif-aadhar-input{% endif %}{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}" maxlength="{% if cell.maxlength %}{{ cell.maxlength }}{% elif cell.key in aadhar_field_keys %}12{% elif cell.key in mobile10_field_keys %}10{% else %}500{% endif %}" autocomplete="off"
+                                           {% if cell.required %}required{% endif %}
+                                           {% if cell.key in aadhar_field_keys %}pattern="\d{12}" inputmode="numeric" title="Aadhar number must be exactly 12 digits." data-validate="aadhar"{% elif cell.key in mobile10_field_keys %}pattern="\d{10}" inputmode="numeric" title="Mobile number must be exactly 10 digits." data-validate="mobile10"{% endif %}
+                                           {% if is_locked_page and not is_page_unlocked %}readonly{% endif %}>
+                                    {% endif %}
+                                    {% if field_error_map and cell.key in field_error_map %}
+                                    <div class="sif-inline-error text-danger small mt-1" style="display:block;">{{ field_error_map|get_item:cell.key }}</div>
+                                    {% endif %}
+                                </td>
+                                {% elif cell.has_border or cell.text %}
+                                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}" class="{% if cell.text %}label-cell{% if cell.label_pre_wrap %} sif-label-pre-wrap{% endif %}{% else %}plain-cell{% endif %}{% if cell.c == 1 %} sif-excel-col-a{% endif %}{% if cell.key in important_field_keys %} important-label{% endif %}">{{ cell.text }}</td>
+                                {% else %}
+                                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}" class="blank-cell{% if cell.c == 1 %} sif-excel-col-a{% endif %}">{{ cell.text }}</td>
+                                {% endif %}
+                            {% endif %}
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="sif-action-bar d-flex flex-wrap gap-2 p-3 border-top" style="background:#ececec;border-color:#000!important;">
+                {% if not is_locked_page or is_page_unlocked %}
+                <button type="submit" name="action" value="save" class="btn adm-btn-primary"><i class="fas fa-save me-1"></i>Save this page</button>
+                {% endif %}
+                {% if prev_key %}
+                <a href="?section={{ prev_key }}" class="btn btn-outline-dark btn-sm">← Previous</a>
+                {% endif %}
+                {% if next_key %}
+                <a href="?section={{ next_key }}" class="btn btn-outline-dark btn-sm js-admission-sif-next">Next →</a>
+                {% endif %}
+                {% if not is_locked_page or is_page_unlocked %}
+                <button type="submit" name="action" value="delete_section" class="btn btn-outline-danger ms-auto"
+                        onclick="return confirm('Clear saved fields on this page?');">
+                    Clear this page
+                </button>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+{{ block.super }}
+<script>
+(function () {
+    var MSG_AADHAR = 'Aadhar number must be exactly 12 digits.';
+    var MSG_MOBILE = 'Mobile number must be exactly 10 digits.';
+    var REQ_FIELD_MSG_SUFFIX = ' — This is a required field. Please enter a value.';
+    var selectedSectionKey = '{{ selected_key|escapejs }}';
+    var admissionRowLabel = function (tr) {
+        if (!tr) { return 'This field'; }
+        var lab = tr.querySelector('td.label-cell, td.plain-cell');
+        if (!lab) { return 'This field'; }
+        var t = (lab.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!t) { return 'This field'; }
+        if (t.length > 100) { t = t.slice(0, 97) + '…'; }
+        return t;
+    };
+    var admissionRequiredMessage = function (tr) {
+        return admissionRowLabel(tr) + REQ_FIELD_MSG_SUFFIX;
+    };
+    /** Blue highlight only for inputs marked required by Required field settings (server). */
+    var syncAdmissionRequiredBlue = function () {
+        document.querySelectorAll('.sif-table tbody tr').forEach(function (tr) {
+            var reqInput = tr.querySelector('td.value-cell input[required], td.value-cell select[required], td.value-cell textarea[required]');
+            var isReq = !!reqInput;
+            tr.classList.toggle('sif-required-row', isReq);
+            tr.querySelectorAll('td.label-cell, td.plain-cell').forEach(function (td) {
+                td.classList.toggle('sif-required-label', isReq);
+            });
+            tr.querySelectorAll('td.value-cell').forEach(function (td) {
+                var req = td.querySelector('input[required], select[required], textarea[required]');
+                td.classList.toggle('important-field', !!req);
+                if (req && !td.querySelector('.sif-field-required-badge')) {
+                    var badge = document.createElement('span');
+                    badge.className = 'sif-field-required-badge';
+                    badge.setAttribute('aria-hidden', 'true');
+                    badge.textContent = 'Required';
+                    td.insertBefore(badge, td.firstChild);
+                }
+                if (!req) {
+                    td.querySelectorAll('.sif-field-required-badge').forEach(function (b) { b.remove(); });
+                }
+            });
+        });
+    };
+    var engineeringBranchOptions = [
+        'Computer Engineering',
+        'Information Technology',
+        'Artificial Intelligence (AI) and Data Science',
+        'Artificial Intelligence and Machine Learning',
+        'Electronics & Communication',
+        'Electronics Engineering (VLSI Design & Technology)',
+        'Computer Science & Engineering',
+        'Computer Science & Technology',
+        'Computer Science & Information Technology',
+        'Computer Engineering & Application',
+        'Computer Science and Engineering (Artificial Intelligence)',
+        'Computer Science and Engineering (Data Science)',
+        'Computer Science and Engineering (Cyber Security)',
+        'Chemical Engineering',
+        'Civil Engineering',
+        'Mechanical Engineering',
+        'Mechanical Engineering (Industry Integrated)',
+        'Robotics and Artificial Intelligence',
+        'Computer Science and Design',
+        'Mathematics and Computing',
+        'Computer Science and Biosciences',
+        'Biotechnology'
+    ];
+    var communicationModeOptions = [
+        'Whatsapp Message',
+        'Phone Call'
+    ];
+    var attendanceUpdateFrequencyOptions = [
+        'Weekly',
+        'Monthly or during exams',
+        'Once in a semester',
+        'Do not disturb me'
+    ];
+    var genderOptions = [
+        'Male',
+        'Female',
+        'Others'
+    ];
+    var engineeringChoiceOptions = [
+        "Parent's Choice",
+        "Friend's Choice",
+        'Personal Choice',
+        'No Reason'
+    ];
+    var reserveCategoryOptions = [
+        'GEN',
+        'SC',
+        'ST',
+        'OBC',
+        'SEBC',
+        'DS',
+        'EWS'
+    ];
+    var physicallyHandicappedOptions = [
+        'Yes',
+        'No'
+    ];
+    var parentOccupationOptions = [
+        'Govt. Job ( Education-Engineering)',
+        'Pvt. Job (Education-Engineering)',
+        'Govt. Job (Education-Other than Engineering)',
+        'Pvt. Job (Education-Other than Engineering)',
+        'Govt. Job (Administrative)',
+        'Govt Job ( Tax department )',
+        'Govt Job ( Judiciary )',
+        'Govt Job ( Police )',
+        'Govt. (Core Engineering such as Civil, Mechanical, Electrical, etc..)',
+        'Pvt. Job (Core Engineering such as Civil, Mechanical, Electrical, etc..)',
+        'Pvt. Job (IT Industry)',
+        'Pvt. Job (Non Engineering)',
+        'Farmer',
+        'Banking',
+        'Self Employed (IT Industry)',
+        'Self Employed (Core Engineering such as Civil, Mechanical, Electrical, etc.)',
+        'Business/Self Employed (Non Engineering)',
+        'Housewife',
+        'Other'
+    ];
+    var areaOfWorkOptions = [
+        'Information Technology',
+        'Chemical',
+        'Mechanical',
+        'Electrical',
+        'Automobile',
+        'Electronics',
+        'Civil',
+        'Management',
+        'Pharmacy',
+        'Law',
+        'Medical',
+        'Architecture',
+        'Education',
+        'HR',
+        'Textile',
+        'Export - Import',
+        'Logistics',
+        'Food',
+        'Hotel',
+        'Tourism',
+        'Accounting',
+        'Banking',
+        'Media',
+        'Politics',
+        'Finance',
+        'Public Administration',
+        'Police',
+        'Taxation',
+        'Agriculture',
+        'Any other'
+    ];
+    var ljSelectionOptions = [
+        'Good coaching',
+        'Good placement',
+        'Location',
+        'Strong Parents-Institute Interaction',
+        'Choice Filling based on Last Year Merit List, but have No idea of L J',
+        'COE-Techfest Activities',
+        'Extra Curricular Activities',
+        'Unique Education Policy of LJ [ Syllabus & Examination System ]',
+        'Unique Concept of STAR Batch'
+    ];
+    var normalizeText = function (v) {
+        return (v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    };
+    var swapInputWithSelect = function (input, options, placeholder) {
+        if (!input || input.tagName === 'SELECT') { return; }
+        if (input.tagName === 'SELECT') { return; }
+        var select = document.createElement('select');
+        select.name = input.name;
+        select.className = input.className.replace(/\bform-control\b/g, '').trim();
+        select.classList.add('form-select');
+        select.setAttribute('autocomplete', 'off');
+        if (input.required) {
+            select.required = true;
+        }
+        if (input.disabled) {
+            select.disabled = true;
+        }
+        var current = (input.value || '').trim();
+
+        var placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.textContent = placeholder;
+        select.appendChild(placeholderOpt);
+
+        options.forEach(function (optLabel) {
+            var opt = document.createElement('option');
+            opt.value = optLabel;
+            opt.textContent = optLabel;
+            if (normalizeText(current) === normalizeText(optLabel)) {
+                opt.selected = true;
+            }
+            select.appendChild(opt);
+        });
+
+        if (current && !select.value) {
+            var custom = document.createElement('option');
+            custom.value = current;
+            custom.textContent = current + ' (existing)';
+            custom.selected = true;
+            select.appendChild(custom);
+        }
+        input.replaceWith(select);
+    };
+    var splitMultiSelectedValues = function (raw) {
+        var v = (raw || '').trim();
+        if (!v) { return []; }
+        if (v.indexOf('|') !== -1) {
+            return v.split('|').map(function (x) { return x.trim(); }).filter(Boolean);
+        }
+        return [v];
+    };
+    var swapInputWithMultiSelect = function (input, options, placeholder) {
+        if (!input) { return; }
+        var currentRaw = (input.value || '').trim();
+        var selectedRaw = splitMultiSelectedValues(currentRaw);
+        var selectedNorm = {};
+        selectedRaw.forEach(function (x) { selectedNorm[normalizeText(x)] = true; });
+
+        var wrap = document.createElement('div');
+        wrap.className = 'sif-multi-select-wrap';
+
+        var hint = document.createElement('div');
+        hint.className = 'small text-muted mb-1';
+        hint.textContent = placeholder || 'Select one or more options';
+        wrap.appendChild(hint);
+
+        var select = document.createElement('select');
+        select.className = (input.className || '').replace(/\bform-control\b/g, '').trim();
+        select.classList.add('form-select');
+        select.multiple = true;
+        select.size = Math.min(6, Math.max(4, options.length));
+        select.setAttribute('autocomplete', 'off');
+
+        options.forEach(function (optLabel) {
+            var opt = document.createElement('option');
+            opt.value = optLabel;
+            opt.textContent = optLabel;
+            if (selectedNorm[normalizeText(optLabel)]) {
+                opt.selected = true;
+            }
+            select.appendChild(opt);
+        });
+
+        var hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = input.name;
+        if (input.required) {
+            hidden.required = true;
+        }
+
+        var syncHidden = function () {
+            var vals = Array.from(select.selectedOptions).map(function (o) { return (o.value || '').trim(); }).filter(Boolean);
+            hidden.value = vals.join(' | ');
+        };
+        select.addEventListener('change', syncHidden);
+        syncHidden();
+
+        wrap.appendChild(select);
+        wrap.appendChild(hidden);
+        input.replaceWith(wrap);
+    };
+    var maybeUpgradeEngineeringBranchInput = function (rowTextNorm, input) {
+        if (!input || rowTextNorm.indexOf('engineering branch') === -1) { return; }
+        swapInputWithSelect(input, engineeringBranchOptions, 'Select engineering branch');
+    };
+    var maybeApplyCountryDefault = function (rowTextNorm, input) {
+        if (!input) { return; }
+        var isPersonalPage = /^([1-4])_personal_info/.test(selectedSectionKey || '');
+        if (!isPersonalPage) { return; }
+        if (rowTextNorm.indexOf('country') === -1) { return; }
+        if ((input.value || '').trim()) { return; }
+        input.value = 'INDIA';
+    };
+    var maybeUpgradeCommunicationAndPreferenceInputs = function (rowTextNorm, input, srText) {
+        if (!input) { return; }
+        srText = (srText || '').replace(/\s+/g, '').trim();
+        var isPersonalSheet = /^([1-4])_personal_info/.test(selectedSectionKey || '');
+        var isFatherOccupationRow = (
+            (isPersonalSheet && srText === '20') ||
+            (rowTextNorm.indexOf('father') !== -1 && rowTextNorm.indexOf('occupation') !== -1)
+        );
+        var isMotherOccupationRow = (
+            (isPersonalSheet && srText === '31') ||
+            (rowTextNorm.indexOf('mother') !== -1 && rowTextNorm.indexOf('occupation') !== -1)
+        );
+        if (isFatherOccupationRow || isMotherOccupationRow) {
+            swapInputWithSelect(input, parentOccupationOptions, 'Select occupation');
+            return;
+        }
+        if (rowTextNorm.indexOf('gender ( male / female )') !== -1 || rowTextNorm.indexOf('gender ( male/female )') !== -1) {
+            swapInputWithSelect(input, genderOptions, 'Select gender');
+            return;
+        }
+        if (rowTextNorm.indexOf('reserve category') !== -1) {
+            swapInputWithSelect(input, reserveCategoryOptions, 'Select reserve category');
+            return;
+        }
+        if (rowTextNorm.indexOf('is physically handicapped') !== -1) {
+            swapInputWithSelect(input, physicallyHandicappedOptions, 'Select Yes/No');
+            return;
+        }
+        if (rowTextNorm.indexOf('occupation ( govt. job / pvt. job / business )') !== -1) {
+            swapInputWithSelect(input, parentOccupationOptions, 'Select occupation');
+            return;
+        }
+        if (rowTextNorm.indexOf('area of work of company') !== -1) {
+            swapInputWithSelect(input, areaOfWorkOptions, 'Select area of work');
+            return;
+        }
+        if (
+            rowTextNorm.indexOf('are you planning for overseas education within 1 year') !== -1 ||
+            rowTextNorm.indexOf('did you visit ljiet before taking admission') !== -1 ||
+            rowTextNorm.indexOf('did you attend our counselling before taking admission') !== -1 ||
+            rowTextNorm.indexOf('did you attend our bridge course before taking admission') !== -1
+        ) {
+            swapInputWithSelect(input, physicallyHandicappedOptions, 'Select Yes/No');
+            return;
+        }
+        if (rowTextNorm.indexOf('prefered mode of communication from teacher to parent') !== -1) {
+            swapInputWithSelect(input, communicationModeOptions, 'Select preferred communication mode');
+            return;
+        }
+        if (
+            rowTextNorm.indexOf('attendance & result updates regularly') !== -1 ||
+            rowTextNorm.indexOf('attendance and result updates regularly') !== -1
+        ) {
+            swapInputWithSelect(input, attendanceUpdateFrequencyOptions, 'Select update frequency');
+            return;
+        }
+        if (rowTextNorm.indexOf('why did you opt for engineering') !== -1) {
+            swapInputWithSelect(input, engineeringChoiceOptions, 'Select engineering choice reason');
+            return;
+        }
+        if (rowTextNorm.indexOf('why you have selected l. j.') !== -1 || rowTextNorm.indexOf('why you have selected l j') !== -1) {
+            swapInputWithMultiSelect(input, ljSelectionOptions, 'Select one or more reasons for choosing L. J.');
+        }
+    };
+    var parseToIsoDate = function (raw) {
+        var v = (raw || '').trim();
+        if (!v) { return ''; }
+        if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { return v; }
+        var m1 = v.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+        if (m1) {
+            var d = m1[1].padStart(2, '0');
+            var m = m1[2].padStart(2, '0');
+            return m1[3] + '-' + m + '-' + d;
+        }
+        var m2 = v.match(/^(\d{1,2})-([A-Za-z]{3,9})-(\d{4})$/);
+        if (!m2) { return ''; }
+        var monMap = {
+            jan: '01', january: '01',
+            feb: '02', february: '02',
+            mar: '03', march: '03',
+            apr: '04', april: '04',
+            may: '05',
+            jun: '06', june: '06',
+            jul: '07', july: '07',
+            aug: '08', august: '08',
+            sep: '09', sept: '09', september: '09',
+            oct: '10', october: '10',
+            nov: '11', november: '11',
+            dec: '12', december: '12'
+        };
+        var mm = monMap[(m2[2] || '').toLowerCase()];
+        if (!mm) { return ''; }
+        return m2[3] + '-' + mm + '-' + m2[1].padStart(2, '0');
+    };
+    var maybeUpgradeDateOfBirthInput = function (rowTextNorm, input) {
+        if (!input) { return; }
+        if (rowTextNorm.indexOf('date of birth') === -1) { return; }
+        var currentRaw = input.value || '';
+        var iso = parseToIsoDate(currentRaw);
+        input.setAttribute('type', 'date');
+        input.setAttribute('placeholder', 'YYYY-MM-DD');
+        if (iso) { input.value = iso; }
+    };
+    var rows = document.querySelectorAll('.sif-table tbody tr');
+    rows.forEach(function (tr) {
+        var cells = tr.querySelectorAll('td.label-cell, td.plain-cell');
+        var text = '';
+        cells.forEach(function (td) { text += ' ' + (td.textContent || ''); });
+        var n = text.replace(/\s+/g, ' ').trim().toLowerCase();
+        var firstCell = tr.querySelector('td');
+        var sr = firstCell ? (firstCell.textContent || '').replace(/\s+/g, '').trim() : '';
+        if (!n) { return; }
+        // Fallback mapping from visible row label -> validation mode
+        var input = tr.querySelector('td.value-cell input.form-control');
+        if (!input) { return; }
+        maybeApplyCountryDefault(n, input);
+        maybeUpgradeDateOfBirthInput(n, input);
+        maybeUpgradeEngineeringBranchInput(n, input);
+        maybeUpgradeCommunicationAndPreferenceInputs(n, input, sr);
+        input = tr.querySelector('td.value-cell input.form-control');
+        if (!input) { return; }
+        if (n.indexOf('aadhar card no') !== -1 || n.indexOf('aadhaar card no') !== -1) {
+            input.setAttribute('data-validate', 'aadhar');
+            input.setAttribute('pattern', '\\d{12}');
+            input.setAttribute('inputmode', 'numeric');
+            input.setAttribute('maxlength', '12');
+            input.setAttribute('title', MSG_AADHAR);
+        } else if (n.indexOf("student's mobile no") !== -1 || n.indexOf("father's mobile no") !== -1) {
+            input.setAttribute('data-validate', 'mobile10');
+            input.setAttribute('pattern', '\\d{10}');
+            input.setAttribute('inputmode', 'numeric');
+            input.setAttribute('maxlength', '10');
+            input.setAttribute('title', MSG_MOBILE);
+        }
+    });
+    syncAdmissionRequiredBlue();
+
+    var inputs = document.querySelectorAll('input[data-validate="aadhar"], input[data-validate="mobile10"]');
+    var ensureInlineError = function (inp) {
+        var td = inp.closest('td');
+        if (!td) { return null; }
+        var el = td.querySelector('.sif-inline-error');
+        if (!el) {
+            el = document.createElement('div');
+            el.className = 'sif-inline-error text-danger small mt-1';
+            td.appendChild(el);
+        }
+        return el;
+    };
+    inputs.forEach(function (inp) {
+        var errEl = ensureInlineError(inp);
+        var showError = function (msg) {
+            if (!errEl) { return; }
+            errEl.textContent = msg || '';
+            errEl.style.display = msg ? '' : 'none';
+        };
+        var showState = function () {
+            var mode = inp.getAttribute('data-validate') || '';
+            var need = mode === 'aadhar' ? 12 : 10;
+            var v = inp.value || '';
+            v = v.replace(/\D/g, '').slice(0, need);
+            if (v !== inp.value) { inp.value = v; }
+            if (v.length === 0) {
+                inp.setCustomValidity('');
+                inp.classList.remove('is-invalid');
+                showError('');
+                return;
+            }
+            if (v.length !== need) {
+                inp.setCustomValidity(
+                    mode === 'aadhar'
+                        ? MSG_AADHAR
+                        : MSG_MOBILE
+                );
+                inp.classList.add('is-invalid');
+                showError(inp.validationMessage || (mode === 'aadhar' ? MSG_AADHAR : MSG_MOBILE));
+            } else {
+                inp.setCustomValidity('');
+                inp.classList.remove('is-invalid');
+                showError('');
+            }
+        };
+        inp.addEventListener('invalid', function () {
+            var mode = inp.getAttribute('data-validate') || '';
+            var need = mode === 'aadhar' ? 12 : 10;
+            var v = (inp.value || '').replace(/\D/g, '');
+            if (v.length > 0 && v.length !== need) {
+                inp.setCustomValidity(mode === 'aadhar' ? MSG_AADHAR : MSG_MOBILE);
+                showError(inp.validationMessage || (mode === 'aadhar' ? MSG_AADHAR : MSG_MOBILE));
+            } else {
+                showError('');
+            }
+        });
+        inp.addEventListener('input', showState);
+        inp.addEventListener('blur', showState);
+    });
+
+    function clearAdmissionRequiredHints(f) {
+        if (!f) { return; }
+        var sb = f.querySelector('#admission-sif-req-summary');
+        if (sb) { sb.remove(); }
+        f.querySelectorAll('[data-sif-client-req-wrap="1"]').forEach(function (wrap) {
+            wrap.removeAttribute('data-sif-client-req-wrap');
+            var s = wrap.querySelector('select');
+            if (s) { s.classList.remove('is-invalid'); }
+        });
+        f.querySelectorAll('.sif-req-hint').forEach(function (n) { n.remove(); });
+        f.querySelectorAll('[data-sif-req-hint="1"]').forEach(function (el) {
+            el.removeAttribute('data-sif-req-hint');
+            el.classList.remove('is-invalid');
+            if (typeof el.setCustomValidity === 'function') { el.setCustomValidity(''); }
+        });
+    }
+    function refreshAdmissionReqSummary(f) {
+        if (!f) { return; }
+        var n = f.querySelectorAll('.sif-req-hint').length;
+        var el = f.querySelector('#admission-sif-req-summary');
+        if (n === 0) {
+            if (el) { el.remove(); }
+            return;
+        }
+        var strong = el ? el.querySelector('strong') : null;
+        if (strong) {
+            strong.textContent = n + ' required field' + (n === 1 ? '' : 's') + ' still empty — please fill them.';
+        }
+    }
+    function admissionControlIsEmpty(el) {
+        if (!el || el.disabled || el.readOnly) { return false; }
+        if (el.type === 'hidden') {
+            if (el.closest('.sif-multi-select-wrap')) {
+                return !(String(el.value || '').trim());
+            }
+            return false;
+        }
+        if (el.tagName === 'SELECT') {
+            return el.value === '' || el.value === null;
+        }
+        return !(String(el.value || '').trim());
+    }
+    function showAdmissionRequiredHint(el) {
+        var wrap = el.closest('.sif-multi-select-wrap');
+        var td = (wrap || el).closest('td.value-cell') || (wrap || el).closest('td');
+        if (!td) { return; }
+        el.classList.add('is-invalid');
+        el.setAttribute('data-sif-req-hint', '1');
+        if (wrap) {
+            var sel = wrap.querySelector('select');
+            if (sel) {
+                sel.classList.add('is-invalid');
+                wrap.setAttribute('data-sif-client-req-wrap', '1');
+            }
+        }
+        var tr = el.closest('tr');
+        if (tr) { td.classList.add('important-field'); tr.classList.add('sif-required-row'); }
+        var hint = document.createElement('div');
+        hint.className = 'sif-req-hint';
+        hint.setAttribute('role', 'alert');
+        hint.innerHTML = '<i class="fas fa-exclamation-circle me-1" aria-hidden="true"></i>' + admissionRequiredMessage(tr);
+        td.insertBefore(hint, td.firstChild);
+    }
+    function admissionValidatePageForSaveOrNext(f) {
+        clearAdmissionRequiredHints(f);
+        var req = f.querySelectorAll('[required]');
+        var i, el, firstEmpty = null;
+        var emptyCount = 0;
+        for (i = 0; i < req.length; i++) {
+            el = req[i];
+            if (admissionControlIsEmpty(el)) {
+                showAdmissionRequiredHint(el);
+                emptyCount += 1;
+                if (!firstEmpty) { firstEmpty = el; }
+            }
+        }
+        if (firstEmpty) {
+            var wrapEl = f.querySelector('.sif-table-wrap');
+            var sum = document.createElement('div');
+            sum.id = 'admission-sif-req-summary';
+            sum.className = 'alert alert-danger m-0 mb-2';
+            sum.setAttribute('role', 'alert');
+            sum.innerHTML = '<i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>'
+                + '<strong>' + emptyCount + ' required field' + (emptyCount === 1 ? '' : 's') + ' still empty.</strong> '
+                + 'Please complete every <span class="sif-req-sample">Required</span> (blue) field on this page. '
+                + 'Scroll down — each empty field shows a red message with the field name.';
+            if (wrapEl) {
+                f.insertBefore(sum, wrapEl);
+            } else {
+                f.insertBefore(sum, f.firstChild);
+            }
+            var focusEl = firstEmpty;
+            if (firstEmpty.type === 'hidden' && firstEmpty.closest('.sif-multi-select-wrap')) {
+                var ms = firstEmpty.closest('.sif-multi-select-wrap');
+                var fs = ms ? ms.querySelector('select') : null;
+                if (fs) { focusEl = fs; }
+            }
+            try {
+                focusEl.focus();
+                focusEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            } catch (err) {}
+            return false;
+        }
+        var badDigit = null;
+        inputs.forEach(function (inp) {
+            if (inp.disabled || inp.readOnly) { return; }
+            var mode = inp.getAttribute('data-validate') || '';
+            var need = mode === 'aadhar' ? 12 : 10;
+            var v = (inp.value || '').replace(/\D/g, '');
+            if (v && v.length !== need && !badDigit) { badDigit = inp; }
+        });
+        if (badDigit) {
+            var mode = badDigit.getAttribute('data-validate') || '';
+            var errEl = ensureInlineError(badDigit);
+            if (errEl) {
+                errEl.textContent = mode === 'aadhar' ? MSG_AADHAR : MSG_MOBILE;
+                errEl.style.display = '';
+            }
+            badDigit.classList.add('is-invalid');
+            try {
+                badDigit.focus();
+                badDigit.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            } catch (err2) {}
+            return false;
+        }
+        return true;
+    }
+
+    var form = document.getElementById('admission-sif-section-form');
+    if (form) {
+        form.addEventListener('input', function (e) {
+            var t = e.target;
+            if (!t || !form.contains(t)) { return; }
+            if (t.getAttribute('data-sif-req-hint') === '1') {
+                if (!admissionControlIsEmpty(t)) {
+                    t.removeAttribute('data-sif-req-hint');
+                    t.classList.remove('is-invalid');
+                    var wIn = t.closest('.sif-multi-select-wrap');
+                    if (wIn) {
+                        wIn.removeAttribute('data-sif-client-req-wrap');
+                        var sIn = wIn.querySelector('select');
+                        if (sIn) { sIn.classList.remove('is-invalid'); }
+                    }
+                    var tdClear = t.closest('td');
+                    if (tdClear) {
+                        tdClear.querySelectorAll('.sif-req-hint').forEach(function (n) { n.remove(); });
+                    }
+                }
+            }
+            if (typeof t.setCustomValidity === 'function') { t.setCustomValidity(''); }
+            refreshAdmissionReqSummary(form);
+        }, true);
+        form.addEventListener('change', function (e) {
+            var t = e.target;
+            if (!t || !form.contains(t)) { return; }
+            if (typeof t.setCustomValidity === 'function') { t.setCustomValidity(''); }
+            if (t.getAttribute('data-sif-req-hint') === '1' && !admissionControlIsEmpty(t)) {
+                t.removeAttribute('data-sif-req-hint');
+                t.classList.remove('is-invalid');
+                var tdSel = t.closest('td');
+                if (tdSel) { tdSel.querySelectorAll('.sif-req-hint').forEach(function (n) { n.remove(); }); }
+            }
+            if (t.tagName === 'SELECT' && t.closest('.sif-multi-select-wrap')) {
+                var wrap = t.closest('.sif-multi-select-wrap');
+                var hid = wrap ? wrap.querySelector('input[type="hidden"][required]') : null;
+                if (hid && hid.getAttribute('data-sif-req-hint') === '1' && !admissionControlIsEmpty(hid)) {
+                    hid.removeAttribute('data-sif-req-hint');
+                    hid.classList.remove('is-invalid');
+                    if (wrap) { wrap.removeAttribute('data-sif-client-req-wrap'); }
+                    t.classList.remove('is-invalid');
+                    var tdH = hid.closest('td');
+                    if (tdH) { tdH.querySelectorAll('.sif-req-hint').forEach(function (n) { n.remove(); }); }
+                }
+            }
+            refreshAdmissionReqSummary(form);
+        }, true);
+        form.addEventListener('submit', function (e) {
+            if (form.getAttribute('data-sif-skip-client-val') === '1') {
+                form.removeAttribute('data-sif-skip-client-val');
+                return;
+            }
+            var sub = e.submitter;
+            if (!sub) {
+                sub = form.querySelector('button[type="submit"][name="action"][value="save"]');
+            }
+            var act = sub && sub.getAttribute('name') === 'action' ? (sub.value || '') : '';
+            if (act === 'delete_section') {
+                return;
+            }
+            e.preventDefault();
+            if (!admissionValidatePageForSaveOrNext(form)) {
+                return;
+            }
+            form.setAttribute('data-sif-skip-client-val', '1');
+            if (typeof form.requestSubmit === 'function') {
+                if (sub) {
+                    form.requestSubmit(sub);
+                } else {
+                    form.requestSubmit();
+                }
+            } else {
+                if (sub && sub.name) {
+                    var hi = document.createElement('input');
+                    hi.type = 'hidden';
+                    hi.name = sub.name;
+                    hi.value = sub.value || '';
+                    form.appendChild(hi);
+                } else {
+                    var hiSave = document.createElement('input');
+                    hiSave.type = 'hidden';
+                    hiSave.name = 'action';
+                    hiSave.value = 'save';
+                    form.appendChild(hiSave);
+                }
+                form.submit();
+            }
+        });
+    }
+
+    var textInputs = document.querySelectorAll('#admission-sif-section-form input.form-control[type="text"]');
+    textInputs.forEach(function (inp) {
+        inp.addEventListener('input', function () {
+            if (inp.value) { inp.value = inp.value.toUpperCase(); }
+        });
+        inp.addEventListener('blur', function () {
+            if (inp.value) { inp.value = inp.value.toUpperCase(); }
+        });
+    });
+
+    // Forward navigation (Next / higher page tabs): require all fields marked required on this page.
+    (function () {
+        var sectionForm = document.getElementById('admission-sif-section-form');
+        if (!sectionForm) { return; }
+        var pageIdx = parseInt('{{ page_index|default:1 }}', 10);
+        if (isNaN(pageIdx)) { pageIdx = 1; }
+        function admissionSifCurrentPageValid() {
+            return admissionValidatePageForSaveOrNext(sectionForm);
+        }
+        document.querySelectorAll('a.js-admission-sif-next').forEach(function (a) {
+            a.addEventListener('click', function (e) {
+                if (!admissionSifCurrentPageValid()) {
+                    e.preventDefault();
+                }
+            });
+        });
+        document.querySelectorAll('a.adm-sif-nav-page[href*="section="]').forEach(function (a) {
+            a.addEventListener('click', function (e) {
+                var targetIdx = parseInt(a.getAttribute('data-page-index') || '0', 10);
+                if (!isNaN(targetIdx) && targetIdx > pageIdx) {
+                    if (!admissionSifCurrentPageValid()) {
+                        e.preventDefault();
+                    }
+                }
+            });
+        });
+    })();
+
+})();
+</script>
+{% endblock %}

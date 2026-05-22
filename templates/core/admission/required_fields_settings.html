@@ -1,0 +1,219 @@
+{% extends 'core/admission/base.html' %}
+{% block title %}Required field settings — LJIET Admission{% endblock %}
+{% block admission_extra_css %}
+<style>
+.adm-req-hero-note {
+    background: #eff6ff;
+    border: 2px solid #3b82f6;
+    border-left: 6px solid #2563eb;
+    border-radius: 10px;
+    padding: 1rem 1.15rem;
+    margin-bottom: 1.25rem;
+    color: #1e3a8a;
+    font-size: 0.92rem;
+    line-height: 1.5;
+}
+.adm-req-hero-note .badge-required {
+    background: #2563eb;
+    color: #fff;
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 0.2rem 0.5rem;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+.adm-req-row-on td { background: #eff6ff !important; }
+.adm-req-row-on .adm-req-label { color: #1d4ed8 !important; font-weight: 700 !important; }
+.adm-req-switch { cursor: pointer; transform: scale(1.2); }
+.adm-req-switch:checked { background-color: #2563eb; border-color: #2563eb; }
+.adm-req-status-on {
+    display: inline-block;
+    background: #2563eb;
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 800;
+    padding: 0.15rem 0.45rem;
+    border-radius: 4px;
+    text-transform: uppercase;
+}
+.adm-req-status-off {
+    display: inline-block;
+    background: #e2e8f0;
+    color: #64748b;
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.15rem 0.45rem;
+    border-radius: 4px;
+}
+@media (max-width: 767.98px) {
+    #adm-req-fields-form > .d-flex.flex-wrap.gap-2 {
+        flex-direction: column;
+    }
+    #adm-req-fields-form > .d-flex.flex-wrap.gap-2 .btn {
+        width: 100%;
+        min-height: 2.75rem;
+    }
+    .adm-req-table .adm-req-label {
+        font-size: 0.88rem;
+        line-height: 1.35;
+        display: block;
+        padding-right: 0.5rem;
+    }
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="adm-hero">
+    <div>
+        <h1 class="page-title mb-1">Required field settings</h1>
+        <p class="page-subtitle mb-0">
+            Intake: <strong>{{ admission_year.name }}</strong> — choose which SIF fields are <strong>compulsory</strong> for staff.
+        </p>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <a href="{{ back_url }}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Back</a>
+        <span class="adm-badge">{{ enabled_count }} required · {{ total_fields }} total</span>
+        {% if uses_defaults %}
+        <span class="adm-badge">Preview defaults — click Save to apply</span>
+        {% endif %}
+    </div>
+</div>
+
+<div class="adm-req-hero-note" role="note">
+    <p class="mb-2">
+        <span class="badge-required">Required</span>
+        <strong>ON (switch right, blue)</strong> = field is <strong>compulsory</strong> on every SIF draft:
+        shown with a blue <strong>Required</strong> badge, blue label, and clear red message if left empty.
+    </p>
+    <p class="mb-0">
+        <strong>OFF (switch left, grey)</strong> = optional — white field, no validation message.
+        You must click <strong>Save settings</strong> below for changes to apply on SIF forms.
+    </p>
+</div>
+
+<form method="post" id="adm-req-fields-form">
+    {% csrf_token %}
+    <div class="d-flex flex-wrap gap-2 mb-3 align-items-center">
+        <button type="button" class="btn btn-sm btn-primary" id="adm-req-all-on"><i class="fas fa-toggle-on me-1"></i> All compulsory</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="adm-req-all-off"><i class="fas fa-toggle-off me-1"></i> All optional</button>
+        <button type="submit" class="btn btn-sm btn-success ms-md-auto"><i class="fas fa-save me-1"></i> Save settings</button>
+    </div>
+
+    {% for section in field_sections %}
+    <div class="card admin-card mb-3 overflow-hidden">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span class="fw-semibold">{{ section.section_heading }}</span>
+            <button type="button" class="btn btn-sm btn-outline-primary adm-section-toggle" data-section="{{ forloop.counter }}">Toggle section</button>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 adm-req-table" data-section="{{ forloop.counter }}">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width:4rem;">Sr</th>
+                            <th>Field name (as on SIF form)</th>
+                            <th class="text-center" style="width:10rem;">Compulsory?</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for field in section.fields %}
+                        <tr class="{% if field.is_required %}adm-req-row-on{% endif %}" data-req-row>
+                            <td class="text-muted small">{% if field.serial %}{{ field.serial }}{% else %}—{% endif %}</td>
+                            <td>
+                                <label class="mb-0 adm-req-label {% if field.is_required %}text-primary{% endif %}" for="req_{{ forloop.parentloop.counter }}_{{ forloop.counter }}">
+                                    {{ field.label }}
+                                </label>
+                            </td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-flex flex-column align-items-center gap-1">
+                                    <input class="form-check-input adm-req-switch" type="checkbox"
+                                           name="required_keys" value="{{ field.composite_key }}"
+                                           id="req_{{ forloop.parentloop.counter }}_{{ forloop.counter }}"
+                                           {% if field.is_required %}checked{% endif %}
+                                           aria-label="Required: {{ field.label }}">
+                                    <span class="adm-req-status {% if field.is_required %}adm-req-status-on{% else %}adm-req-status-off{% endif %}" data-req-status>
+                                        {% if field.is_required %}Required{% else %}Optional{% endif %}
+                                    </span>
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+
+    <div class="alert alert-success mb-3">
+        <i class="fas fa-info-circle me-1"></i>
+        After saving, open any SIF draft — only <strong>ON</strong> fields appear in blue with a <strong>Required</strong> tag.
+    </div>
+    <div class="mb-4">
+        <button type="submit" class="btn btn-success btn-lg"><i class="fas fa-save me-1"></i> Save settings</button>
+        <a href="{{ back_url }}" class="btn btn-outline-secondary ms-2">Cancel</a>
+    </div>
+</form>
+
+<script>
+(function () {
+    function syncRow(sw) {
+        var tr = sw.closest('tr');
+        var lab = tr && tr.querySelector('.adm-req-label');
+        var status = tr && tr.querySelector('[data-req-status]');
+        if (!tr) { return; }
+        if (sw.checked) {
+            tr.classList.add('adm-req-row-on');
+            if (lab) { lab.classList.add('text-primary'); }
+            if (status) {
+                status.textContent = 'Required';
+                status.className = 'adm-req-status adm-req-status-on';
+            }
+        } else {
+            tr.classList.remove('adm-req-row-on');
+            if (lab) { lab.classList.remove('text-primary'); }
+            if (status) {
+                status.textContent = 'Optional';
+                status.className = 'adm-req-status adm-req-status-off';
+            }
+        }
+    }
+    document.querySelectorAll('.adm-req-switch').forEach(function (sw) {
+        sw.addEventListener('change', function () { syncRow(sw); });
+    });
+    var allOn = document.getElementById('adm-req-all-on');
+    var allOff = document.getElementById('adm-req-all-off');
+    if (allOn) {
+        allOn.addEventListener('click', function () {
+            document.querySelectorAll('.adm-req-switch').forEach(function (sw) {
+                sw.checked = true;
+                syncRow(sw);
+            });
+        });
+    }
+    if (allOff) {
+        allOff.addEventListener('click', function () {
+            document.querySelectorAll('.adm-req-switch').forEach(function (sw) {
+                sw.checked = false;
+                syncRow(sw);
+            });
+        });
+    }
+    document.querySelectorAll('.adm-section-toggle').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var sid = btn.getAttribute('data-section');
+            var table = document.querySelector('.adm-req-table[data-section="' + sid + '"]');
+            if (!table) { return; }
+            var switches = table.querySelectorAll('.adm-req-switch');
+            var anyOff = false;
+            switches.forEach(function (sw) { if (!sw.checked) { anyOff = true; } });
+            switches.forEach(function (sw) {
+                sw.checked = anyOff;
+                syncRow(sw);
+            });
+        });
+    });
+})();
+</script>
+{% endblock %}

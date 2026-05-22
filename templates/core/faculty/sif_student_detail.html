@@ -1,0 +1,1994 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load sif_tags %}
+{% block title %}SIF · {{ student.roll_no }} - LJIET_Attendance{% endblock %}
+{% block body_class %}{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+<style>
+/* ---- SIF Studio: active page theme ---- */
+.sif-studio {
+    --sif-accent: #6366f1;
+    --sif-accent-2: #8b5cf6;
+    --sif-soft: rgba(99, 102, 241, 0.12);
+    --sif-soft-2: rgba(139, 92, 246, 0.08);
+    --sif-ink: #1e1b4b;
+    --sif-label-bg: #eef2ff;
+    --sif-input-border: #c7d2fe;
+    max-width: 100%;
+    margin: 0 auto;
+}
+.sif-studio.sif-theme--1 {
+    --sif-accent: #0ea5e9; --sif-accent-2: #06b6d4;
+    --sif-soft: rgba(14, 165, 233, 0.12); --sif-soft-2: rgba(6, 182, 212, 0.08);
+    --sif-ink: #0c4a6e; --sif-label-bg: #e0f2fe; --sif-input-border: #7dd3fc;
+}
+.sif-studio.sif-theme--2 {
+    --sif-accent: #10b981; --sif-accent-2: #14b8a6;
+    --sif-soft: rgba(16, 185, 129, 0.12); --sif-soft-2: rgba(20, 184, 166, 0.08);
+    --sif-ink: #064e3b; --sif-label-bg: #d1fae5; --sif-input-border: #6ee7b7;
+}
+.sif-studio.sif-theme--3 {
+    --sif-accent: #f59e0b; --sif-accent-2: #f97316;
+    --sif-soft: rgba(245, 158, 11, 0.14); --sif-soft-2: rgba(249, 115, 22, 0.08);
+    --sif-ink: #78350f; --sif-label-bg: #fef3c7; --sif-input-border: #fcd34d;
+}
+.sif-studio.sif-theme--4 {
+    --sif-accent: #ec4899; --sif-accent-2: #a855f7;
+    --sif-soft: rgba(236, 72, 153, 0.12); --sif-soft-2: rgba(168, 85, 247, 0.08);
+    --sif-ink: #831843; --sif-label-bg: #fce7f3; --sif-input-border: #f9a8d4;
+}
+.sif-studio.sif-theme--5 {
+    --sif-accent: #14b8a6; --sif-accent-2: #22c55e;
+    --sif-soft: rgba(20, 184, 166, 0.12); --sif-soft-2: rgba(34, 197, 94, 0.08);
+    --sif-ink: #134e4a; --sif-label-bg: #ccfbf1; --sif-input-border: #5eead4;
+}
+.sif-studio.sif-theme--6 {
+    --sif-accent: #3b82f6; --sif-accent-2: #6366f1;
+    --sif-soft: rgba(59, 130, 246, 0.12); --sif-soft-2: rgba(99, 102, 241, 0.08);
+    --sif-ink: #1e3a8a; --sif-label-bg: #dbeafe; --sif-input-border: #93c5fd;
+}
+.sif-studio.sif-theme--7 {
+    --sif-accent: #d946ef; --sif-accent-2: #8b5cf6;
+    --sif-soft: rgba(217, 70, 239, 0.12); --sif-soft-2: rgba(139, 92, 246, 0.08);
+    --sif-ink: #581c87; --sif-label-bg: #fae8ff; --sif-input-border: #e879f9;
+}
+
+.sif-page-bg {
+    background: linear-gradient(165deg, #f8fafc 0%, #eef2ff 38%, #ecfeff 100%);
+    border-radius: 20px;
+    padding: 1rem 1rem 2rem;
+    margin: 0 -0.25rem;
+    max-width: 100%;
+    overflow-x: hidden;
+}
+@media (min-width: 992px) {
+    .sif-page-bg { padding: 1.25rem 1.25rem 2.5rem; }
+}
+
+.sif-topbar {
+    border-radius: 18px;
+    padding: 1rem 1.25rem;
+    background: linear-gradient(125deg, #0f172a 0%, #1e293b 42%, #334155 100%);
+    color: #fff;
+    box-shadow: 0 12px 40px rgba(15, 23, 42, 0.2);
+    margin-bottom: 1rem;
+}
+.sif-topbar .page-title { color: #fff !important; margin-bottom: 0.15rem; }
+.sif-topbar .sif-sub { color: rgba(255,255,255,0.88); font-size: 0.92rem; }
+.sif-badge-soft {
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.2);
+    color: #fff;
+    font-weight: 600;
+    font-size: 0.8rem;
+    padding: 0.35rem 0.65rem;
+    border-radius: 999px;
+}
+
+/* Match admission SIF personal page 1 — passport photo placeholders */
+.admission-photo-strip {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 8px;
+    margin: 0;
+    padding: 0 0.75rem 0.75rem;
+    background: #fff;
+}
+.admission-photo-strip td {
+    width: 33.33%;
+    border: 2px dashed #0f172a;
+    min-height: 140px;
+    height: 46mm;
+    text-align: center;
+    vertical-align: middle;
+    font-size: 0.85rem;
+    font-weight: 800;
+    background: #fafafa;
+    padding: 0.5rem;
+}
+.admission-photo-strip .sif-photo-hint {
+    display: block;
+    font-size: 0.65rem;
+    font-weight: 600;
+    margin-top: 0.35rem;
+    color: #334155;
+    line-height: 1.3;
+}
+
+/* Admission SIF parity (pages 1–5): masthead + workbook-like table */
+.sif-official-masthead--ditto {
+    text-align: center;
+    margin: 0 0 0.75rem;
+    padding: 0.65rem 0.75rem 0.75rem;
+    background: #fff;
+    border: 2px solid #000;
+    border-radius: 4px;
+}
+.sif-official-masthead--ditto .sif-form-title {
+    font-size: 1.02rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    color: #000;
+}
+.sif-official-masthead--ditto .sif-form-meta {
+    color: #111;
+    font-weight: 600;
+}
+.sif-admission-ditto .sif-table-wrap {
+    background: #fff;
+    border-top: 1px solid #000;
+}
+.sif-admission-ditto .sif-table {
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+.sif-admission-ditto .sif-table td {
+    border: 1px solid #000 !important;
+    border-color: #000 !important;
+    vertical-align: middle;
+    padding: 0.3rem 0.45rem;
+}
+.sif-admission-ditto .sif-table .label-cell {
+    background: #e8e8e8 !important;
+    font-weight: 700;
+    color: #000 !important;
+}
+.sif-admission-ditto .sif-table .plain-cell {
+    background: #fff !important;
+    font-weight: 600;
+    color: #000 !important;
+}
+.sif-admission-ditto .sif-table .blank-cell {
+    background: #f5f5f5 !important;
+}
+.sif-admission-ditto .sif-table .value-cell {
+    background: #fff !important;
+}
+.sif-admission-ditto .sif-table .value-cell input.form-control,
+.sif-admission-ditto .sif-table .value-cell select.form-select {
+    border: 1px solid #333 !important;
+    border-radius: 2px;
+    font-size: 0.8rem;
+    padding: 0.28rem 0.4rem;
+    font-weight: 600;
+    color: #000;
+    background: #fff;
+    min-height: auto;
+    box-shadow: none;
+}
+.sif-admission-ditto .sif-table .value-cell input.form-control[type="text"] {
+    text-transform: uppercase;
+}
+.sif-admission-ditto .sif-preset-personal .sif-table col.col-sr { width: 8%; }
+.sif-admission-ditto .sif-preset-personal .sif-table col.col-label { width: 34%; }
+.sif-admission-ditto .sif-preset-personal .sif-table col.col-value { width: 58%; }
+.sif-admission-ditto .sif-table .label-cell.important-label,
+.sif-admission-ditto .sif-table tr.important-row .label-cell {
+    background: #dbeafe !important;
+    color: #1e3a8a !important;
+    font-weight: 800;
+}
+.sif-admission-ditto .sif-table tr.important-row .plain-cell {
+    background: #eff6ff !important;
+    color: #1e3a8a !important;
+    font-weight: 700;
+}
+.sif-admission-ditto .sif-table .value-cell.important-field {
+    background: #eff6ff !important;
+}
+.sif-admission-ditto .sif-table .value-cell.important-field input.form-control,
+.sif-admission-ditto .sif-table .value-cell.important-field select.form-select {
+    border-color: #3b82f6 !important;
+    box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.2);
+}
+.sif-admission-ditto .sif-multi-select-wrap select.form-select {
+    min-height: 6rem;
+}
+.sif-admission-ditto .admission-photo-strip td {
+    border: 2px dashed #000;
+    color: #000;
+}
+
+/* Phone-call merged view: when arriving with ?page=N, the matching 10-row
+ * block is briefly highlighted and the wrapper auto-scrolls so the user can
+ * see which slice they just jumped into. */
+tr.sif-phone-data-row--active td {
+    background-color: rgba(34, 197, 94, 0.12) !important;
+    transition: background-color 1.2s ease-in-out;
+}
+tr.sif-phone-data-row--active td.value-cell {
+    background-color: rgba(34, 197, 94, 0.18) !important;
+}
+/* Less-attendance + poor-result phone grids: centred inputs and saved text (matches PDF). */
+.sif-studio .sif-table tr.sif-phone-data-row td.value-cell input.form-control {
+    text-align: center;
+}
+.sif-studio .sif-table tr.sif-phone-data-row td.value-cell .sif-view-chip {
+    display: block;
+    width: 100%;
+    text-align: center;
+    hyphens: auto;
+}
+.sif-studio .sif-table tr.sif-phone-data-row td.label-cell,
+.sif-studio .sif-table tr.sif-phone-data-row td.plain-cell,
+.sif-studio .sif-table tr.sif-phone-data-row td.blank-cell {
+    text-align: center;
+    vertical-align: middle;
+}
+@media print {
+    .sif-studio .sif-table tr.sif-phone-data-row td.value-cell,
+    .sif-studio .sif-table tr.sif-phone-data-row td.label-cell,
+    .sif-studio .sif-table tr.sif-phone-data-row td.plain-cell,
+    .sif-studio .sif-table tr.sif-phone-data-row td.blank-cell {
+        text-align: center !important;
+        vertical-align: middle !important;
+    }
+    .sif-studio .sif-table tr.sif-phone-data-row td.value-cell input.form-control {
+        text-align: center !important;
+    }
+    .sif-studio .sif-table tr.sif-phone-data-row td.value-cell .sif-view-chip {
+        text-align: center !important;
+    }
+}
+
+/* ---- Horizontal page navigator (under student bar) ---- */
+.sif-nav-deck {
+    position: sticky;
+    top: 3.5rem;
+    z-index: 1010;
+    border-radius: 18px;
+    padding: 1rem 1.1rem 1.1rem;
+    margin-bottom: 1.25rem;
+    background: linear-gradient(145deg, #ffffff 0%, #f1f5f9 55%, #fff 100%);
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 10px 36px rgba(15, 23, 42, 0.07);
+}
+@media (max-width: 575.98px) {
+    .sif-nav-deck { top: 3.25rem; }
+}
+.sif-nav-deck-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-bottom: 0.85rem;
+}
+.sif-nav-deck-head h2 {
+    font-size: 0.88rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #475569;
+    margin: 0;
+}
+.sif-nav-deck-head h2 i { color: var(--sif-accent); margin-right: 0.35rem; }
+.sif-nav-mini {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #64748b;
+}
+.sif-nav-mini strong { color: #0f172a; }
+.sif-nav-progress {
+    height: 6px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    overflow: hidden;
+    margin-bottom: 0.85rem;
+}
+.sif-nav-progress > span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--sif-accent), var(--sif-accent-2));
+    transition: width 0.35s ease;
+}
+/* Jump bar: go to any page instantly + optional filter */
+.sif-nav-jump-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.65rem 1rem;
+    margin-bottom: 1rem;
+    padding: 0.65rem 0.75rem;
+    background: rgba(248, 250, 252, 0.95);
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+}
+.sif-nav-jump-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    flex: 1 1 14rem;
+    min-width: min(100%, 12rem);
+    max-width: 36rem;
+}
+.sif-nav-jump-field--filter {
+    flex: 1 1 10rem;
+    max-width: 22rem;
+    min-width: min(100%, 9rem);
+}
+.sif-nav-jump-label {
+    font-size: 0.7rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #64748b;
+    margin: 0;
+}
+.sif-page-jump-select {
+    border-radius: 12px;
+    border: 2px solid #cbd5e1;
+    font-weight: 600;
+    font-size: 0.85rem;
+    padding: 0.45rem 2rem 0.45rem 0.65rem;
+    color: #0f172a;
+    background-color: #fff;
+    cursor: pointer;
+}
+.sif-page-jump-select:focus {
+    border-color: var(--sif-accent);
+    box-shadow: 0 0 0 3px var(--sif-soft);
+    outline: 0;
+}
+.sif-nav-filter-input {
+    border-radius: 12px;
+    border: 2px solid #e2e8f0;
+    font-size: 0.85rem;
+}
+.sif-nav-filter-input:focus {
+    border-color: var(--sif-accent);
+    box-shadow: 0 0 0 3px var(--sif-soft);
+    outline: 0;
+}
+/* Wrapping grid — many pages visible without sideways scroll */
+.sif-nav-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+    gap: 0.5rem;
+    align-items: stretch;
+}
+@media (min-width: 1200px) {
+    .sif-nav-grid {
+        grid-template-columns: repeat(auto-fill, minmax(11.25rem, 1fr));
+    }
+}
+.sif-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    width: 100%;
+    padding: 0.45rem 0.6rem;
+    border-radius: 12px;
+    text-decoration: none;
+    font-size: 0.76rem;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #334155;
+    border: 2px solid #e2e8f0;
+    background: #fff;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.sif-nav-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
+    color: #0f172a;
+}
+.sif-nav-btn__n {
+    flex-shrink: 0;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    font-weight: 900;
+    color: #fff;
+}
+.sif-nav-btn__t {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    word-break: break-word;
+    overflow-wrap: break-word;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+}
+.sif-nav-btn__ok {
+    flex-shrink: 0;
+    color: #10b981;
+    font-size: 0.95rem;
+}
+/* Per-button accent (inactive = soft tint; active = full) */
+.sif-nav-btn--0 .sif-nav-btn__n { background: linear-gradient(135deg, #6366f1, #8b5cf6); }
+.sif-nav-btn--1 .sif-nav-btn__n { background: linear-gradient(135deg, #0ea5e9, #06b6d4); }
+.sif-nav-btn--2 .sif-nav-btn__n { background: linear-gradient(135deg, #10b981, #14b8a6); }
+.sif-nav-btn--3 .sif-nav-btn__n { background: linear-gradient(135deg, #f59e0b, #f97316); }
+.sif-nav-btn--4 .sif-nav-btn__n { background: linear-gradient(135deg, #ec4899, #a855f7); }
+.sif-nav-btn--5 .sif-nav-btn__n { background: linear-gradient(135deg, #14b8a6, #22c55e); }
+.sif-nav-btn--6 .sif-nav-btn__n { background: linear-gradient(135deg, #3b82f6, #6366f1); }
+.sif-nav-btn--7 .sif-nav-btn__n { background: linear-gradient(135deg, #d946ef, #8b5cf6); }
+.sif-nav-btn--0:not(.is-active) { border-color: #e0e7ff; background: linear-gradient(180deg, #fff, #f5f3ff); }
+.sif-nav-btn--1:not(.is-active) { border-color: #bae6fd; background: linear-gradient(180deg, #fff, #f0f9ff); }
+.sif-nav-btn--2:not(.is-active) { border-color: #a7f3d0; background: linear-gradient(180deg, #fff, #ecfdf5); }
+.sif-nav-btn--3:not(.is-active) { border-color: #fde68a; background: linear-gradient(180deg, #fff, #fffbeb); }
+.sif-nav-btn--4:not(.is-active) { border-color: #fbcfe8; background: linear-gradient(180deg, #fff, #fdf2f8); }
+.sif-nav-btn--5:not(.is-active) { border-color: #99f6e4; background: linear-gradient(180deg, #fff, #f0fdfa); }
+.sif-nav-btn--6:not(.is-active) { border-color: #bfdbfe; background: linear-gradient(180deg, #fff, #eff6ff); }
+.sif-nav-btn--7:not(.is-active) { border-color: #f5d0fe; background: linear-gradient(180deg, #fff, #faf5ff); }
+.sif-nav-btn.is-active {
+    border-width: 2px;
+    border-color: transparent;
+    color: #fff;
+    background: linear-gradient(135deg, var(--btn-a, #6366f1), var(--btn-b, #8b5cf6));
+    box-shadow: 0 8px 24px rgba(99, 102, 241, 0.35);
+}
+.sif-nav-btn.is-active .sif-nav-btn__n {
+    background: rgba(255,255,255,0.22);
+    border: 1px solid rgba(255,255,255,0.35);
+}
+.sif-nav-btn.is-active .sif-nav-btn__ok { color: #bbf7d0; }
+.sif-nav-btn--0.is-active { --btn-a: #6366f1; --btn-b: #8b5cf6; box-shadow: 0 8px 24px rgba(99, 102, 241, 0.35); }
+.sif-nav-btn--1.is-active { --btn-a: #0ea5e9; --btn-b: #06b6d4; box-shadow: 0 8px 24px rgba(14, 165, 233, 0.35); }
+.sif-nav-btn--2.is-active { --btn-a: #10b981; --btn-b: #14b8a6; box-shadow: 0 8px 24px rgba(16, 185, 129, 0.35); }
+.sif-nav-btn--3.is-active { --btn-a: #f59e0b; --btn-b: #ea580c; box-shadow: 0 8px 24px rgba(245, 158, 11, 0.35); }
+.sif-nav-btn--4.is-active { --btn-a: #db2777; --btn-b: #9333ea; box-shadow: 0 8px 24px rgba(219, 39, 119, 0.3); }
+.sif-nav-btn--5.is-active { --btn-a: #0d9488; --btn-b: #16a34a; box-shadow: 0 8px 24px rgba(13, 148, 136, 0.35); }
+.sif-nav-btn--6.is-active { --btn-a: #2563eb; --btn-b: #6366f1; box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35); }
+.sif-nav-btn--7.is-active { --btn-a: #c026d3; --btn-b: #7c3aed; box-shadow: 0 8px 24px rgba(192, 38, 211, 0.3); }
+
+/* Main panel */
+.sif-panel {
+    border-radius: 18px;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 12px 40px rgba(15, 23, 42, 0.06);
+    overflow: hidden;
+    max-width: 100%;
+}
+.sif-panel-hero {
+    padding: 1.1rem 1.25rem;
+    background: linear-gradient(110deg, var(--sif-accent) 0%, var(--sif-accent-2) 92%);
+    color: #fff;
+}
+.sif-panel-hero h3 {
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin: 0 0 0.35rem;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.08);
+    word-break: break-word;
+}
+.sif-panel-hero .sif-hero-hint { font-size: 0.8rem; opacity: 0.95; margin: 0; }
+.sif-stat-pills { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.65rem; }
+.sif-stat-pill {
+    background: rgba(255,255,255,0.2);
+    border: 1px solid rgba(255,255,255,0.35);
+    padding: 0.25rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+/* Table: fit viewport — no horizontal scroll; text wraps */
+.sif-table-wrap {
+    border-top: 1px solid #e2e8f0;
+    overflow-x: hidden;
+    overflow-y: visible;
+    max-width: 100%;
+    background: linear-gradient(180deg, #fafbff 0%, #fff 24%);
+}
+.sif-table {
+    width: 100%;
+    max-width: 100%;
+    table-layout: fixed;
+    margin-bottom: 0;
+    font-size: 0.8125rem;
+    border-collapse: collapse;
+}
+.sif-table td {
+    vertical-align: top;
+    padding: 0.45rem 0.5rem;
+    border-color: #e2e8f0 !important;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    hyphens: auto;
+}
+.sif-table .plain-cell { background: #fff; }
+.sif-table .label-cell {
+    background: var(--sif-label-bg);
+    font-weight: 600;
+    color: var(--sif-ink);
+    line-height: 1.35;
+}
+.sif-formula-mark-badge {
+    display: inline-block;
+    padding: 0.08rem 0.4rem;
+    border-radius: 0.45rem;
+    margin: 0 0.1rem;
+    font-weight: 800;
+    color: #7f1d1d;
+    background: #fee2e2;
+    border: 1px solid #fecaca;
+}
+.sif-table .label-cell.important-label,
+.sif-table tr.important-row .label-cell {
+    background: #dbeafe !important;
+    color: #1e3a8a !important;
+    font-weight: 800;
+}
+.sif-table tr.important-row .plain-cell {
+    background: #eff6ff !important;
+    color: #1e3a8a !important;
+    font-weight: 700;
+}
+.sif-table .blank-cell {
+    border: none !important;
+    background: transparent !important;
+}
+.sif-table .value-cell {
+    background: linear-gradient(180deg, rgba(255,255,255,0.96), var(--sif-soft));
+}
+.sif-table .value-cell.sif-low-mark-cell {
+    background: #fee2e2 !important;
+}
+.sif-table .value-cell.sif-low-mark-cell input.form-control,
+.sif-table .value-cell.sif-low-mark-cell .sif-view-chip {
+    background: #fee2e2 !important;
+    border-color: #fca5a5 !important;
+    color: #7f1d1d !important;
+}
+.sif-table .value-cell.important-field {
+    background: #eff6ff;
+}
+.sif-table .value-cell input.form-control {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    border: 1.5px solid var(--sif-input-border);
+    border-radius: 10px;
+    min-height: 2.35rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    padding: 0.4rem 0.55rem;
+    background: #fff;
+    color: #0f172a;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.sif-table .value-cell input.form-control[type="text"] {
+    text-transform: uppercase;
+}
+.sif-table .value-cell.important-field input.form-control {
+    border-color: #3b82f6;
+    box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.2);
+}
+.sif-table .value-cell input.form-control:focus {
+    border-color: var(--sif-accent);
+    box-shadow: 0 0 0 3px var(--sif-soft);
+    outline: 0;
+}
+.sif-view-chip {
+    min-height: 2.35rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 10px;
+    background: #fff;
+    border: 1.5px dashed color-mix(in srgb, var(--sif-accent) 35%, #cbd5e1);
+    color: #0f172a;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+    text-transform: uppercase;
+}
+.sif-view-chip:empty::before {
+    content: "—";
+    color: #94a3b8;
+    font-weight: 500;
+}
+/* Wide marksheet / phone-call grids: no fake em dash (not in Excel); empty stays visually light */
+.sif-preset-wide-sheet .sif-view-chip:empty::before,
+.sif-preset-excel-band .sif-view-chip:empty::before {
+    content: none !important;
+}
+.sif-preset-wide-sheet .sif-view-chip:empty,
+.sif-preset-excel-band .sif-view-chip:empty {
+    border-color: #e2e8f0;
+    background: #f8fafc;
+    min-height: 1.65rem;
+}
+
+/* ---- Preset: PERSONAL INFO 1–4 + mooc-family sheets (full-width field bars) ---- */
+.sif-preset-personal .sif-table,
+.sif-preset-mooc-family .sif-table {
+    table-layout: auto;
+}
+.sif-preset-personal .sif-table td,
+.sif-preset-mooc-family .sif-table td {
+    vertical-align: middle;
+}
+/*
+ * Sr. / Q. no. column is Excel col A only. Do NOT use :first-child — merged rows skip col A,
+ * so the first <td> can be a wide label (e.g. PERSONAL INFO4 Q.89 options) and must not get nowrap.
+ */
+.sif-preset-personal .sif-table td.sif-excel-col-a:not(.value-cell):not(.blank-cell)[colspan="1"],
+.sif-preset-mooc-family .sif-table td.sif-excel-col-a:not(.value-cell):not(.blank-cell)[colspan="1"] {
+    width: 2.5rem;
+    max-width: 2.85rem;
+    min-width: 2rem;
+    padding: 0.35rem 0.2rem !important;
+    text-align: center;
+    font-size: 0.76rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.sif-preset-personal .sif-table .label-cell,
+.sif-preset-mooc-family .sif-table .label-cell {
+    min-width: min(36vw, 22rem);
+    max-width: 46%;
+    width: auto;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+.sif-preset-personal .sif-table .value-cell,
+.sif-preset-mooc-family .sif-table .value-cell {
+    width: 54%;
+    min-width: 10rem;
+    vertical-align: middle;
+}
+.sif-preset-personal .sif-table .value-cell input.form-control,
+.sif-preset-mooc-family .sif-table .value-cell input.form-control {
+    display: block;
+    width: 100% !important;
+    max-width: none;
+    min-height: 2.55rem;
+    font-size: 1.025rem;
+    font-weight: 600;
+    padding: 0.5rem 0.75rem;
+    border-style: solid;
+    border-radius: 8px;
+}
+.sif-preset-personal .sif-view-chip,
+.sif-preset-mooc-family .sif-view-chip {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 2.55rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 1.025rem;
+    font-weight: 600;
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--sif-accent) 45%, #cbd5e1);
+}
+
+/* Sheet 31 MOOC grid: centered cells + slightly larger inputs (matches PDF emphasis) */
+.sif-studio .sif-mooc-course-page .sif-table thead th {
+    text-align: center !important;
+}
+.sif-studio .sif-mooc-course-page .sif-table tbody td {
+    text-align: center !important;
+    vertical-align: middle !important;
+}
+.sif-studio .sif-mooc-course-page .sif-table tbody td.label-cell {
+    text-align: center !important;
+}
+.sif-studio .sif-mooc-course-page .sif-table tbody .value-cell input.form-control,
+.sif-studio .sif-mooc-course-page .sif-table tbody .value-cell textarea.form-control {
+    text-align: center;
+    font-size: 1.08rem;
+}
+/* Page 31 MOOC sheet must NOT inherit the generic 2-column mooc-family widths. */
+.sif-studio .sif-mooc-course-page .sif-table .label-cell,
+.sif-studio .sif-mooc-course-page .sif-table .value-cell {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+}
+.sif-studio .sif-mooc-course-page .sif-table .value-cell input.form-control {
+    min-height: 2.15rem;
+    font-size: 0.9rem;
+    padding: 0.3rem 0.35rem;
+}
+.sif-studio .sif-mooc-course-page .sif-table tr.sif-excel-row--colhead td {
+    font-size: 0.62rem !important;
+    line-height: 1.1;
+    padding: 0.22rem 0.2rem !important;
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+.sif-studio .sif-mooc-course-page .sif-table {
+    table-layout: fixed !important;
+    width: 100% !important;
+}
+/* Force MOOC page widths by workbook column index (more reliable than generic mooc-family rules). */
+.sif-studio .sif-mooc-course-page .sif-table td.sif-excel-col-1 { width: 4% !important; }
+.sif-studio .sif-mooc-course-page .sif-table td.sif-excel-col-2 { width: 24% !important; }
+.sif-studio .sif-mooc-course-page .sif-table td.sif-excel-col-3 { width: 8% !important; }
+.sif-studio .sif-mooc-course-page .sif-table td.sif-excel-col-4 { width: 8% !important; }
+.sif-studio .sif-mooc-course-page .sif-table td.sif-excel-col-5 { width: 5% !important; }
+.sif-studio .sif-mooc-course-page .sif-table td.sif-excel-col-6 { width: 17% !important; }
+.sif-studio .sif-mooc-course-page .sif-table td.sif-excel-col-7 { width: 17% !important; }
+.sif-studio .sif-mooc-course-page .sif-table td.sif-excel-col-8 { width: 7% !important; }
+.sif-studio .sif-mooc-course-page .sif-table td.sif-excel-col-9 { width: 10% !important; }
+
+/* Page 31 MOOC: column widths tuned for actual entry usage. */
+.sif-studio .sif-mooc-course-page .sif-mooc-col-sr { width: 4%; }
+.sif-studio .sif-mooc-course-page .sif-mooc-col-type { width: 21%; }
+.sif-studio .sif-mooc-course-page .sif-mooc-col-sem { width: 8%; }
+.sif-studio .sif-mooc-course-page .sif-mooc-col-date { width: 8%; }
+.sif-studio .sif-mooc-course-page .sif-mooc-col-weeks { width: 5%; }
+.sif-studio .sif-mooc-course-page .sif-mooc-col-title { width: 18%; }
+.sif-studio .sif-mooc-course-page .sif-mooc-col-cert { width: 18%; }
+.sif-studio .sif-mooc-course-page .sif-mooc-col-result { width: 8%; }
+.sif-studio .sif-mooc-course-page .sif-mooc-col-link { width: 10%; }
+
+/* Entry alignment by MOOC column: text-heavy fields left, short code fields centered. */
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-2,
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-6,
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-7,
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-9 {
+    text-align: left !important;
+}
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-2 .form-control,
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-6 .form-control,
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-7 .form-control,
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-9 .form-control {
+    text-align: left !important;
+}
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-3 .form-control,
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-4 .form-control,
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-5 .form-control,
+.sif-studio .sif-mooc-course-page .sif-table tbody td.sif-excel-col-8 .form-control {
+    text-align: center !important;
+}
+
+/* Pages 29/30 (Phone call less-attendance): don't squeeze all columns into screen width. */
+.sif-studio .sif-phone-less-page .sif-table-wrap {
+    overflow-x: auto !important;
+    overflow-y: visible;
+}
+.sif-studio .sif-phone-less-page .sif-table {
+    table-layout: auto !important;
+    width: max-content !important;
+    min-width: 1200px;
+}
+.sif-studio .sif-phone-less-page .sif-table tr.sif-excel-row--colhead td {
+    font-size: 0.72rem !important;
+    line-height: 1.2;
+    white-space: normal;
+    word-break: break-word;
+}
+.sif-studio .sif-phone-less-page .sif-table tbody td.value-cell input.form-control {
+    min-width: 6.5rem;
+    font-size: 0.88rem;
+    padding: 0.32rem 0.42rem;
+}
+.sif-studio .sif-phone-less-page .sif-table td.sif-excel-col-1 { min-width: 2.4rem; }
+.sif-studio .sif-phone-less-page .sif-table td.sif-excel-col-2 { min-width: 6.5rem; }
+.sif-studio .sif-phone-less-page .sif-table td.sif-excel-col-3 { min-width: 8.5rem; }
+.sif-studio .sif-phone-less-page .sif-table td.sif-excel-col-4 { min-width: 8.5rem; }
+.sif-studio .sif-phone-less-page .sif-table td.sif-excel-col-5 { min-width: 8rem; }
+.sif-studio .sif-phone-less-page .sif-table td.sif-excel-col-6 { min-width: 8rem; }
+.sif-studio .sif-phone-less-page .sif-table td.sif-excel-col-7 { min-width: 10rem; }
+.sif-studio .sif-phone-less-page .sif-table td.sif-excel-col-8 { min-width: 10rem; }
+.sif-studio .sif-phone-less-page .sif-table td.sif-excel-col-9 { min-width: 8rem; }
+.sif-studio .sif-phone-less-page .sif-table td.sif-excel-col-10 { min-width: 8rem; }
+.sif-studio .sif-phone-poor-page .sif-table td.sif-excel-col-1 { min-width: 2.4rem; }
+.sif-studio .sif-phone-poor-page .sif-table td.sif-excel-col-2 { min-width: 6.5rem; }
+.sif-studio .sif-phone-poor-page .sif-table td.sif-excel-col-3 { min-width: 8.5rem; }
+.sif-studio .sif-phone-poor-page .sif-table td.sif-excel-col-4 { min-width: 8.5rem; }
+.sif-studio .sif-phone-poor-page .sif-table td.sif-excel-col-5 { min-width: 10rem; }
+.sif-studio .sif-phone-poor-page .sif-table td.sif-excel-col-6 { min-width: 11rem; }
+.sif-studio .sif-phone-poor-page .sif-table td.sif-excel-col-7 { min-width: 10rem; }
+.sif-studio .sif-phone-poor-page .sif-table td.sif-excel-col-8 { min-width: 9rem; }
+.sif-studio .sif-phone-poor-page .sif-table td.sif-excel-col-9 { min-width: 8rem; }
+.sif-studio .sif-phone-poor-page .sif-table td.sif-excel-col-6.value-cell input.form-control,
+.sif-studio .sif-phone-poor-page .sif-table td.sif-excel-col-6.value-cell .sif-view-chip {
+    background: linear-gradient(180deg, #ecfeff, #dbeafe) !important;
+    border-color: #93c5fd !important;
+    color: #1e3a8a !important;
+    font-weight: 700;
+}
+
+/* Pages 32/33 (Apology / Assurance): keep workbook grid readable, not over-compressed. */
+.sif-studio .sif-apology-assurance-page .sif-table-wrap {
+    overflow-x: hidden !important;
+    overflow-y: visible;
+}
+.sif-studio .sif-apology-assurance-page .sif-table {
+    table-layout: fixed !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+}
+.sif-studio .sif-apology-assurance-page .sif-table tr.sif-excel-row--colhead td {
+    font-size: 0.72rem !important;
+    line-height: 1.2;
+    white-space: normal;
+    word-break: break-word;
+}
+.sif-studio .sif-apology-assurance-page .sif-table tbody td.value-cell input.form-control {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    font-size: 0.88rem;
+    padding: 0.32rem 0.42rem;
+}
+/* Full-width ratio: Sem + Date narrow, Reason + Statement wider, Sign/Parent sign unchanged. */
+.sif-studio .sif-apology-assurance-page .sif-table td.sif-excel-col-1 { width: 4% !important; }   /* Sr no */
+.sif-studio .sif-apology-assurance-page .sif-table td.sif-excel-col-2 { width: 6% !important; }   /* Sem */
+.sif-studio .sif-apology-assurance-page .sif-table td.sif-excel-col-3 { width: 7% !important; }   /* Date */
+.sif-studio .sif-apology-assurance-page .sif-table td.sif-excel-col-4 { width: 7% !important; }
+.sif-studio .sif-apology-assurance-page .sif-table td.sif-excel-col-5 { width: 16% !important; }  /* Reason */
+.sif-studio .sif-apology-assurance-page .sif-table td.sif-excel-col-6 { width: 20% !important; }  /* Apology statement */
+.sif-studio .sif-apology-assurance-page .sif-table td.sif-excel-col-7 { width: 10% !important; }  /* Sign */
+.sif-studio .sif-apology-assurance-page .sif-table td.sif-excel-col-8 { width: 10% !important; }  /* Parent sign */
+.sif-studio .sif-apology-assurance-page .sif-table td.sif-excel-col-9 { width: 10% !important; }
+.sif-studio .sif-apology-assurance-page .sif-table td.sif-excel-col-10 { width: 10% !important; }
+
+/* Clean PDF-like workbook style for pages 31/32/33/34 in editor/web view. */
+.sif-studio .sif-clean-grid-page .sif-table {
+    border: 2px solid #0a0a0a !important;
+    border-collapse: collapse;
+    table-layout: fixed;
+    width: 100%;
+}
+.sif-studio .sif-clean-grid-page .sif-table td {
+    border: 1px solid #0f172a !important;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+.sif-studio .sif-clean-grid-page .sif-table tr.sif-excel-row--title td,
+.sif-studio .sif-clean-grid-page .sif-table tr.sif-excel-row--footer td {
+    background: #0a0a0a !important;
+    color: #fff !important;
+    font-weight: 800 !important;
+    text-align: center !important;
+}
+.sif-studio .sif-clean-grid-page .sif-table tr.sif-excel-row--colhead td {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-weight: 800 !important;
+    text-align: center !important;
+    font-size: 0.75rem !important;
+    line-height: 1.2 !important;
+    white-space: normal;
+}
+/* Sr no column: centered + bold like printed format. */
+.sif-studio .sif-clean-grid-page .sif-table td.sif-excel-col-a,
+.sif-studio .sif-clean-grid-page .sif-table td.sif-excel-col-1 {
+    text-align: center !important;
+    font-weight: 800 !important;
+}
+.sif-studio .sif-clean-grid-page .sif-table td.sif-excel-col-a .sif-view-chip,
+.sif-studio .sif-clean-grid-page .sif-table td.sif-excel-col-1 .sif-view-chip {
+    text-align: center !important;
+    font-weight: 800 !important;
+    justify-content: center;
+}
+/* Filled data: bigger, bold, wrapped, no overflow clipping. */
+.sif-studio .sif-clean-grid-page .sif-table tbody td.value-cell input.form-control {
+    font-size: 0.95rem !important;
+    font-weight: 700 !important;
+    line-height: 1.35;
+    text-align: left;
+    white-space: normal;
+}
+.sif-studio .sif-clean-grid-page .sif-table tbody td.value-cell .sif-view-chip {
+    font-size: 0.95rem !important;
+    font-weight: 700 !important;
+    line-height: 1.35;
+    text-align: justify;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+/* ---- Hostel Data (sheet 34): fit panel width — wrap text instead of horizontal scroll ---- */
+.sif-preset-hostel-grid .sif-table-wrap {
+    width: 100%;
+    overflow-x: hidden;
+    overflow-y: visible;
+    max-width: 100%;
+}
+.sif-preset-hostel-grid .sif-table {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+}
+.sif-preset-hostel-grid .sif-table td {
+    vertical-align: middle;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    hyphens: manual;
+    min-width: 0;
+}
+.sif-preset-hostel-grid .sif-table tr > td:first-child:not(.blank-cell) {
+    width: 11%;
+    min-width: 0;
+    max-width: none !important;
+    padding: 0.45rem 0.45rem !important;
+    text-align: left;
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: normal;
+}
+.sif-preset-hostel-grid .sif-table .label-cell {
+    min-width: 0;
+    max-width: none !important;
+    font-size: 0.78rem;
+    line-height: 1.35;
+}
+.sif-preset-hostel-grid .sif-table .value-cell {
+    min-width: 0;
+    max-width: none !important;
+}
+.sif-preset-hostel-grid .sif-table .value-cell input.form-control {
+    display: block;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0;
+    min-height: 2.35rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    padding: 0.35rem 0.45rem;
+    border-radius: 8px;
+}
+.sif-preset-hostel-grid .sif-view-chip {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 2.35rem;
+    padding: 0.4rem 0.55rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
+    border-color: color-mix(in srgb, var(--sif-accent) 40%, #cbd5e1);
+}
+
+/* ---- Preset: 5 MENTOR DETAILS U — full panel width, wrapped labels (no horizontal scroll) ---- */
+.sif-preset-mentor .sif-table-wrap {
+    overflow-x: hidden;
+    overflow-y: visible;
+    max-width: 100%;
+}
+.sif-preset-mentor .sif-table {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+}
+.sif-preset-mentor .sif-table td {
+    vertical-align: middle;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    hyphens: manual;
+    min-width: 0;
+}
+.sif-preset-mentor .sif-table .label-cell {
+    min-width: 0;
+    max-width: none;
+    padding: 0.45rem 0.5rem !important;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    font-weight: 700;
+}
+.sif-preset-mentor .sif-table tr > td:first-child {
+    min-width: 0;
+    width: 34%;
+}
+.sif-preset-mentor .sif-table .value-cell {
+    text-align: left !important;
+    min-width: 0;
+    padding: 0.4rem 0.45rem !important;
+}
+.sif-preset-mentor .sif-table .value-cell input.form-control {
+    display: block;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0;
+    margin: 0;
+    min-height: 2.35rem;
+    border-style: solid;
+    border-radius: 8px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+.sif-preset-mentor .sif-view-chip {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--sif-accent) 40%, #cbd5e1);
+    min-height: 2.35rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
+}
+
+/* Semester option + phone-call + wide grids: stay inside panel — fixed layout + wrap (no horizontal scrollbar). */
+.sif-preset-wide-sheet .sif-table-wrap {
+    width: 100%;
+    overflow-x: hidden;
+    overflow-y: visible;
+    max-width: 100%;
+}
+.sif-preset-wide-sheet .sif-table {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+}
+.sif-preset-wide-sheet .sif-table td {
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+.sif-preset-wide-sheet .sif-table .label-cell {
+    min-width: 0;
+}
+.sif-preset-wide-sheet .sif-table .value-cell {
+    min-width: 0;
+}
+.sif-preset-wide-sheet .sif-table .value-cell input.form-control {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+.sif-preset-wide-sheet td.value-cell .sif-view-chip {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+.sif-preset-wide-sheet .sif-view-chip {
+    min-width: 0;
+}
+
+/* Project & Seminar — match printed workbook: black title/header/footer bands, thick grid, wide “Title” column */
+.sif-preset-excel-band .sif-table {
+    border: 2px solid #0a0a0a !important;
+    border-collapse: collapse;
+    border-spacing: 0;
+    background: #fff;
+}
+.sif-preset-excel-band .sif-table td {
+    border-color: #0a0a0a !important;
+    box-sizing: border-box;
+}
+.sif-preset-excel-band .sif-table .blank-cell {
+    border: 1px solid #0a0a0a !important;
+    background: #fff !important;
+}
+/* Full-width black bands (covers colspan + avoids white sliver at the right edge) */
+.sif-preset-excel-band tr.sif-excel-row--title {
+    background-color: #0a0a0a;
+}
+.sif-preset-excel-band tr.sif-excel-row--footer {
+    background-color: #0a0a0a;
+}
+/* Black title strip (merged “Project and Seminar Details SEM-n”) */
+.sif-preset-excel-band .sif-excel-row--title td {
+    background: #0a0a0a !important;
+    color: #fff !important;
+    font-weight: 700;
+    text-align: center;
+    vertical-align: middle;
+    font-size: 0.92rem;
+    letter-spacing: 0.02em;
+    padding: 0.55rem 0.5rem !important;
+}
+/* Column headers row (tr background covers rowspan gaps so no “white boxes” under merged headers) */
+.sif-preset-excel-band tr.sif-excel-row--colhead {
+    background-color: #0a0a0a;
+}
+.sif-preset-excel-band .sif-excel-row--colhead td {
+    background: #0a0a0a !important;
+    color: #fff !important;
+    font-weight: 700;
+    text-align: center;
+    vertical-align: middle;
+    font-size: 0.78rem;
+    line-height: 1.3;
+    padding: 0.45rem 0.35rem !important;
+    border-bottom: 2px solid #fff !important;
+    min-width: 0;
+    white-space: normal;
+}
+/* Footer strip (“Project and Seminar Semester …” | “Page nn”) */
+.sif-preset-excel-band .sif-excel-row--footer td {
+    background: #0a0a0a !important;
+    color: #fff !important;
+    font-weight: 600;
+    font-size: 0.8rem;
+    padding: 0.45rem 0.65rem !important;
+    vertical-align: middle;
+}
+.sif-preset-excel-band .sif-excel-row--footer td:first-child:not(:last-child) {
+    text-align: left;
+}
+.sif-preset-excel-band .sif-excel-row--footer td:last-child:not(:first-child) {
+    text-align: right;
+}
+.sif-preset-excel-band .sif-excel-row--footer td:only-child {
+    text-align: center;
+}
+.sif-preset-excel-band .sif-excel-row--title .sif-view-chip,
+.sif-preset-excel-band .sif-excel-row--colhead .sif-view-chip,
+.sif-preset-excel-band .sif-excel-row--footer .sif-view-chip {
+    background: transparent !important;
+    border-color: rgba(255,255,255,0.45) !important;
+    color: #fff !important;
+}
+/* Data area — white body like Excel (not gray label strip) */
+.sif-preset-excel-band .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) .label-cell {
+    background: #fff !important;
+    color: #0f172a;
+    min-width: 0;
+    font-weight: 600;
+    line-height: 1.35;
+}
+/* Proportional columns: Sr, Sem, IDP, Type, Subject, Title (widest), Evaluated, Guide
+   min-width: 0 keeps fixed layout inside the panel (avoids forced horizontal scroll). */
+.sif-preset-excel-band .sif-ps-col-sr { width: 4%; min-width: 0; }
+.sif-preset-excel-band .sif-ps-col-sem { width: 4%; min-width: 0; }
+.sif-preset-excel-band .sif-ps-col-idp { width: 5%; min-width: 0; }
+.sif-preset-excel-band .sif-ps-col-type { width: 11%; min-width: 0; }
+.sif-preset-excel-band .sif-ps-col-subj { width: 13%; min-width: 0; }
+.sif-preset-excel-band .sif-ps-col-title { width: 28%; min-width: 0; }
+.sif-preset-excel-band .sif-ps-col-eval { width: 9%; min-width: 0; }
+.sif-preset-excel-band .sif-ps-col-guide { width: 26%; min-width: 0; }
+/* Internship Details — ten columns A–J (Sr through Stipend) */
+.sif-preset-excel-band .sif-intern-col-1 { width: 4%; min-width: 0; }
+.sif-preset-excel-band .sif-intern-col-2 { width: 4%; min-width: 0; }
+.sif-preset-excel-band .sif-intern-col-3 { width: 8%; min-width: 0; }
+.sif-preset-excel-band .sif-intern-col-4 { width: 8%; min-width: 0; }
+.sif-preset-excel-band .sif-intern-col-5 { width: 7%; min-width: 0; }
+.sif-preset-excel-band .sif-intern-col-6 { width: 7%; min-width: 0; }
+.sif-preset-excel-band .sif-intern-col-7 { width: 20%; min-width: 0; }
+.sif-preset-excel-band .sif-intern-col-8 { width: 8%; min-width: 0; }
+.sif-preset-excel-band .sif-intern-col-9 { width: 10%; min-width: 0; }
+.sif-preset-excel-band .sif-intern-col-10 { width: 24%; min-width: 0; }
+
+/*
+ * Wide-sheet + Excel-band (phone merge, project grid, internship…): fixed colgroups
+ * stay within the panel — wide-sheet preset above removes horizontal scrolling.
+ */
+.sif-preset-excel-band.sif-preset-wide-sheet .sif-table-wrap {
+    overflow-x: hidden;
+}
+.sif-preset-excel-band.sif-preset-wide-sheet .sif-table {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    table-layout: fixed;
+}
+/* Spreadsheet-style: inputs fill the cell; grid line is the table border only (no nested rounded box). */
+.sif-preset-excel-band.sif-preset-wide-sheet .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.value-cell {
+    padding: 0 !important;
+    min-width: 0;
+    vertical-align: middle;
+    background: #fff !important;
+}
+.sif-preset-excel-band.sif-preset-wide-sheet .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.value-cell input.form-control {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 2.1rem;
+    height: 100%;
+    margin: 0;
+    padding: 0.38rem 0.45rem;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    background: #fff;
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: #0f172a;
+}
+.sif-preset-excel-band.sif-preset-wide-sheet .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.value-cell input.form-control:focus {
+    outline: 2px solid var(--sif-accent, #6366f1);
+    outline-offset: -2px;
+    position: relative;
+    z-index: 1;
+}
+.sif-preset-excel-band.sif-preset-wide-sheet .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.value-cell .sif-view-chip {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 2.1rem;
+    margin: 0;
+    padding: 0.38rem 0.45rem;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    background: #fff !important;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+.sif-preset-excel-band.sif-preset-wide-sheet .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.plain-cell,
+.sif-preset-excel-band.sif-preset-wide-sheet .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.blank-cell {
+    padding: 0.35rem 0.45rem !important;
+    vertical-align: middle;
+}
+
+/*
+ * Home Visit (workbook sheets 14, 15) and PTM (sheets 16, 17): tall handwriting-style form,
+ * landscape on screen too — same look as the printed/PDF page.
+ *  - White colhead row (override the default black colhead from .sif-preset-excel-band)
+ *  - Big data rows so each line gets a comfortable cell area
+ *  - Full-width table with fixed colgroup percentages
+ */
+.sif-preset-home-visit-form .sif-table-wrap {
+    overflow-x: hidden;
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 0.25rem;
+}
+.sif-preset-home-visit-form .sif-table {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    background: #fff;
+}
+.sif-preset-home-visit-form .sif-table td {
+    border: 1px solid #0f172a !important;
+    padding: 0.45rem 0.55rem;
+    vertical-align: top;
+    font-size: 0.9rem;
+    line-height: 1.3;
+    color: #0f172a;
+    word-break: break-word;
+    min-width: 0;
+}
+.sif-preset-home-visit-form .sif-table tr.sif-excel-row--title td {
+    background: #0a0a0a !important;
+    color: #fff !important;
+    border-color: #0a0a0a !important;
+    font-weight: 800;
+    font-size: 1rem;
+    text-align: center;
+    vertical-align: middle;
+    height: 2.4rem;
+    padding: 0.4rem 0.6rem;
+}
+.sif-preset-home-visit-form .sif-table tr.sif-excel-row--colhead td {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #0f172a !important;
+    font-weight: 800;
+    font-size: 0.85rem;
+    text-align: center;
+    vertical-align: middle;
+    line-height: 1.2;
+    padding: 0.45rem 0.4rem;
+    white-space: normal;
+}
+.sif-preset-home-visit-form .sif-table tr.sif-excel-row--footer td {
+    background: #0a0a0a !important;
+    color: #fff !important;
+    border-color: #0a0a0a !important;
+    font-weight: 700;
+    font-size: 0.8rem;
+    text-align: center;
+    vertical-align: middle;
+    height: 1.9rem;
+    padding: 0.3rem 0.5rem;
+}
+.sif-preset-home-visit-form .sif-table tr.sif-excel-row--title .sif-view-chip,
+.sif-preset-home-visit-form .sif-table tr.sif-excel-row--colhead .sif-view-chip,
+.sif-preset-home-visit-form .sif-table tr.sif-excel-row--footer .sif-view-chip {
+    background: transparent !important;
+    color: inherit !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    font: inherit !important;
+}
+/* Tall data rows: each Sr.No. line gets ~110px for readable handwriting space */
+.sif-preset-home-visit-form .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td {
+    height: 110px;
+    background: #fff;
+    vertical-align: top;
+    padding: 0.5rem 0.55rem;
+}
+.sif-preset-home-visit-form .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.value-cell {
+    padding: 0 !important;
+}
+.sif-preset-home-visit-form .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.value-cell input.form-control {
+    display: block;
+    width: 100%;
+    min-height: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0.55rem 0.6rem;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    background: #fff;
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: #0f172a;
+}
+.sif-preset-home-visit-form .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.value-cell input.form-control:focus {
+    outline: 2px solid var(--sif-accent, #6366f1);
+    outline-offset: -2px;
+    position: relative;
+    z-index: 1;
+}
+.sif-preset-home-visit-form .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.value-cell .sif-view-chip {
+    display: block;
+    width: 100%;
+    min-height: 100%;
+    margin: 0;
+    padding: 0.55rem 0.6rem;
+    border: none;
+    border-radius: 0;
+    background: #fff !important;
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: #0f172a;
+}
+.sif-preset-home-visit-form .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.value-cell .sif-view-chip:empty::before {
+    content: '';
+}
+/* Sr.No / Sem narrow, Date / Time medium, others wider */
+.sif-preset-home-visit-form .sif-hv-col-sr     { width: 5%; min-width: 0; }
+.sif-preset-home-visit-form .sif-hv-col-sem    { width: 5%; min-width: 0; }
+.sif-preset-home-visit-form .sif-hv-col-date   { width: 8%; min-width: 0; }
+.sif-preset-home-visit-form .sif-hv-col-time   { width: 9%; min-width: 0; }
+.sif-preset-home-visit-form .sif-hv-col-rel    { width: 12%; min-width: 0; }
+.sif-preset-home-visit-form .sif-hv-col-reason { width: 14%; min-width: 0; }
+.sif-preset-home-visit-form .sif-hv-col-resp   { width: 14%; min-width: 0; }
+.sif-preset-home-visit-form .sif-hv-col-psign  { width: 11%; min-width: 0; }
+.sif-preset-home-visit-form .sif-hv-col-frem   { width: 11%; min-width: 0; }
+.sif-preset-home-visit-form .sif-hv-col-fsign  { width: 11%; min-width: 0; }
+
+/*
+ * "Form-fit" sections (PDF pages 28–46 + 50): MOOC, Apology, Assurance,
+ * Hostel, Project & Seminar Sem-1..7_8, Internship, Placement, HigherEdu /
+ * Entrepreneurship. Mirror the printed/downloaded look on screen — black
+ * title / white column-header / black footer bands. Row heights stay close
+ * to the regular Excel-band tables so the inputs remain easy to type into.
+ */
+.sif-preset-form-fit .sif-table {
+    width: 100%;
+}
+.sif-preset-form-fit .sif-table tr.sif-excel-row--title td {
+    background: #0a0a0a !important;
+    color: #fff !important;
+    border-color: #0a0a0a !important;
+    font-weight: 800;
+    font-size: 0.95rem !important;
+    text-align: center;
+    vertical-align: middle;
+    padding: 0.55rem 0.7rem !important;
+}
+.sif-preset-form-fit .sif-table tr.sif-excel-row--title .sif-view-chip {
+    background: transparent !important;
+    color: #fff !important;
+    font-size: 0.95rem !important;
+    border: none !important;
+}
+/* WHITE column-header band — overrides the Excel-band default black colhead. */
+.sif-preset-form-fit .sif-table tr.sif-excel-row--colhead td {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #0f172a !important;
+    font-weight: 800;
+    font-size: 0.78rem !important;
+    text-align: center;
+    vertical-align: middle;
+    padding: 0.45rem 0.4rem !important;
+    line-height: 1.2 !important;
+    min-width: 0;
+    white-space: normal;
+}
+.sif-preset-form-fit .sif-table tr.sif-excel-row--colhead .sif-view-chip {
+    background: transparent !important;
+    color: #0f172a !important;
+    font-size: 0.78rem !important;
+    border: none !important;
+}
+.sif-preset-form-fit .sif-table tr.sif-excel-row--footer td {
+    background: #0a0a0a !important;
+    color: #fff !important;
+    border-color: #0a0a0a !important;
+    font-weight: 800;
+    font-size: 0.85rem !important;
+    text-align: center;
+    vertical-align: middle;
+    padding: 0.45rem 0.7rem !important;
+}
+.sif-preset-form-fit .sif-table tr.sif-excel-row--footer .sif-view-chip {
+    background: transparent !important;
+    color: #fff !important;
+    font-size: 0.85rem !important;
+    border: none !important;
+}
+/* Comfortable handwriting-style data rows for these editors. */
+.sif-preset-form-fit .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td {
+    min-height: 3rem;
+    padding: 0.4rem 0.55rem;
+    min-width: 0;
+}
+/* Column A (Sr.No / semester label): larger type + centred — mirrors PDF ``sif-full_pdf``. */
+.sif-preset-form-fit .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.sif-excel-col-a {
+    text-align: center !important;
+    vertical-align: middle !important;
+}
+.sif-preset-form-fit .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.sif-excel-col-a .sif-view-chip {
+    font-size: 1.125rem !important;
+    font-weight: 700 !important;
+    justify-content: center;
+}
+
+/* Fees data + MOOC course: denser than default 3rem rows but tall enough to read; full-width layout */
+.sif-studio .sif-compact-form-grid.sif-preset-form-fit .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td {
+    min-height: 2.1rem;
+    padding: 0.32rem 0.4rem;
+}
+.sif-studio .sif-compact-form-grid.sif-preset-form-fit .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.sif-excel-col-a,
+.sif-studio .sif-compact-form-grid.sif-preset-form-fit .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.sif-excel-col-a .sif-view-chip {
+    text-align: center !important;
+}
+.sif-studio .sif-compact-form-grid.sif-preset-form-fit .sif-table tbody tr:not(.sif-excel-row--title):not(.sif-excel-row--colhead):not(.sif-excel-row--footer) td.sif-excel-col-a .sif-view-chip {
+    font-size: 1rem !important;
+}
+.sif-studio .sif-compact-form-grid .sif-table tr.sif-excel-row--colhead td {
+    font-size: 0.68rem;
+    line-height: 1.15;
+    padding: 0.32rem 0.28rem !important;
+}
+
+.sif-action-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 1rem 1.15rem;
+    background: linear-gradient(180deg, #f8fafc, #fff);
+    border-top: 1px solid #e2e8f0;
+}
+.sif-action-bar .btn { font-weight: 600; border-radius: 10px; }
+
+.sif-foot-note {
+    font-size: 0.8rem;
+    color: #64748b;
+    margin-top: 1rem;
+    padding: 0 0.15rem;
+}
+
+/*
+ * Mobile / tablet: personal pages 1–4 use sif-preset-personal and already fit.
+ * Mentor, semester grids, MOOC, hostel, home-visit, etc. need horizontal scroll + natural table width.
+ */
+@media (max-width: 991.98px) {
+    .sif-page-bg {
+        overflow-x: visible;
+    }
+    .sif-studio .sif-panel:not(.sif-preset-personal):not(.sif-phone-less-page):not(.sif-phone-poor-page) .sif-table-wrap {
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+        max-width: 100%;
+    }
+    .sif-studio .sif-panel:not(.sif-preset-personal):not(.sif-phone-less-page):not(.sif-phone-poor-page) .sif-table {
+        table-layout: auto !important;
+        width: max-content !important;
+        min-width: 100% !important;
+        max-width: none !important;
+    }
+    .sif-action-bar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .sif-action-bar .btn {
+        width: 100%;
+        justify-content: center;
+        min-height: 2.55rem;
+    }
+}
+
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="sif-studio-root" class="sif-studio sif-theme--{{ selected_theme_idx }}" data-sif-mode="edit">
+<div class="sif-page-bg">
+
+    <div class="sif-topbar d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div class="d-flex align-items-center gap-3 min-w-0">
+            <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" style="height:48px;max-width:96px;object-fit:contain;">
+            <div class="min-w-0">
+                <h1 class="page-title mb-1">{% if admission_sif_form_title %}{{ admission_sif_form_title }}{% else %}Student Information Form{% endif %}</h1>
+                <p class="sif-sub mb-0 text-break">{{ student.roll_no }} · {{ student.name }} · {{ student.batch.name }}</p>
+            </div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="sif-badge-soft"><i class="fas fa-file-lines me-1"></i>{{ sif_nav_section_count }} pages</span>
+            <a href="{{ sif_list_url }}" class="btn btn-sm btn-outline-light">
+                <i class="fas fa-arrow-left me-1"></i>All students
+            </a>
+            <div class="btn-group" role="group" aria-label="Full SIF — view in browser or PDF">
+                <a href="{{ sif_view_url }}" class="btn btn-sm btn-outline-light fw-bold" title="Read-only full SIF in the browser — same layout and order as the PDF. Jump to any section from the bar at the top." target="_blank" rel="noopener" aria-label="Open full SIF read-only view in a new tab">
+                    <i class="fas fa-eye me-1" aria-hidden="true"></i>View
+                </a>
+                <a href="{{ sif_pdf_print_url }}" class="btn btn-sm btn-outline-light fw-bold" title="Opens the complete SIF PDF in a new tab. Same file as Download. Use Ctrl+P in your browser to print all pages." target="_blank" rel="noopener" aria-label="Open complete SIF PDF in a new tab to print">
+                    <i class="fas fa-print me-1" aria-hidden="true"></i>Print
+                </a>
+                <a href="{{ sif_pdf_url }}" class="btn btn-sm btn-outline-light fw-bold" title="Downloads the complete SIF PDF. Same file as Print (open in new tab)." aria-label="Download complete SIF PDF">
+                    <i class="fas fa-file-pdf me-1" aria-hidden="true"></i>Download PDF
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <section class="sif-nav-deck" aria-label="Choose SIF page">
+        <div class="sif-nav-deck-head">
+            <h2><i class="fas fa-table-columns"></i>Page navigator</h2>
+            <p class="sif-nav-mini mb-0">
+                <strong>{{ sections_with_data_count }}</strong> of <strong>{{ sif_nav_section_count }}</strong> pages have saved data
+                · Use <strong>Jump to page</strong> for instant access, or tap a card below.
+            </p>
+        </div>
+        <div class="sif-nav-progress" aria-hidden="true">
+            <span style="width: {% if sif_nav_section_count %}{% widthratio sections_with_data_count sif_nav_section_count 100 %}{% else %}0{% endif %}%"></span>
+        </div>
+        <div class="sif-nav-jump-bar">
+            <div class="sif-nav-jump-field">
+                <label for="sif-page-jump" class="sif-nav-jump-label">Jump to page</label>
+                <select id="sif-page-jump" class="form-select form-select-sm sif-page-jump-select" autocomplete="off">
+                    {% for nav in sif_nav_sections %}
+                    <option value="{{ nav.key }}{% if nav.phone_sub_page %}|{{ nav.phone_sub_page }}{% endif %}" {% if nav.key == selected_section.key and nav.phone_sub_page == selected_phone_sub_page %}selected{% elif nav.key == selected_section.key and not nav.phone_sub_page and not selected_phone_sub_page %}selected{% endif %}>{{ nav.index }}. {% if nav.jump_label %}{{ nav.jump_label }}{% else %}{{ nav.label }}{% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="sif-nav-jump-field sif-nav-jump-field--filter">
+                <label for="sif-nav-filter" class="sif-nav-jump-label">Filter cards</label>
+                <input type="search" id="sif-nav-filter" class="form-control form-control-sm sif-nav-filter-input" placeholder="Type to filter page titles…" autocomplete="off" aria-label="Filter page buttons by title">
+            </div>
+        </div>
+        <nav class="sif-nav-grid" id="sif-nav-grid" aria-label="SIF pages">
+            {% for nav in sif_nav_sections %}
+            <a href="?section={{ nav.key }}{% if nav.phone_sub_page %}&page={{ nav.phone_sub_page }}{% endif %}"
+               class="sif-nav-btn sif-nav-btn--{{ nav.theme_idx }}{% if nav.key == selected_section.key %}{% if nav.phone_sub_page %}{% if nav.phone_sub_page == selected_phone_sub_page %} is-active{% endif %}{% else %}{% if not selected_phone_sub_page %} is-active{% endif %}{% endif %}{% endif %}"
+               title="{% if nav.nav_title %}{{ nav.nav_title }}{% else %}{{ nav.label }}{% endif %}"
+               data-sif-search="{{ nav.index }} {% if nav.jump_label %}{{ nav.jump_label }}{% else %}{{ nav.label }}{% endif %}"
+               {% if nav.phone_sub_page %}data-phone-sub-page="{{ nav.phone_sub_page }}"{% endif %}>
+                <span class="sif-nav-btn__n">{{ nav.index }}</span>
+                <span class="sif-nav-btn__t">{% if nav.nav_label_short %}{{ nav.nav_label_short }}{% else %}{{ nav.label }}{% endif %}</span>
+                {% if nav.has_data %}<i class="fas fa-check-circle sif-nav-btn__ok" title="Saved data on this page"></i>{% endif %}
+            </a>
+            {% endfor %}
+        </nav>
+    </section>
+
+    <div class="sif-panel{% if sif_admission_ditto_ui %} sif-admission-ditto{% endif %}{% if sif_layout_preset == 'personal' %} sif-preset-personal{% elif sif_layout_preset == 'mentor' %} sif-preset-mentor{% elif sif_layout_preset == 'sem_option' or sif_layout_preset == 'phone_wide' or sif_layout_preset == 'project_seminar' or sif_layout_preset == 'internship_details' or sif_layout_preset == 'placement_details' or sif_layout_preset == 'fees_data' %} sif-preset-wide-sheet{% if sif_layout_preset == 'project_seminar' or sif_layout_preset == 'internship_details' or sif_layout_preset == 'placement_details' or sif_layout_preset == 'fees_data' %} sif-preset-excel-band{% endif %}{% elif sif_layout_preset == 'hostel_grid' %} sif-preset-hostel-grid{% elif sif_layout_preset == 'mooc_family' %} sif-preset-mooc-family{% if 'mooc' in selected_section.key %} sif-mooc-course-page{% endif %}{% elif sif_layout_preset == 'home_visit_form' %} sif-preset-home-visit-form sif-preset-excel-band{% endif %}{% if sif_is_form_fit %} sif-preset-form-fit sif-preset-excel-band{% endif %}{% if sif_layout_preset == 'fees_data' or sif_layout_preset == 'mooc_family' and 'mooc' in selected_section.key %} sif-compact-form-grid{% endif %}{% if selected_section.key == '29_24_phone_call_for_less_attd_d' or selected_section.key == '30_25_phone_call_for_less_attd_u' %} sif-phone-less-page{% endif %}{% if selected_section.is_phone_merge and selected_section.merge_slug == 'poor' %} sif-phone-poor-page{% endif %}{% if selected_section.key == '37_32_apology_d' or selected_section.key == '38_33_assurance_u' %} sif-apology-assurance-page{% endif %}{% if 'mooc' in selected_section.key or 'apology' in selected_section.key or 'assurance' in selected_section.key or 'hostel_data' in selected_section.key %} sif-clean-grid-page{% endif %}">
+        {% if is_page_locked and not is_page_unlocked %}
+        <div class="alert alert-warning m-3 mb-0">
+            <strong>This SIF page is locked.</strong> Enter unlock password to edit this page in current session.
+        </div>
+        <form method="post" class="px-3 pt-3">
+            {% csrf_token %}
+            <input type="hidden" name="section_key" value="{{ selected_section.key }}">
+            <input type="hidden" name="action" value="unlock_page">
+            <div class="d-flex flex-wrap align-items-end gap-2">
+                <div>
+                    <label class="form-label small mb-1">Unlock password</label>
+                    <input type="password" name="unlock_password" class="form-control form-control-sm" required>
+                </div>
+                <button type="submit" class="btn btn-sm btn-warning">Unlock page</button>
+            </div>
+        </form>
+        {% endif %}
+        {% if sif_admission_ditto_ui and admission_sif_form_title %}
+        <div class="sif-official-masthead sif-official-masthead--ditto">
+            <p class="sif-form-title mb-0 text-center">{{ admission_sif_form_title }}</p>
+            <p class="sif-form-meta text-center small mb-0 mt-1"><strong>Roll No.</strong> {{ student.roll_no }} &nbsp;·&nbsp; <strong>Name</strong> {{ student.name }}</p>
+        </div>
+        {% endif %}
+        <div class="sif-panel-hero">
+            <h3><i class="fas fa-file-alt me-2"></i>{{ selected_display_heading }}</h3>
+            {% if selected_display_subheading %}
+            <p class="sif-section-sub text-center mb-2" style="font-size:0.78rem;line-height:1.35;color:#334155;font-weight:500;">{{ selected_display_subheading }}</p>
+            {% endif %}
+            {% if admission_style_page_progress %}
+            <p class="sif-admission-page-progress text-center mb-2" style="font-size:0.75rem;font-weight:600;color:#475569;">— {{ admission_page_index }} of {{ admission_page_total }} — · {{ filled_key_count }} / {{ total_editable_keys }} fields filled</p>
+            {% endif %}
+            <p class="sif-hero-hint mb-0">{% if admission_style_page_progress %}Same layout and headings as the Admission SIF (pages 1–5).{% elif selected_section.is_phone_merge %}Combined phone-call table for this category (all workbook sheets in one grid). Saving writes each row to the correct underlying sheet. Rows are numbered 1–N across pages{% if selected_section.merge_slug == 'less' %}; <strong>% of Attend.</strong> matches <strong>Risk student info</strong>: cumulative through the logged teaching week{% endif %}.{% elif sif_layout_preset == 'personal' %}Labels and inputs use the full card width — standard text bars for each answer.{% elif sif_layout_preset == 'hostel_grid' %}Hostel / PG grid fits this screen — columns share width and long text wraps.{% elif sif_layout_preset == 'mooc_family' %}Same layout style as the MOOC page — wide labels and full-width answer fields.{% elif sif_layout_preset == 'mentor' %}Mentor details — full-width table; labels wrap inside the panel.{% elif sif_layout_preset == 'sem_option' %}{% if 'marksheet' in selected_section.key %}Semester <strong>marksheet</strong> grid — fits the panel; headers wrap when the window is narrow.{% else %}<strong>Same layout as the Excel tab.</strong> Two grids: Sem&nbsp;1 / Sem&nbsp;2.{% endif %}{% elif sif_layout_preset == 'phone_wide' %}Phone-call log — use page tabs for ten rows per page.{% elif sif_layout_preset == 'project_seminar' %}Workbook-style grid — matches printed PDF bands.{% elif sif_layout_preset == 'internship_details' %}Internship columns — workbook layout.{% elif sif_layout_preset == 'placement_details' %}Placement columns — workbook layout.{% elif sif_layout_preset == 'fees_data' %}Semester-wise fee payments — one row per semester (Sem&nbsp;1–8); same band style as placement in the PDF.{% elif sif_layout_preset == 'home_visit_form' %}Matches printed Home Visit / PTM handwriting forms.{% else %}Same fields as the official SIF workbook.{% endif %}</p>
+            {% if selected_section.is_phone_merge and selected_section.merge_slug == 'less' %}
+            <p class="sif-hero-hint mb-0 mt-2 text-secondary small"><strong>% of Attend.</strong> is cumulative <strong>through</strong> that teaching week (same as Risk student info).</p>
+            {% elif sif_layout_preset == 'sem_option' %}
+            <p class="sif-hero-hint mb-0 mt-2 text-secondary small">{% if 'marksheet' in selected_section.key %}Marks table uses the full width; column titles wrap on smaller screens.{% else %}Option grid: Sem&nbsp;1 above, Sem&nbsp;2 below.{% endif %}</p>
+            {% endif %}
+            <div class="sif-stat-pills">
+                <span class="sif-stat-pill"><i class="fas fa-keyboard me-1"></i>Editing</span>
+                {% if total_editable_keys %}
+                <span class="sif-stat-pill"><i class="fas fa-list-check me-1"></i>{{ filled_key_count }} / {{ total_editable_keys }} fields filled</span>
+                {% endif %}
+                {% if selected_record %}
+                <span class="sif-stat-pill"><i class="fas fa-clock me-1"></i>Last saved {{ selected_record.updated_at|date:"d M Y, h:i A" }}{% if selected_record.updated_by %} · {{ selected_record.updated_by.full_name }}{% endif %}</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <form method="post" id="sif-edit-form">
+            {% csrf_token %}
+            <input type="hidden" name="section_key" value="{{ selected_section.key }}">
+            {% if show_admission_photo_placeholder %}
+            <table class="admission-photo-strip" aria-label="Passport photographs">
+                <tr>
+                    <td>Father<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
+                    <td>Mother<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
+                    <td>Student<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
+                </tr>
+            </table>
+            {% endif %}
+            <div class="sif-table-wrap">
+                <table class="table table-bordered align-middle sif-table">
+                    {% if sif_admission_ditto_ui and sif_layout_preset == 'personal' %}
+                    <colgroup>
+                        <col class="col-sr">
+                        <col class="col-label">
+                        <col class="col-value">
+                    </colgroup>
+                    {% elif sif_layout_preset == 'internship_details' %}
+                    <colgroup>
+                        <col class="sif-intern-col-1">
+                        <col class="sif-intern-col-2">
+                        <col class="sif-intern-col-3">
+                        <col class="sif-intern-col-4">
+                        <col class="sif-intern-col-5">
+                        <col class="sif-intern-col-6">
+                        <col class="sif-intern-col-7">
+                        <col class="sif-intern-col-8">
+                        <col class="sif-intern-col-9">
+                        <col class="sif-intern-col-10">
+                    </colgroup>
+                    {% elif sif_layout_preset == 'project_seminar' or sif_layout_preset == 'placement_details' or sif_layout_preset == 'fees_data' %}
+                    <colgroup>
+                        <col class="sif-ps-col-sr">
+                        <col class="sif-ps-col-sem">
+                        <col class="sif-ps-col-idp">
+                        <col class="sif-ps-col-type">
+                        <col class="sif-ps-col-subj">
+                        <col class="sif-ps-col-title">
+                        <col class="sif-ps-col-eval">
+                        <col class="sif-ps-col-guide">
+                    </colgroup>
+                    {% elif sif_layout_preset == 'mooc_family' and 'mooc' in selected_section.key %}
+                    <colgroup>
+                        <col class="sif-mooc-col-sr">
+                        <col class="sif-mooc-col-type">
+                        <col class="sif-mooc-col-sem">
+                        <col class="sif-mooc-col-date">
+                        <col class="sif-mooc-col-weeks">
+                        <col class="sif-mooc-col-title">
+                        <col class="sif-mooc-col-cert">
+                        <col class="sif-mooc-col-result">
+                        <col class="sif-mooc-col-link">
+                    </colgroup>
+                    {% elif sif_layout_preset == 'home_visit_form' %}
+                    <colgroup>
+                        <col class="sif-hv-col-sr">
+                        <col class="sif-hv-col-sem">
+                        <col class="sif-hv-col-date">
+                        <col class="sif-hv-col-time">
+                        <col class="sif-hv-col-rel">
+                        <col class="sif-hv-col-reason">
+                        <col class="sif-hv-col-resp">
+                        <col class="sif-hv-col-psign">
+                        <col class="sif-hv-col-frem">
+                        <col class="sif-hv-col-fsign">
+                    </colgroup>
+                    {% endif %}
+                    <tbody>
+                    {% for row in selected_rows %}
+                        {% if selected_section.is_phone_merge and not row.row_kind %}
+                            {% with sr_text=row.cells.0.text|default:"" %}
+                            <tr class="sif-phone-data-row{% if row|sif_row_has_any_key:important_field_keys %} important-row{% endif %}" data-phone-sr="{{ sr_text|striptags }}">
+                            {% endwith %}
+                        {% else %}
+                            <tr{% if row.row_kind %}{% if sif_layout_preset == 'project_seminar' or sif_layout_preset == 'internship_details' or sif_layout_preset == 'placement_details' or sif_layout_preset == 'fees_data' or sif_layout_preset == 'home_visit_form' or sif_is_form_fit %} class="sif-excel-row sif-excel-row--{{ row.row_kind }}{% if row|sif_row_has_any_key:important_field_keys %} important-row{% endif %}"{% elif row|sif_row_has_any_key:important_field_keys %} class="important-row"{% endif %}{% elif row|sif_row_has_any_key:important_field_keys %} class="important-row"{% endif %}>
+                        {% endif %}
+                        {% for cell in row.cells %}
+                            {% if cell.skip %}
+                            {% else %}
+                                {% if cell.editable %}
+                                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}" class="value-cell{% if cell.c %} sif-excel-col-{{ cell.c }}{% endif %}{% if cell.c == 1 %} sif-excel-col-a{% endif %}{% if cell.key in important_field_keys %} important-field{% endif %}">
+                                    {% if sif_layout_preset == 'mooc_family' and 'mooc' in selected_section.key and cell.c == 9 %}
+                                    <input type="url" name="field_{% firstof cell.form_name cell.key %}" value="{{ cell.value }}"
+                                           class="form-control" maxlength="2048" autocomplete="off" inputmode="url"
+                                           {% if is_page_locked and not is_page_unlocked %}readonly{% endif %}
+                                           placeholder="https://…"
+                                           aria-label="Field {% firstof cell.form_name cell.key %}">
+                                    {% with href=cell.value|sif_external_http_url %}
+                                    {% if href %}
+                                    <div class="small mt-1"><a href="{{ href }}" target="_blank" rel="noopener noreferrer">link</a></div>
+                                    {% endif %}
+                                    {% endwith %}
+                                    {% else %}
+                                    <input type="text" name="field_{% firstof cell.form_name cell.key %}" value="{{ cell.value }}"
+                                           class="form-control" maxlength="{% if cell.key in aadhar_field_keys %}12{% elif cell.key in mobile10_field_keys %}10{% else %}500{% endif %}" autocomplete="off"
+                                           {% if is_page_locked and not is_page_unlocked %}readonly{% endif %}
+                                           {% if cell.key in aadhar_field_keys %}pattern="\d{12}" inputmode="numeric" title="Aadhar number must be exactly 12 digits." data-validate="aadhar"{% elif cell.key in mobile10_field_keys %}pattern="\d{10}" inputmode="numeric" title="Mobile number must be exactly 10 digits." data-validate="mobile10"{% endif %}
+                                           aria-label="Field {% firstof cell.form_name cell.key %}">
+                                    {% endif %}
+                                </td>
+                                {% elif cell.has_border or cell.text %}
+                                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}" class="{% if cell.text %}label-cell{% else %}plain-cell{% endif %}{% if cell.c %} sif-excel-col-{{ cell.c }}{% endif %}{% if cell.c == 1 %} sif-excel-col-a{% endif %}{% if cell.key in important_field_keys %} important-label{% endif %}">{{ cell.text }}</td>
+                                {% else %}
+                                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}" class="blank-cell{% if cell.c %} sif-excel-col-{{ cell.c }}{% endif %}{% if cell.c == 1 %} sif-excel-col-a{% endif %}">{{ cell.text }}</td>
+                                {% endif %}
+                            {% endif %}
+                        {% endfor %}
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="sif-action-bar">
+                {% if not is_page_locked or is_page_unlocked %}
+                <button type="submit" name="action" value="save" class="btn btn-primary px-4">
+                    <i class="fas fa-save me-1"></i>Save this page
+                </button>
+                {% endif %}
+                {% if sif_show_fetch_db %}
+                {% if selected_section_sem_no %}
+                <label class="small text-muted mb-0 ms-2">Semester for fetch:</label>
+                <select name="fetch_semester" class="form-select form-select-sm" style="max-width: 120px;">
+                    {% for opt in marksheet_semester_options %}
+                    <option value="{{ opt.value }}" {% if opt.value == selected_section_sem_no %}selected{% endif %}>{{ opt.label }}</option>
+                    {% endfor %}
+                </select>
+                {% endif %}
+                <button type="submit" name="action" value="fetch" class="btn btn-outline-secondary" {% if is_page_locked and not is_page_unlocked %}disabled{% endif %}>
+                    <i class="fas fa-download me-1"></i>Fetch from DB
+                </button>
+                {% endif %}
+                {% if not is_page_locked or is_page_unlocked %}
+                <button type="submit" name="action" value="delete_section" class="btn btn-outline-danger ms-auto"
+                        onclick="return confirm('Delete all saved answers for this page?');">
+                    <i class="fas fa-trash-alt me-1"></i>Clear data
+                </button>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+
+    <p class="sif-foot-note mb-0">
+        <i class="fas fa-circle-info me-1"></i>
+        There is no auto-save — click <strong>Save this page</strong> to persist changes. {% if selected_section.is_phone_merge %}This combined phone-call section updates every underlying workbook sheet; use the page navigator for ten rows at a time.{% else %}Saving only updates the current sheet.{% endif %} Use <strong>Jump to page</strong> or the card grid to switch sheets.
+    </p>
+
+</div>
+</div>
+<script>
+(function () {
+    var MSG_AADHAR = 'Aadhar number must be exactly 12 digits.';
+    var MSG_MOBILE = 'Mobile number must be exactly 10 digits.';
+    var REQ_FIELD_MSG = 'This field is required.';
+    var selectedSectionKey = '{{ selected_section.key|escapejs }}';
+    var sifAdmissionDitto = {{ sif_admission_ditto_ui|yesno:"true,false" }};
+    var blueExclusions = {
+        '1_personal_info1_l': { '12': true, '16': true, '17': true },
+        '4_personal_info4_r': { '96': true }
+    };
+    var importantSnippets = [
+        'l j u enrollment no',
+        "student's first name",
+        "student's middle name",
+        "student's surname",
+        'gender ( male / female )',
+        'aadhar card no',
+        "student's abc id",
+        'date of birth',
+        "student's mobile no",
+        'residential landline no',
+        "father's full name",
+        "father's mobile no",
+        "mother's full name",
+        'as per hsc',
+    ];
+{% include 'core/includes/sif_admission_portal_field_enhancements.js.inc' %}
+    // Marksheet formula rows: highlight inserted numeric marks inside label text.
+    if ((selectedSectionKey || '').toLowerCase().indexOf('marksheet') !== -1) {
+        document.querySelectorAll('.sif-table td.label-cell').forEach(function (td) {
+            var src = td.textContent || '';
+            if (!src) { return; }
+            if (src.indexOf('Attendance Bonus') === -1 && src.indexOf('Extra ') === -1 && src.indexOf('Bonus Deduction') === -1) {
+                return;
+            }
+            var html = src
+                .replace(/Attendance Bonus\s*\(\s*([0-9]+(?:\.[0-9]+)?)\s*Marks\s*\)/gi, function (_m, n) {
+                    return 'Attendance Bonus ( <span class=\"sif-formula-mark-badge\">' + n + ' Marks</span> )';
+                })
+                .replace(/Extra\s+([0-9]+(?:\.[0-9]+)?)\s+Marks/gi, function (_m, n) {
+                    return 'Extra <span class=\"sif-formula-mark-badge\">' + n + ' Marks</span>';
+                })
+                .replace(/Bonus Deduction\s*\(\s*([0-9]+(?:\.[0-9]+)?)\s*Marks\s*\)/gi, function (_m, n) {
+                    return 'Bonus Deduction ( <span class=\"sif-formula-mark-badge\">' + n + ' Marks</span> )';
+                });
+            if (html !== src) {
+                td.innerHTML = html;
+            }
+        });
+
+        // Marks thresholds on marksheet grid:
+        // T-1/T-2/T-3 < 9, T-4 < 18, Final Total < 35, Attendance < 80 -> red cell.
+        var parseCellNumber = function (td) {
+            if (!td) { return null; }
+            var inp = td.querySelector('input.form-control');
+            var raw = inp ? inp.value : (td.querySelector('.sif-view-chip') ? td.querySelector('.sif-view-chip').textContent : td.textContent);
+            raw = (raw || '').replace(/,/g, '').trim();
+            if (!raw || raw === '-' || raw === '—') { return null; }
+            var v = parseFloat(raw);
+            return Number.isFinite(v) ? v : null;
+        };
+        var columnHasLabel = function (colNo, needleRegex) {
+            var hit = false;
+            document.querySelectorAll('.sif-table td.label-cell.sif-excel-col-' + colNo).forEach(function (td) {
+                var t = ((td.textContent || '').replace(/\s+/g, ' ').trim()).toLowerCase();
+                if (needleRegex.test(t)) { hit = true; }
+            });
+            return hit;
+        };
+        var col9IsAttendance = columnHasLabel(9, /attend/);
+        document.querySelectorAll('.sif-table tbody tr').forEach(function (tr) {
+            var cells = tr.querySelectorAll('td');
+            if (!cells || !cells.length) { return; }
+            var isDataLike = false;
+            cells.forEach(function (td) {
+                if (td.classList.contains('value-cell')) { isDataLike = true; }
+            });
+            if (!isDataLike) { return; }
+            var check = function (colNo, threshold) {
+                var td = tr.querySelector('td.sif-excel-col-' + colNo + '.value-cell');
+                if (!td) { return; }
+                var v = parseCellNumber(td);
+                if (v !== null && v < threshold) {
+                    td.classList.add('sif-low-mark-cell');
+                } else {
+                    td.classList.remove('sif-low-mark-cell');
+                }
+            };
+            check(3, 9);    // T-1 CCE
+            check(4, 9);    // T-2 CCE
+            check(5, 9);    // T-3 CCE
+            check(6, 18);   // T-4 SEE
+            check(8, 35);   // Final Total
+            // Some workbook variants place SPI in col-9. Only apply this threshold
+            // when col-9 header actually belongs to Attendance.
+            if (col9IsAttendance) {
+                check(9, 80);   // Attendance %
+            } else {
+                var td9 = tr.querySelector('td.sif-excel-col-9.value-cell');
+                if (td9) { td9.classList.remove('sif-low-mark-cell'); }
+            }
+        });
+    }
+
+    document.querySelectorAll('select.sif-page-jump-select').forEach(function (jump) {
+        jump.addEventListener('change', function () {
+            var v = this.value;
+            if (!v) { return; }
+            // Phone-call sub-pages encode "<section_key>|<page>" so we can carry
+            // the optional ?page=N param through the Jump-to-page select.
+            var pipeIdx = v.indexOf('|');
+            var section = pipeIdx === -1 ? v : v.substring(0, pipeIdx);
+            var subPage = pipeIdx === -1 ? '' : v.substring(pipeIdx + 1);
+            var url = '?section=' + encodeURIComponent(section);
+            if (subPage) { url += '&page=' + encodeURIComponent(subPage); }
+            window.location.href = url;
+        });
+    });
+    var filter = document.getElementById('sif-nav-filter');
+    var grid = document.getElementById('sif-nav-grid');
+    if (filter && grid) {
+        filter.addEventListener('input', function () {
+            var q = (this.value || '').trim().toLowerCase();
+            grid.querySelectorAll('a.sif-nav-btn').forEach(function (a) {
+                var hay = (a.getAttribute('data-sif-search') || '').toLowerCase();
+                a.style.display = !q || hay.indexOf(q) !== -1 ? '' : 'none';
+            });
+        });
+    }
+    var btn = document.querySelector('.sif-nav-btn.is-active');
+    if (btn && btn.scrollIntoView) {
+        btn.scrollIntoView({ block: 'nearest' });
+    }
+
+    // Phone-call merged view: when ?page=N is set, only show the 10 rows
+    // that belong to that page (matching the printed/downloaded SIF page).
+    // Rows outside the active range are hidden — their <input> values are
+    // still part of the form and will be saved as usual; we just hide them
+    // visually so the editor matches what gets printed on each page.
+    {% if selected_section.is_phone_merge %}
+    (function () {
+        var perPage = parseInt('{{ sif_phone_entries_per_page|default:"10" }}', 10) || 10;
+        var subPage = parseInt('{{ selected_phone_sub_page|default:"1" }}', 10) || 1;
+        var firstSr = (subPage - 1) * perPage + 1;
+        var lastSr = subPage * perPage;
+        var rows = document.querySelectorAll('tr.sif-phone-data-row');
+        var anchor = null;
+        rows.forEach(function (r) {
+            var sr = parseInt(r.getAttribute('data-phone-sr') || '0', 10) || 0;
+            if (sr >= firstSr && sr <= lastSr) {
+                r.classList.add('sif-phone-data-row--active');
+                if (anchor === null) { anchor = r; }
+            } else {
+                // Hide rows that belong to other pages (their inputs still
+                // submit with the form, only the visual rendering is hidden).
+                r.style.display = 'none';
+            }
+        });
+        if (anchor) {
+            window.setTimeout(function () {
+                try {
+                    anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                } catch (e) {
+                    anchor.scrollIntoView();
+                }
+            }, 60);
+        }
+    })();
+    {% endif %}
+
+})();
+</script>
+{% endblock %}

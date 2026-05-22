@@ -1,0 +1,292 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>View SIF · {{ student.roll_no }}</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+<style>
+{% include "core/includes/admission_sif_pdf_common_styles.html" %}
+</style>
+<style>
+{% include "core/faculty/sif_full_pdf_styles.inc.html" %}
+</style>
+<style>
+    html { scroll-padding-top: 72px; }
+    body.sif-full-web-view {
+        margin: 0;
+        background: #cbd5e1;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    }
+    .sif-web-view-bar {
+        position: sticky;
+        top: 0;
+        z-index: 10000;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.65rem 1rem;
+        padding: 0.55rem 1rem;
+        background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+        color: #f8fafc;
+        border-bottom: 2px solid #020617;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.35);
+    }
+    .sif-web-view-bar a {
+        color: #e2e8f0;
+        font-weight: 600;
+        text-decoration: none;
+        padding: 0.35rem 0.65rem;
+        border-radius: 6px;
+        border: 1px solid rgba(248, 250, 252, 0.25);
+        font-size: 0.85rem;
+    }
+    .sif-web-view-bar a:hover { background: rgba(248, 250, 252, 0.12); color: #fff; }
+    .sif-web-view-bar label { font-size: 0.8rem; font-weight: 600; color: #cbd5e1; display: flex; align-items: center; gap: 0.4rem; }
+    .sif-web-view-bar select {
+        min-width: min(320px, 72vw);
+        max-width: 92vw;
+        padding: 0.35rem 0.5rem;
+        border-radius: 6px;
+        border: 1px solid #64748b;
+        font-size: 0.85rem;
+        background: #fff;
+        color: #0f172a;
+    }
+    .sif-web-view-hint {
+        margin: 0;
+        padding: 0.4rem 1rem;
+        font-size: 0.8rem;
+        background: #fef3c7;
+        color: #78350f;
+        border-bottom: 1px solid #fcd34d;
+    }
+    .sif-web-view-portrait {
+        max-width: 210mm;
+        margin: 0 auto;
+        padding: 1rem 0.5rem 2rem;
+        background: #f1f5f9;
+    }
+    .sif-web-view-portrait-inner {
+        background: transparent;
+        box-shadow: none;
+        padding: 0;
+    }
+    .sif-web-view-land-wrap {
+        background: #94a3b8;
+        padding: 1rem 0.5rem 3rem;
+    }
+    .sif-web-view-land-inner {
+        max-width: 297mm;
+        margin: 0 auto;
+        background: transparent;
+        box-shadow: none;
+        padding: 0;
+    }
+    @media screen {
+        /* Render every workbook block as an individual paper page in web view. */
+        .sif-full-web-view .sif-web-view-portrait-inner .block,
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section {
+            background: #fff;
+            box-shadow: 0 8px 26px rgba(15, 23, 42, 0.16);
+            border: 1px solid #d1d5db;
+            margin: 0 auto 1.5rem;
+        }
+        .sif-full-web-view .sif-web-view-portrait-inner .block {
+            width: 210mm;
+            min-height: 297mm;
+            padding: 8px 10px 12px;
+            box-sizing: border-box;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section {
+            width: 297mm;
+            min-height: 210mm;
+            padding: 4px 6px 10px;
+            box-sizing: border-box;
+            page-break-before: auto !important;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section--first {
+            margin-top: 0.35rem;
+        }
+        .sif-full-web-view .sif-web-view-portrait-inner .block:last-child,
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section:last-child {
+            margin-bottom: 0;
+        }
+        /* Semester color coding (row-level): Sem-1..Sem-8 / I..VIII. */
+        .sif-full-web-view tr.sif-sem-row[data-sem="1"] > td { background: #dbeafe !important; }
+        .sif-full-web-view tr.sif-sem-row[data-sem="2"] > td { background: #dcfce7 !important; }
+        .sif-full-web-view tr.sif-sem-row[data-sem="3"] > td { background: #fef3c7 !important; }
+        .sif-full-web-view tr.sif-sem-row[data-sem="4"] > td { background: #fee2e2 !important; }
+        .sif-full-web-view tr.sif-sem-row[data-sem="5"] > td { background: #f3e8ff !important; }
+        .sif-full-web-view tr.sif-sem-row[data-sem="6"] > td { background: #cffafe !important; }
+        .sif-full-web-view tr.sif-sem-row[data-sem="7"] > td { background: #ede9fe !important; }
+        .sif-full-web-view tr.sif-sem-row[data-sem="8"] > td { background: #fce7f3 !important; }
+        .sif-full-web-view tr.sif-sem-row > td {
+            transition: background-color 0.15s ease-in-out;
+        }
+        .sif-full-web-view .sif-formula-mark-badge {
+            display: inline-block;
+            padding: 0.05rem 0.35rem;
+            border-radius: 0.4rem;
+            margin: 0 0.08rem;
+            font-weight: 800;
+            color: #7f1d1d;
+            background: #fee2e2;
+            border: 1px solid #fecaca;
+        }
+        .sif-full-web-view td.value-cell.sif-low-mark-cell {
+            background: #fee2e2 !important;
+            color: #7f1d1d !important;
+            font-weight: 800 !important;
+        }
+    }
+</style>
+</head>
+<body class="sif-full-web-view">
+<header class="sif-web-view-bar" aria-label="SIF full view controls">
+    <a href="{{ sif_detail_back_url }}"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Back to editor</a>
+    <label for="sif-view-jump">Jump to section
+        <select id="sif-view-jump" aria-label="Jump to SIF section">
+            <option value="">— Choose —</option>
+            {% for item in view_section_nav %}
+            <option value="{{ item.anchor }}">{{ item.label }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <span style="flex:1"></span>
+    <a href="{{ sif_pdf_print_url }}" target="_blank" rel="noopener">Print PDF</a>
+    <a href="{{ sif_pdf_url }}">Download PDF</a>
+</header>
+<p class="sif-web-view-hint">Read-only preview — same layout and ordering as print / download. Use the list above to jump; scroll for the full form.</p>
+
+<section class="sif-web-view-portrait" aria-label="Portrait pages (workbook 1–4)">
+    <div class="sif-web-view-portrait-inner">
+        {% with blocks=portrait_ctx.blocks admission_sif_form_title=portrait_ctx.admission_sif_form_title admission_sif_page_total=portrait_ctx.admission_sif_page_total %}
+        {% include "core/includes/admission_sif_pdf_blocks_inner.html" %}
+        {% endwith %}
+    </div>
+</section>
+
+<section class="sif-web-view-land-wrap" aria-label="Landscape sections (workbook 5 onward)">
+    <div class="sif-web-view-land-inner">
+        {% include "core/faculty/sif_full_pdf_body_inner.html" %}
+    </div>
+</section>
+
+<script>
+(function () {
+    var sel = document.getElementById('sif-view-jump');
+    if (sel) {
+        sel.addEventListener('change', function () {
+            var id = (sel.value || '').trim();
+            if (!id) return;
+            var el = document.getElementById(id);
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            try { history.replaceState(null, '', '#' + id); } catch (e) {}
+        });
+    }
+
+    var romanToSem = {
+        I: 1,
+        II: 2,
+        III: 3,
+        IV: 4,
+        V: 5,
+        VI: 6,
+        VII: 7,
+        VIII: 8
+    };
+    function detectSemFromText(raw) {
+        var txt = (raw || '').replace(/\u00a0/g, ' ').trim();
+        if (!txt) return null;
+        var up = txt.toUpperCase();
+        var m = up.match(/\bSEM(?:ESTER)?\s*[-:]?\s*(1|2|3|4|5|6|7|8|I|II|III|IV|V|VI|VII|VIII)\b/);
+        if (m) {
+            var tok = m[1];
+            return /^[1-8]$/.test(tok) ? parseInt(tok, 10) : (romanToSem[tok] || null);
+        }
+        if (up === 'VII-VIII' || up === 'VII / VIII') return 7;
+        // Tail pages sometimes keep only a compact sem token in the sem column.
+        if (/^[1-8]$/.test(up)) return parseInt(up, 10);
+        if (romanToSem[up]) return romanToSem[up];
+        return null;
+    }
+    function detectSemForRow(row) {
+        var cells = row.querySelectorAll('td, th');
+        for (var i = 0; i < cells.length; i++) {
+            var sem = detectSemFromText(cells[i].innerText);
+            if (sem) return sem;
+        }
+        return null;
+    }
+    var rows = document.querySelectorAll('.sif-full-web-view .sif-web-view-land-inner .sif-pdf-table tr');
+    rows.forEach(function (row) {
+        if (row.classList.contains('sif-excel-row--title') || row.classList.contains('sif-excel-row--colhead') || row.classList.contains('sif-excel-row--footer')) return;
+        var sem = detectSemForRow(row);
+        if (!sem) return;
+        row.classList.add('sif-sem-row');
+        row.setAttribute('data-sem', String(sem));
+    });
+
+    // Marksheet formula badges + low-score highlighting (same thresholds as editor view).
+    document.querySelectorAll('.sif-full-web-view .sif-pdf-table td.label-cell').forEach(function (td) {
+        var src = td.innerHTML || '';
+        var html = src
+            .replace(/Attendance Bonus\s*\(\s*([0-9]+(?:\.[0-9]+)?)\s*Marks\s*\)/gi, function (_m, n) {
+                return 'Attendance Bonus ( <span class="sif-formula-mark-badge">' + n + ' Marks</span> )';
+            })
+            .replace(/Extra\s+([0-9]+(?:\.[0-9]+)?)\s+Marks/gi, function (_m, n) {
+                return 'Extra <span class="sif-formula-mark-badge">' + n + ' Marks</span>';
+            })
+            .replace(/Bonus Deduction\s*\(\s*([0-9]+(?:\.[0-9]+)?)\s*Marks\s*\)/gi, function (_m, n) {
+                return 'Bonus Deduction ( <span class="sif-formula-mark-badge">' + n + ' Marks</span> )';
+            });
+        if (html !== src) { td.innerHTML = html; }
+    });
+    var parseCellNumber = function (td) {
+        if (!td) { return null; }
+        var raw = (td.textContent || '').replace(/,/g, '').trim();
+        if (!raw || raw === '-' || raw === '—') { return null; }
+        var v = parseFloat(raw);
+        return Number.isFinite(v) ? v : null;
+    };
+    var columnHasLabel = function (colNo, needleRegex) {
+        var hit = false;
+        document.querySelectorAll('.sif-full-web-view .sif-pdf-table td.label-cell.sif-excel-col-' + colNo).forEach(function (td) {
+            var t = ((td.textContent || '').replace(/\s+/g, ' ').trim()).toLowerCase();
+            if (needleRegex.test(t)) { hit = true; }
+        });
+        return hit;
+    };
+    var col9IsAttendance = columnHasLabel(9, /attend/);
+    document.querySelectorAll('.sif-full-web-view .sif-pdf-table tbody tr').forEach(function (tr) {
+        var hasValueCell = tr.querySelector('td.value-cell');
+        if (!hasValueCell) { return; }
+        var check = function (colNo, threshold) {
+            var td = tr.querySelector('td.sif-excel-col-' + colNo + '.value-cell');
+            if (!td) { return; }
+            var v = parseCellNumber(td);
+            if (v !== null && v < threshold) {
+                td.classList.add('sif-low-mark-cell');
+            } else {
+                td.classList.remove('sif-low-mark-cell');
+            }
+        };
+        check(3, 9);
+        check(4, 9);
+        check(5, 9);
+        check(6, 18);
+        check(8, 35);
+        if (col9IsAttendance) {
+            check(9, 80);
+        } else {
+            var td9 = tr.querySelector('td.sif-excel-col-9.value-cell');
+            if (td9) { td9.classList.remove('sif-low-mark-cell'); }
+        }
+    });
+
+})();
+</script>
+</body>
+</html>
