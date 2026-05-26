@@ -4858,14 +4858,17 @@ def _dr_vacated_slot_info_by_faculty(dept, d, pref):
         ln = _lecture_display_number(dept, adj.batch, d, adj.time_slot)
         if not (1 <= ln <= DR_FIXED_LECTURE_ROWS):
             continue
-        sub = adj.new_subject
-        if not sub:
-            _nf, sub = _dr_get_faculty_subject_slot_prefetch(d, adj.batch, adj.time_slot, pref)
+        tsn = _dr_norm_slot_ts(adj.time_slot)
+        sl = pref['slot_by_batch_ts'].get((adj.batch_id, tsn))
+        orig_sub = sl.subject if sl else None
+        if not orig_sub:
+            orig_sub = adj.new_subject
+        if not orig_sub:
+            _nf, orig_sub = _dr_get_faculty_subject_slot_prefetch(d, adj.batch, adj.time_slot, pref)
         out[of.id][ln] = {
             'div': adj.batch.name,
-            'sub_name': (sub.name if sub else ''),
+            'sub_name': (orig_sub.name if orig_sub else ''),
             'proxy': (nf.short_name or '')[:20],
-            'proxy_faculty': nf,
         }
     for m in pref.get('merges_guest_vacate') or ():
         gf = m.guest_original_faculty
@@ -4880,7 +4883,6 @@ def _dr_vacated_slot_info_by_faculty(dept, d, pref):
             'div': m.guest_batch.name,
             'sub_name': (sub.name if sub else ''),
             'proxy': (hf.short_name if hf else '')[:20],
-            'proxy_faculty': hf,
         }
     return out
 
@@ -4894,9 +4896,8 @@ def _dr_apply_vacated_row_fields(row_dict, fac_id, lec_i, vac_info):
     row_dict['div'] = info.get('div', '')
     row_dict['sub_name'] = info.get('sub_name', '')
     row_dict['proxy'] = info.get('proxy', '')
-    pf = info.get('proxy_faculty')
-    if pf:
-        row_dict['initials'] = (pf.short_name or row_dict.get('initials', ''))[:20]
+    row_dict['lecture_type'] = 'PTL'
+    row_dict['dr_base_lecture_code'] = DrEffectiveLoadRule.LECTURE_PTL
 
 
 def _dr_week_dates_range_label(week_dates):
@@ -5834,10 +5835,11 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
             ws.cell(data_row, 5, value='' if is_blank else r['course'])
             ws.cell(data_row, 6, value=r['dept'])
             ws.cell(data_row, 7, value=r['sem'])
-            ws.cell(data_row, 8, value='' if is_blank else r['div'])
-            ws.cell(data_row, COL_SUB, value='' if is_blank else r['sub_name'])
-            ws.cell(data_row, COL_LT, value=lt_disp)
-            ws.cell(data_row, COL_PROXY, value='' if is_blank else r['proxy'])
+            show_vacated_info = bool(r.get('is_blank_reassigned'))
+            ws.cell(data_row, 8, value=r['div'] if (not is_blank or show_vacated_info) else '')
+            ws.cell(data_row, COL_SUB, value=r['sub_name'] if (not is_blank or show_vacated_info) else '')
+            ws.cell(data_row, COL_LT, value=lt_disp if not is_blank else (r.get('lecture_type') or ''))
+            ws.cell(data_row, COL_PROXY, value=r['proxy'] if (not is_blank or show_vacated_info) else '')
             ws.cell(data_row, COL_PRESENT, value='' if is_blank else r['present'])
             ws.cell(data_row, COL_TOTAL, value='' if is_blank else r['total'])
             ws.cell(data_row, COL_EFF, value='' if is_blank else r['eff'])
@@ -5846,12 +5848,9 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
                     continue
                 cell = ws.cell(data_row, col)
                 cell.border = thin
-                if col == COL_NAME:
+                if col in (1, COL_NAME):
                     cell.fill = band_fill
-                    if is_blank:
-                        cell.font = faculty_name_cell_font
-                    else:
-                        cell.font = faculty_name_cell_font
+                    cell.font = num_font if col == 1 else faculty_name_cell_font
                 elif is_blank:
                     cell.font = reassigned_blank_font if r.get('is_blank_reassigned') else data_font
                     cell.fill = reassigned_blank_row_fill if r.get('is_blank_reassigned') else band_fill
@@ -5868,7 +5867,7 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
                     else:
                         cell.font = present_missing_font
                     cell.fill = row_fill
-                elif col in (1, 3, COL_TOTAL, COL_EFF, COL_DAY_TOTAL):
+                elif col in (3, COL_TOTAL, COL_EFF, COL_DAY_TOTAL):
                     if is_mass_bunk:
                         cell.font = mass_bunk_num_font
                     elif is_ex:
