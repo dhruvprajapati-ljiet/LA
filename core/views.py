@@ -4833,23 +4833,79 @@ def _dr_vacated_timetable_lec_nums_by_faculty(dept, d, pref):
     out = defaultdict(set)
     if not dept or not d or not pref:
         return out
+    for fac_id, slots in _dr_vacated_slot_info_by_faculty(dept, d, pref).items():
+        out[fac_id].update(slots.keys())
+    return out
+
+
+def _dr_vacated_slot_info_by_faculty(dept, d, pref):
+    """
+    Original faculty → lec no (1–5) → DIV / subject / proxy for slots taught by someone else.
+    Shown on vacated (red) DR rows under the original teacher's block.
+    """
+    from collections import defaultdict
+
+    out = defaultdict(dict)
+    if not dept or not d or not pref:
+        return out
     for adj in pref.get('adj_by_batch_ts', {}).values():
         of = adj.original_faculty
-        if not of or not getattr(adj, 'batch_id', None):
+        nf = adj.new_faculty
+        if not of or not nf or not getattr(adj, 'batch_id', None):
             continue
         if adj.batch.department_id != dept.id:
             continue
         ln = _lecture_display_number(dept, adj.batch, d, adj.time_slot)
-        if 1 <= ln <= DR_FIXED_LECTURE_ROWS:
-            out[of.id].add(ln)
+        if not (1 <= ln <= DR_FIXED_LECTURE_ROWS):
+            continue
+        sub = adj.new_subject
+        if not sub:
+            _nf, sub = _dr_get_faculty_subject_slot_prefetch(d, adj.batch, adj.time_slot, pref)
+        out[of.id][ln] = {
+            'div': adj.batch.name,
+            'sub_name': (sub.name if sub else ''),
+            'proxy': (nf.short_name or '')[:20],
+            'proxy_faculty': nf,
+        }
     for m in pref.get('merges_guest_vacate') or ():
         gf = m.guest_original_faculty
         if not gf:
             continue
         ln = _lecture_display_number(dept, m.guest_batch, d, m.guest_time_slot)
-        if 1 <= ln <= DR_FIXED_LECTURE_ROWS:
-            out[gf.id].add(ln)
+        if not (1 <= ln <= DR_FIXED_LECTURE_ROWS):
+            continue
+        hf, hs = _dr_get_faculty_subject_slot_prefetch(d, m.host_batch, m.host_time_slot, pref)
+        sub = m.guest_original_subject or hs
+        out[gf.id][ln] = {
+            'div': m.guest_batch.name,
+            'sub_name': (sub.name if sub else ''),
+            'proxy': (hf.short_name if hf else '')[:20],
+            'proxy_faculty': hf,
+        }
     return out
+
+
+def _dr_apply_vacated_row_fields(row_dict, fac_id, lec_i, vac_info):
+    if not row_dict.get('is_blank') or not row_dict.get('is_blank_reassigned'):
+        return
+    info = (vac_info or {}).get(fac_id, {}).get(lec_i, {})
+    if not info:
+        return
+    row_dict['div'] = info.get('div', '')
+    row_dict['sub_name'] = info.get('sub_name', '')
+    row_dict['proxy'] = info.get('proxy', '')
+    pf = info.get('proxy_faculty')
+    if pf:
+        row_dict['initials'] = (pf.short_name or row_dict.get('initials', ''))[:20]
+
+
+def _dr_week_dates_range_label(week_dates):
+    dates = sorted({d for d in (week_dates or []) if d})
+    if not dates:
+        return ''
+    if len(dates) == 1:
+        return dates[0].strftime('%d-%b-%Y')
+    return f'{dates[0].strftime("%d-%b-%Y")} to {dates[-1].strftime("%d-%b-%Y")}'
 
 
 def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
@@ -4863,6 +4919,7 @@ def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
     out = []
     dr = DR_FIXED_LECTURE_ROWS
     vac_by_fac = _dr_vacated_timetable_lec_nums_by_faculty(dept, d, pref)
+    vac_info = _dr_vacated_slot_info_by_faculty(dept, d, pref)
     for _fac_id, group in groupby(sorted_rows, key=lambda r: r['faculty'].id):
         group = list(group)
         fac = group[0]['faculty']
@@ -4920,6 +4977,7 @@ def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
                 else:
                     row['is_blank'] = False
                     row.pop('is_blank_reassigned', None)
+                _dr_apply_vacated_row_fields(row, fac.id, i, vac_info)
                 out.append(row)
                 attached = [
                     m for m in merged_only
@@ -4934,7 +4992,7 @@ def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
                     out.append(mr)
             else:
                 vac = vac_by_fac.get(fac.id, set())
-                out.append({
+                blank_row = {
                     'faculty': fac,
                     'batch': None,
                     'subject': None,
@@ -4956,7 +5014,9 @@ def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
                     'is_extra_lecture': False,
                     'is_blank': True,
                     'is_blank_reassigned': i in vac,
-                })
+                }
+                _dr_apply_vacated_row_fields(blank_row, fac.id, i, vac_info)
+                out.append(blank_row)
         leftovers = [m for m in merged_only if id(m) not in attached_merge_ids]
         for mrow in sorted(leftovers, key=lambda x: (int(x.get('merge_anchor_lec_no') or 99), x['batch'].name if x.get('batch') else '')):
             anchor = int(mrow.get('merge_anchor_lec_no') or 0)
@@ -5643,7 +5703,16 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
                 })
         if support_only_rows:
             rows.extend(support_only_rows)
-    ncols = 20
+    ncols = 19
+    COL_NAME = 2
+    COL_SUB = 9
+    COL_LT = 10
+    COL_PROXY = 11
+    COL_PRESENT = 12
+    COL_TOTAL = 13
+    COL_DS_TIME, COL_DS_H = 14, 15
+    COL_PS_TIME, COL_PS_H = 16, 17
+    COL_EFF, COL_DAY_TOTAL = 18, 19
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
     c = ws.cell(1, 1, value=f'COLLEGE NAME : {college_name}')
     c.font = title_font
@@ -5665,22 +5734,22 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
 
     hdrs = [
         'Sr No', 'Name of Faculty', 'Lec. No', 'Faculty Initials',
-        'Course (UG/PG)', 'Dept', 'SEM (Roman)', 'Div', 'Batch', 'Sub.', 'Lecture type', 'Faculty Initials for Proxy',
+        'Course (UG/PG)', 'Dept', 'SEM (Roman)', 'Div', 'Sub.', 'Lecture type', 'Faculty Initials for Proxy',
         'No. of Students Present', 'Total Students',
         'Doubt solving timing', 'Doubt solving eff. (h)',
         'Project solving timing', 'Project solving eff. (h)',
-        'Effective Load', "Today's Eff. Load Alloted",
+        'Effective Load', "Today's Eff. Load Taken",
     ]
     for col, h in enumerate(hdrs, start=1):
         cell = ws.cell(4, col, value=h)
         cell.font = hdr_font
         cell.border = thin
         cell.alignment = dr_cell_align
-        if col >= 12 and col <= 13:
+        if col >= COL_PRESENT and col <= COL_TOTAL:
             cell.fill = present_fill
-        elif col in (15, 16, 17, 18):
+        elif col in (COL_DS_TIME, COL_DS_H, COL_PS_TIME, COL_PS_H):
             cell.fill = ds_fill
-        elif col in (19, 20):
+        elif col in (COL_EFF, COL_DAY_TOTAL):
             cell.fill = eff_fill
 
     if not rows:
@@ -5691,8 +5760,8 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
         msg.font = data_font
         msg.alignment = dr_cell_align
         for col_letter, w in zip(
-            'ABCDEFGHIJKLMNOPQRST',
-            (6, 38, 8, 10, 8, 12, 8, 10, 8, 22, 8, 12, 12, 10, 18, 11, 18, 11, 10, 12),
+            'ABCDEFGHIJKLMNOPQRS',
+            (6, 38, 8, 10, 8, 12, 8, 10, 22, 8, 12, 12, 10, 18, 11, 18, 11, 10, 12),
         ):
             ws.column_dimensions[col_letter].width = w
         return
@@ -5759,31 +5828,34 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
                 else:
                     row_fill = band_fill
             ws.cell(data_row, 1, value=sr_fac)
-            ws.cell(data_row, 2, value=_dr_faculty_name_cell_text(r['faculty'], include_initials_line=True))
+            ws.cell(data_row, COL_NAME, value=_dr_faculty_name_cell_text(r['faculty'], include_initials_line=True))
             ws.cell(data_row, 3, value=r['lec_no'] if r['lec_no'] else r['lec_label'])
             ws.cell(data_row, 4, value=r['initials'])
             ws.cell(data_row, 5, value='' if is_blank else r['course'])
             ws.cell(data_row, 6, value=r['dept'])
             ws.cell(data_row, 7, value=r['sem'])
             ws.cell(data_row, 8, value='' if is_blank else r['div'])
-            ws.cell(data_row, 9, value='')
-            ws.cell(data_row, 10, value='' if is_blank else r['sub_name'])
-            ws.cell(data_row, 11, value=lt_disp)
-            ws.cell(data_row, 12, value='' if is_blank else r['proxy'])
-            ws.cell(data_row, 13, value='' if is_blank else r['present'])
-            ws.cell(data_row, 14, value='' if is_blank else r['total'])
-            ws.cell(data_row, 19, value='' if is_blank else r['eff'])
+            ws.cell(data_row, COL_SUB, value='' if is_blank else r['sub_name'])
+            ws.cell(data_row, COL_LT, value=lt_disp)
+            ws.cell(data_row, COL_PROXY, value='' if is_blank else r['proxy'])
+            ws.cell(data_row, COL_PRESENT, value='' if is_blank else r['present'])
+            ws.cell(data_row, COL_TOTAL, value='' if is_blank else r['total'])
+            ws.cell(data_row, COL_EFF, value='' if is_blank else r['eff'])
             for col in range(1, ncols + 1):
-                if col in (15, 16, 17, 18, 20) and data_row > first_r:
+                if col in (COL_DS_TIME, COL_DS_H, COL_PS_TIME, COL_PS_H, COL_DAY_TOTAL) and data_row > first_r:
                     continue
                 cell = ws.cell(data_row, col)
                 cell.border = thin
-                if is_blank:
-                    if col == 2:
-                        cell.font = reassigned_blank_font if r.get('is_blank_reassigned') else faculty_name_cell_font
+                if col == COL_NAME:
+                    cell.fill = band_fill
+                    if is_blank:
+                        cell.font = faculty_name_cell_font
                     else:
-                        cell.font = reassigned_blank_font if r.get('is_blank_reassigned') else data_font
-                elif col == 13:
+                        cell.font = faculty_name_cell_font
+                elif is_blank:
+                    cell.font = reassigned_blank_font if r.get('is_blank_reassigned') else data_font
+                    cell.fill = reassigned_blank_row_fill if r.get('is_blank_reassigned') else band_fill
+                elif col == COL_PRESENT:
                     if r.get('attendance_filled'):
                         if is_mass_bunk:
                             cell.font = mass_bunk_num_font
@@ -5795,18 +5867,8 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
                             cell.font = num_font
                     else:
                         cell.font = present_missing_font
-                elif col == 2:
-                    if is_blank:
-                        cell.font = reassigned_blank_font if r.get('is_blank_reassigned') else faculty_name_cell_font
-                    elif is_mass_bunk:
-                        cell.font = Font(name='Calibri', size=12, bold=True, color='7F1D1D')
-                    elif is_ex:
-                        cell.font = Font(name='Calibri', size=12, bold=True, color='FFFFFF')
-                    elif is_ptl:
-                        cell.font = Font(name='Calibri', size=12, bold=True, color='006100')
-                    else:
-                        cell.font = faculty_name_cell_font
-                elif col in (1, 3, 14, 19, 20):
+                    cell.fill = row_fill
+                elif col in (1, 3, COL_TOTAL, COL_EFF, COL_DAY_TOTAL):
                     if is_mass_bunk:
                         cell.font = mass_bunk_num_font
                     elif is_ex:
@@ -5815,6 +5877,7 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
                         cell.font = ptl_num_font
                     else:
                         cell.font = num_font
+                    cell.fill = row_fill
                 else:
                     if is_mass_bunk:
                         cell.font = mass_bunk_data_font
@@ -5824,35 +5887,35 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
                         cell.font = ptl_data_font
                     else:
                         cell.font = data_font
-                cell.fill = row_fill
+                    cell.fill = row_fill
                 cell.alignment = dr_cell_align
             data_row += 1
         last_r = data_row - 1
         if last_r > first_r:
             ws.merge_cells(start_row=first_r, start_column=1, end_row=last_r, end_column=1)
-            ws.merge_cells(start_row=first_r, start_column=2, end_row=last_r, end_column=2)
-            ws.merge_cells(start_row=first_r, start_column=15, end_row=last_r, end_column=15)
-            ws.merge_cells(start_row=first_r, start_column=16, end_row=last_r, end_column=16)
-            ws.merge_cells(start_row=first_r, start_column=17, end_row=last_r, end_column=17)
-            ws.merge_cells(start_row=first_r, start_column=18, end_row=last_r, end_column=18)
-            ws.merge_cells(start_row=first_r, start_column=20, end_row=last_r, end_column=20)
-        ws.cell(first_r, 15, value=ds_info['timing'] or '—').fill = ds_fill
-        ws.cell(first_r, 15).font = Font(name='Calibri', size=12, bold=True)
-        ws.cell(first_r, 15).alignment = dr_cell_align
+            ws.merge_cells(start_row=first_r, start_column=COL_NAME, end_row=last_r, end_column=COL_NAME)
+            ws.merge_cells(start_row=first_r, start_column=COL_DS_TIME, end_row=last_r, end_column=COL_DS_TIME)
+            ws.merge_cells(start_row=first_r, start_column=COL_DS_H, end_row=last_r, end_column=COL_DS_H)
+            ws.merge_cells(start_row=first_r, start_column=COL_PS_TIME, end_row=last_r, end_column=COL_PS_TIME)
+            ws.merge_cells(start_row=first_r, start_column=COL_PS_H, end_row=last_r, end_column=COL_PS_H)
+            ws.merge_cells(start_row=first_r, start_column=COL_DAY_TOTAL, end_row=last_r, end_column=COL_DAY_TOTAL)
+        ws.cell(first_r, COL_DS_TIME, value=ds_info['timing'] or '—').fill = ds_fill
+        ws.cell(first_r, COL_DS_TIME).font = Font(name='Calibri', size=12, bold=True)
+        ws.cell(first_r, COL_DS_TIME).alignment = dr_cell_align
         ds_h_val = round(float(ds_info.get('hours') or 0), 2)
-        ds_h_cell = ws.cell(first_r, 16, value=ds_h_val)
+        ds_h_cell = ws.cell(first_r, COL_DS_H, value=ds_h_val)
         ds_h_cell.fill = ds_fill
         ds_h_cell.font = Font(name='Calibri', size=12, bold=True)
         ds_h_cell.alignment = dr_cell_align
-        ws.cell(first_r, 17, value=ps_info['timing'] or '—').fill = ds_fill
-        ws.cell(first_r, 17).font = Font(name='Calibri', size=12, bold=True)
-        ws.cell(first_r, 17).alignment = dr_cell_align
+        ws.cell(first_r, COL_PS_TIME, value=ps_info['timing'] or '—').fill = ds_fill
+        ws.cell(first_r, COL_PS_TIME).font = Font(name='Calibri', size=12, bold=True)
+        ws.cell(first_r, COL_PS_TIME).alignment = dr_cell_align
         ps_h_val = round(float(ps_info.get('hours') or 0), 2)
-        ps_h_cell = ws.cell(first_r, 18, value=ps_h_val)
+        ps_h_cell = ws.cell(first_r, COL_PS_H, value=ps_h_val)
         ps_h_cell.fill = ds_fill
         ps_h_cell.font = Font(name='Calibri', size=12, bold=True)
         ps_h_cell.alignment = dr_cell_align
-        tot_cell = ws.cell(first_r, 20, value=round(day_total, 2))
+        tot_cell = ws.cell(first_r, COL_DAY_TOTAL, value=round(day_total, 2))
         tot_cell.fill = eff_fill
         tot_cell.font = Font(name='Calibri', size=12, bold=True)
         tot_cell.alignment = dr_cell_align
@@ -5894,53 +5957,53 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
     total_allot_fill = PatternFill(start_color='F59E0B', end_color='F59E0B', fill_type='solid')
     total_allot_font = Font(name='Calibri', size=12, bold=True, color='78350F')
 
-    ws.merge_cells(start_row=tot_r, start_column=1, end_row=tot_r, end_column=10)
+    ws.merge_cells(start_row=tot_r, start_column=1, end_row=tot_r, end_column=COL_SUB)
     ctot = ws.cell(tot_r, 1, value='Grand total')
     ctot.font = total_lbl_font
     ctot.fill = total_lbl_fill
     ctot.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
     ctot.border = Border(top=grand_top, left=grand_side, bottom=grand_bottom, right=thin.right)
 
-    c11 = ws.cell(tot_r, 11, value=f'{grand_lecture_rows} lecture row(s)')
+    c11 = ws.cell(tot_r, COL_LT, value=f'{grand_lecture_rows} lecture row(s)')
     c11.font = total_lec_font
     c11.fill = total_lec_fill
     c11.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
     c11.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=thin.right)
 
-    for col in (12, 13, 14, 15, 17):
+    for col in (COL_PROXY, COL_PRESENT, COL_TOTAL, COL_DS_TIME, COL_PS_TIME):
         cell = ws.cell(tot_r, col, value='')
         cell.fill = total_mid_fill
         cell.font = total_mid_font
         cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
         cell.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=thin.right)
 
-    ds_tot = ws.cell(tot_r, 16, value=round(float(grand_doubt_h), 2))
+    ds_tot = ws.cell(tot_r, COL_DS_H, value=round(float(grand_doubt_h), 2))
     ds_tot.font = total_ds_font
     ds_tot.fill = total_ds_fill
     ds_tot.alignment = Alignment(horizontal='center', vertical='center')
     ds_tot.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=thin.right)
 
-    ps_tot = ws.cell(tot_r, 18, value=round(float(grand_project_h), 2))
+    ps_tot = ws.cell(tot_r, COL_PS_H, value=round(float(grand_project_h), 2))
     ps_tot.font = total_ps_font
     ps_tot.fill = total_ps_fill
     ps_tot.alignment = Alignment(horizontal='center', vertical='center')
     ps_tot.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=thin.right)
 
-    eff_tot = ws.cell(tot_r, 19, value=round(grand_eff, 2))
+    eff_tot = ws.cell(tot_r, COL_EFF, value=round(grand_eff, 2))
     eff_tot.font = total_eff_font
     eff_tot.fill = total_eff_fill
     eff_tot.alignment = Alignment(horizontal='center', vertical='center')
     eff_tot.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=thin.right)
 
-    allot_tot = ws.cell(tot_r, 20, value=round(grand_allotted, 2))
+    allot_tot = ws.cell(tot_r, COL_DAY_TOTAL, value=round(grand_allotted, 2))
     allot_tot.font = total_allot_font
     allot_tot.fill = total_allot_fill
     allot_tot.alignment = Alignment(horizontal='center', vertical='center')
     allot_tot.border = Border(top=grand_top, left=thin.left, bottom=grand_bottom, right=grand_side)
 
     for col_letter, w in zip(
-        'ABCDEFGHIJKLMNOPQRST',
-        (6, 38, 8, 10, 8, 12, 8, 10, 8, 22, 8, 12, 12, 10, 18, 11, 18, 11, 10, 12),
+        'ABCDEFGHIJKLMNOPQRS',
+        (6, 38, 8, 10, 8, 12, 8, 10, 22, 8, 12, 12, 10, 18, 11, 18, 11, 10, 12),
     ):
         ws.column_dimensions[col_letter].width = w
 
@@ -6249,7 +6312,8 @@ def _dr_write_combine_sheet(
     if title_line1 is None:
         title_line1 = 'WEEKLY REPORT — COMBINE'
     if subtitle_line3 is None:
-        subtitle_line3 = f'{_dr_phase_label(phase)} — Week {global_week_num} — Sem {sem} ({len(week_dates)} lecture day(s))'
+        week_range = _dr_week_dates_range_label(week_dates)
+        subtitle_line3 = f'{_dr_phase_label(phase)} — Week {global_week_num} — Sem {sem} ({week_range})'
 
     ncols = 13
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
@@ -6549,9 +6613,10 @@ def _dr_write_combine_sheet_departments(
     if title_line1 is None:
         title_line1 = 'WEEKLY REPORT — COMBINE'
     if subtitle_line3 is None:
+        week_range = _dr_week_dates_range_label(week_dates)
         subtitle_line3 = (
             f'{_dr_phase_label(phase)} — Week {global_week_num} — Sem {sem_calendar} '
-            f'({len(week_dates)} lecture day(s))'
+            f'({week_range})'
         )
 
     ncols = 13
@@ -6840,7 +6905,7 @@ def _build_daily_report_phase_workbook(dept, phase):
             title_line1='WEEKLY COMBINE',
             subtitle_line3=(
                 f'{_dr_phase_label(phase)} — Week {global_week_num} — Sem {sem} '
-                f'({len(week_dates)} lecture day(s))'
+                f'({_dr_week_dates_range_label(week_dates)})'
             ),
         )
         all_phase_dates.extend(week_dates)
@@ -6858,7 +6923,7 @@ def _build_daily_report_phase_workbook(dept, phase):
         title_line1='PHASE COMBINE — ALL WEEKS',
         subtitle_line3=(
             f'{_dr_phase_label(phase)} — Full phase — Sem {sem} '
-            f'({len(all_phase_dates)} lecture day(s), {len(weeks_in_phase)} week(s))'
+            f'({_dr_week_dates_range_label(all_phase_dates)}, {len(weeks_in_phase)} week(s))'
         ),
         hdr_lectures='Total lectures (phase)',
         hdr_overall='Phase overall effective',
@@ -6890,7 +6955,7 @@ def _build_daily_report_phases_range_workbook(dept, phases_included):
                 title_line1='WEEKLY COMBINE',
                 subtitle_line3=(
                     f'{_dr_phase_label(phase)} — Week {global_week_num} — Sem {sem} '
-                    f'({len(week_dates)} lecture day(s))'
+                    f'({_dr_week_dates_range_label(week_dates)})'
                 ),
             )
             all_range_dates.extend(week_dates)
@@ -6909,7 +6974,7 @@ def _build_daily_report_phases_range_workbook(dept, phases_included):
         title_line1='MULTI-PHASE COMBINE',
         subtitle_line3=(
             f'{label_range} — Sem {sem} '
-            f'({len(all_range_dates)} lecture day(s), {n_weeks} week(s))'
+            f'({_dr_week_dates_range_label(all_range_dates)}, {n_weeks} week(s))'
         ),
         hdr_lectures='Total lectures (range)',
         hdr_overall='Range overall effective',
@@ -14986,7 +15051,7 @@ def admin_faculty_teaching_ds_load_excel_detail(request):
             title_line1='WEEKLY COMBINE — COMBINED',
             subtitle_line3=(
                 f'Week-1 through Week-{last_gwn} — Sem {sem_calendar} — '
-                f'{len(all_range_dates)} lecture day(s), {len(specs)} week(s)'
+                f'{_dr_week_dates_range_label(all_range_dates)}, {len(specs)} week(s)'
             ),
             hdr_lectures='Total lectures (range)',
             hdr_overall='Cumulative overall effective',
