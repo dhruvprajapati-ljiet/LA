@@ -535,3 +535,8 @@ button.adm-action-btn {
 </style>
 {% block admission_extra_css %}{% endblock %}
 {% endblock %}
+
+{% block extra_js %}
+{{ block.super }}
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
+{% endblock %}

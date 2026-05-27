@@ -175,6 +175,7 @@ def build_admission_extra_page6_rows(
     *,
     apply_defaults: bool = True,
     required_cell_keys: set[str] | frozenset[str] | None = None,
+    most_important_cell_keys: set[str] | frozenset[str] | None = None,
 ) -> list[dict]:
     """
     Rows compatible with ``templates/core/admission/draft_edit.html`` SIF table loop
@@ -211,7 +212,8 @@ def build_admission_extra_page6_rows(
             'multiline': multiline,
             'maxlength': cap,
             'textarea_rows': 4,
-            'required': required_cell_keys is None or ck in required_cell_keys,
+            'required': required_cell_keys is not None and ck in required_cell_keys,
+            'most_important': bool(most_important_cell_keys and ck in most_important_cell_keys),
             'widget': w,
             'select_options': select_options,
         }

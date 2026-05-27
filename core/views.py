@@ -7640,237 +7640,12 @@ def daily_absent_excel(request):
     if selected_date in get_all_holiday_dates(dept):
         messages.warning(request, 'Selected date is a holiday; no lectures scheduled.')
         return redirect('core:daily_absent')
-    weekday = selected_date.strftime('%A')
-    cancelled_set = get_cancelled_lectures_set(dept)
-    slots = [s for s in _effective_slots_for_date(dept, selected_date) if s.day == weekday]
-    slots = sorted(slots, key=lambda s: (s.batch.name if s.batch else '', s.time_slot or ''))
-    lectures_by_batch = defaultdict(list)
-    seen = set()
-    for s in slots:
-        if (selected_date, s.batch_id, s.time_slot) not in cancelled_set:
-            seen.add((s.batch_id, s.time_slot))
-            lectures_by_batch[s.batch.name].append(s)
-    for ex in ExtraLecture.objects.filter(date=selected_date, batch__department=dept).select_related('batch', 'subject', 'faculty'):
-        if (selected_date, ex.batch_id, ex.time_slot) in cancelled_set or (ex.batch_id, ex.time_slot) in seen:
-            continue
-        seen.add((ex.batch_id, ex.time_slot))
-        virtual = type('Slot', (), {'batch': ex.batch, 'time_slot': ex.time_slot, 'subject': ex.subject, 'faculty': ex.faculty})()
-        lectures_by_batch[ex.batch.name].append(virtual)
+    lectures_by_batch = _daily_absent_lectures_for_date(dept, selected_date)
+    from core.daily_absent_export import build_daily_absent_workbook, workbook_to_xlsx_bytes
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = 'Daily Absent'
-    ws.sheet_view.showGridLines = False
-
-    max_batches_per_row = 2
-    headers = ['No', 'Subject', 'Faculty', 'Absent Nos']
-    # Match reference DailyAbsent xlsx: batch bar #4F81BD, column headers #1F497D, white header text.
-    batch_bar_fill = PatternFill(start_color='4F81BD', end_color='4F81BD', fill_type='solid')
-    batch_bar_font = Font(bold=True, color='FFFFFF', size=11)
-    table_header_fill = PatternFill(start_color='1F497D', end_color='1F497D', fill_type='solid')
-    table_header_font = Font(bold=True, color='FFFFFF', size=11)
-    thin = Side(style='thin', color='FF000000')
-    thin_border = Border(left=thin, right=thin, top=thin, bottom=thin)
-    # No borders on batch merges (optional; keeps batch bar clean like early workbook).
-    hdr_no_border = Border()
-    data_cell_fill = PatternFill(start_color='FFFFFF', end_color='FFFFFF', fill_type='solid')
-    data_cell_font = Font(size=11)
-
-    # Colorful header grid (per-row fills + fonts; still bordered like data grid).
-    fill_banner_institute = PatternFill(start_color='4F81BD', end_color='4F81BD', fill_type='solid')
-    font_banner_institute = Font(size=13, bold=True, color='FFFFFF')
-    fill_banner_dept = PatternFill(start_color='BDDCF2', end_color='BDDCF2', fill_type='solid')
-    font_banner_dept = Font(size=13, bold=True, color='1F497D')
-    fill_legend_black = PatternFill(start_color='E8E8E8', end_color='E8E8E8', fill_type='solid')
-    font_legend_black = Font(size=13, bold=True, color='000000')
-    fill_legend_red = PatternFill(start_color='FFD6D6', end_color='FFD6D6', fill_type='solid')
-    font_legend_red = Font(size=13, bold=True, color='FF0000')
-    fill_legend_blue = PatternFill(start_color='C6E0FF', end_color='C6E0FF', fill_type='solid')
-    font_legend_blue = Font(size=13, bold=True, color='0070C0')
-    fill_banner_date = PatternFill(start_color='E2F0D9', end_color='E2F0D9', fill_type='solid')
-    font_banner_date = Font(size=13, bold=True, color='375623')
-
-    batch_names = sorted(lectures_by_batch.keys())
-    pairs = [batch_names[i:i + max_batches_per_row] for i in range(0, len(batch_names), max_batches_per_row)]
-    n_cols = (len(pairs[0]) * 5) if pairs else 5
-
-    def _banner_row_grid(ws_ref, r, n_cols_inner, text, *, font, fill):
-        """One header row as real grid cells (no merge) — avoids Excel’s broken top-left border on merges."""
-        banner_al = Alignment(horizontal='centerContinuous', vertical='center', wrap_text=False)
-        for c in range(1, n_cols_inner + 1):
-            cell = ws_ref.cell(row=r, column=c, value=text if c == 1 else None)
-            cell.font = font
-            cell.fill = fill
-            cell.border = thin_border
-            cell.alignment = banner_al
-
-    current_row = 1
-    _banner_row_grid(
-        ws, current_row, n_cols,
-        'L J Institute of Engineering and Technology',
-        font=font_banner_institute,
-        fill=fill_banner_institute,
-    )
-    current_row += 1
-    sem = getattr(dept, 'institute_semester', None)
-    sem_lbl = (sem.label or str(sem)).strip() if sem else '—'
-    dept_line = f'Department: {dept.name}     |     Semester: {sem_lbl}'
-    _banner_row_grid(ws, current_row, n_cols, dept_line, font=font_banner_dept, fill=fill_banner_dept)
-    current_row += 1
-    _banner_row_grid(
-        ws, current_row, n_cols,
-        'FONT COLOUR: BLACK (Absent in all Lectures)',
-        font=font_legend_black,
-        fill=fill_legend_black,
-    )
-    current_row += 1
-    _banner_row_grid(
-        ws, current_row, n_cols,
-        'RED (Not attended all Lectures)',
-        font=font_legend_red,
-        fill=fill_legend_red,
-    )
-    current_row += 1
-    _banner_row_grid(
-        ws, current_row, n_cols,
-        'BLUE (Absent reason: washroom/playing game/others)',
-        font=font_legend_blue,
-        fill=fill_legend_blue,
-    )
-    current_row += 1
-    week_no = _global_week_no_for_department_date(dept, selected_date)
-    week_disp = str(week_no) if week_no is not None else '—'
-    date_str_disp = (
-        f"Date: {selected_date.strftime('%d-%m-%Y')}     |     Week No: {week_disp}     |     "
-        f"Day: {selected_date.strftime('%A').upper()}"
-    )
-    _banner_row_grid(ws, current_row, n_cols, date_str_disp, font=font_banner_date, fill=fill_banner_date)
-    current_row += 1
-    current_row += 1
-
-    for pair in pairs:
-        col = 1
-        for batch in pair:
-            ws.merge_cells(start_row=current_row, start_column=col, end_row=current_row, end_column=col + 3)
-            batch_cell = ws.cell(row=current_row, column=col, value=f'Batch: {batch}')
-            batch_cell.font = batch_bar_font
-            batch_cell.fill = batch_bar_fill
-            batch_cell.alignment = Alignment(horizontal='center', vertical='center')
-            batch_cell.border = hdr_no_border
-            col += 5
-        current_row += 1
-        col = 1
-        for batch in pair:
-            for cidx, header in enumerate(headers):
-                c = ws.cell(row=current_row, column=col + cidx, value=header)
-                c.font = table_header_font
-                c.fill = table_header_fill
-                c.border = thin_border
-                c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
-            col += 5
-        current_row += 1
-
-        max_lects = max(len(lectures_by_batch[b]) for b in pair)
-        to_continue = []
-        for batch in pair:
-            lec_list = lectures_by_batch[batch]
-            # Collect absent sets per lecture to find "absent in some, present in others" (red)
-            lec_absents = []
-            rows = []
-            for idx, lec in enumerate(lec_list, 1):
-                fac, subj = get_faculty_subject_for_slot(selected_date, lec.batch, lec.time_slot)
-                subj_name = subj.name if subj else lec.subject.name
-                fac_name = fac.full_name if fac else lec.faculty.full_name
-                att = FacultyAttendance.objects.filter(
-                    date=selected_date, batch=lec.batch, lecture_slot=lec.time_slot
-                ).first()
-                if fac and not att:
-                    att = FacultyAttendance.objects.filter(
-                        faculty=fac, date=selected_date,
-                        batch=lec.batch, lecture_slot=lec.time_slot
-                    ).first()
-                if not att:
-                    att = FacultyAttendance.objects.filter(
-                        faculty=lec.faculty, date=selected_date,
-                        batch=lec.batch, lecture_slot=lec.time_slot
-                    ).first()
-                absent_nos = (att.absent_roll_numbers or '').strip() if att else ''
-                absents = [a.strip() for a in absent_nos.split(',') if a.strip()]
-                lec_absents.append(set(absents))
-                if not absents:
-                    rows.append([idx, subj_name, fac_name, 'NIL', att])
-                else:
-                    rows.append([idx, subj_name, fac_name, absents, att])
-            # Compute: absent_in_all = absent in every lecture (black); absent_in_some = present in at least one (red)
-            num_lects = len(lec_absents)
-            all_absent = set()
-            for s in lec_absents:
-                all_absent.update(s)
-            absent_in_all = {r for r in all_absent if sum(1 for lec in lec_absents if r in lec) == num_lects}
-            absent_in_some = all_absent - absent_in_all
-            # Build rich text for each row's absent cell (with reason in brackets, blue for non-general)
-            red_font = InlineFont(color='00FF0000')
-            black_font = InlineFont(color='00000000')
-            blue_font = InlineFont(color='000000FF')
-            for i, row in enumerate(rows):
-                if row[3] == 'NIL':
-                    continue
-                absents = row[3]
-                att = row[4] if len(row) > 4 else None
-                reasons = {}
-                if att and att.absent_reasons:
-                    try:
-                        reasons = json.loads(att.absent_reasons)
-                    except Exception:
-                        pass
-                blocks = []
-                for j, r in enumerate(absents):
-                    reason = reasons.get(str(r), 'general')
-                    display_text = f'{r} ({reason})' if reason != 'general' else r
-                    if reason != 'general':
-                        blocks.append(TextBlock(blue_font, display_text))
-                    elif r in absent_in_some:
-                        blocks.append(TextBlock(red_font, r))
-                    else:
-                        blocks.append(TextBlock(black_font, r))
-                    if j < len(absents) - 1:
-                        blocks.append(TextBlock(black_font, ', '))
-                row[3] = CellRichText(*blocks) if blocks else 'NIL'
-            for row in rows:
-                if len(row) > 4:
-                    row.pop()  # remove att before writing
-            to_continue.append(rows)
-        block_height = max(len(x) for x in to_continue)
-        for data_rows in to_continue:
-            while len(data_rows) < block_height:
-                data_rows.append(['', '', '', ''])
-        for ridx in range(block_height):
-            col = 1
-            for data_rows in to_continue:
-                for cidx, value in enumerate(data_rows[ridx]):
-                    c = ws.cell(row=current_row, column=col + cidx, value=value)
-                    c.border = thin_border
-                    c.fill = data_cell_fill
-                    c.font = data_cell_font
-                    wrap = (cidx == 3)
-                    c.alignment = Alignment(horizontal='center' if cidx == 0 else 'left', wrap_text=wrap)
-                col += 5
-            current_row += 1
-        current_row += 1
-
-    for b in range(max_batches_per_row):
-        offset = b * 5
-        ws.column_dimensions[get_column_letter(1 + offset)].width = 5
-        ws.column_dimensions[get_column_letter(2 + offset)].width = 28
-        ws.column_dimensions[get_column_letter(3 + offset)].width = 22
-        ws.column_dimensions[get_column_letter(4 + offset)].width = 35
-        if b < max_batches_per_row - 1 and (5 + offset) <= n_cols:
-            ws.column_dimensions[get_column_letter(5 + offset)].width = 2.2
-
-    bio = BytesIO()
-    wb.save(bio)
-    bio.seek(0)
-    resp = HttpResponse(bio.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    wb = build_daily_absent_workbook(dept, selected_date, lectures_by_batch)
+    bio_val = workbook_to_xlsx_bytes(wb)
+    resp = HttpResponse(bio_val, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     resp['Content-Disposition'] = f'attachment; filename=DailyAbsent_{selected_date:%Y-%m-%d}.xlsx'
     return resp
 
@@ -7901,40 +7676,15 @@ def daily_absent_pdf(request):
         messages.warning(request, 'No lectures for this date.')
         return redirect('core:daily_absent')
 
-    sem = getattr(dept, 'institute_semester', None)
-    sem_lbl = (sem.label or str(sem)).strip() if sem else '—'
-    week_no = _global_week_no_for_department_date(dept, selected_date)
-    week_disp = str(week_no) if week_no is not None else '—'
-    date_line = (
-        f"Date: {selected_date.strftime('%d-%m-%Y')}     |     Week No: {week_disp}     |     "
-        f"Day: {selected_date.strftime('%A').upper()}"
-    )
-    pair_blocks = _daily_absent_pdf_pair_blocks(selected_date, lectures_by_batch)
-
-    html = render_to_string(
-        'core/admin/daily_absent_pdf.html',
-        {
-            'department': dept,
-            'semester_label': sem_lbl,
-            'selected_date': selected_date,
-            'date_line': date_line,
-            'pair_blocks': pair_blocks,
-        },
-    )
     try:
-        from core.daily_absent_pdf import daily_absent_html_to_pdf_bytes
+        from core.daily_absent_export import build_daily_absent_workbook, daily_absent_workbook_to_pdf_bytes
 
-        pdf_bytes, pdf_err = daily_absent_html_to_pdf_bytes(
-            html,
-            reportlab_context={
-                'department_name': dept.name,
-                'semester_label': sem_lbl,
-                'date_line': date_line,
-                'pair_blocks': pair_blocks,
-            },
-        )
+        wb = build_daily_absent_workbook(dept, selected_date, lectures_by_batch)
+        pdf_bytes = daily_absent_workbook_to_pdf_bytes(wb)
+        pdf_err = None
     except Exception as exc:
         import logging
+
         logging.getLogger(__name__).exception('Daily Absent PDF view failed')
         messages.error(request, f'Could not generate PDF: {exc}')
         return redirect(f'{reverse("core:daily_absent")}?date={selected_date:%Y-%m-%d}')

@@ -89,6 +89,69 @@
     border-color: #dc2626 !important;
     box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.2);
 }
+/* Most important fields — green highlight (can overlap with required / blue) */
+.sif-table tr.sif-most-important-row .label-cell,
+.sif-table tr.sif-most-important-row .plain-cell {
+    background: #dcfce7 !important;
+    color: #14532d !important;
+    font-weight: 800 !important;
+}
+.sif-table .value-cell.sif-most-important-field {
+    background: #dcfce7 !important;
+    border-left: 4px solid #16a34a !important;
+    box-shadow: inset 0 0 0 1px rgba(22, 163, 74, 0.22);
+}
+.sif-table .value-cell.sif-most-important-field input.form-control,
+.sif-table .value-cell.sif-most-important-field select.form-control,
+.sif-table .value-cell.sif-most-important-field select.form-select,
+.sif-table .value-cell.sif-most-important-field textarea.form-control {
+    border: 2px solid #16a34a !important;
+    background: #fff !important;
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
+}
+.sif-table .value-cell.sif-most-important-field input.form-control:focus,
+.sif-table .value-cell.sif-most-important-field select:focus,
+.sif-table .value-cell.sif-most-important-field textarea:focus {
+    border-color: #15803d !important;
+    box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.28);
+}
+.sif-field-most-important-badge {
+    display: inline-block;
+    background: #16a34a;
+    color: #fff;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 0.12rem 0.4rem;
+    border-radius: 4px;
+    margin-bottom: 0.25rem;
+    line-height: 1.2;
+}
+/* Required + most important: keep Required badge; green styling wins over blue */
+.sif-table tr.sif-required-row.sif-most-important-row .label-cell,
+.sif-table tr.sif-required-row.sif-most-important-row .plain-cell {
+    background: #dcfce7 !important;
+    color: #14532d !important;
+}
+.sif-table .value-cell.important-field.sif-most-important-field {
+    background: #dcfce7 !important;
+    border-left-color: #16a34a !important;
+    box-shadow: inset 0 0 0 1px rgba(22, 163, 74, 0.22);
+}
+.sif-table .value-cell.important-field.sif-most-important-field input.form-control,
+.sif-table .value-cell.important-field.sif-most-important-field select.form-control,
+.sif-table .value-cell.important-field.sif-most-important-field select.form-select,
+.sif-table .value-cell.important-field.sif-most-important-field textarea.form-control {
+    border-color: #16a34a !important;
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
+}
+.sif-table .value-cell.sif-most-important-field.is-invalid input,
+.sif-table .value-cell.sif-most-important-field.is-invalid select,
+.sif-table .value-cell.sif-most-important-field.is-invalid textarea {
+    border-color: #dc2626 !important;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.2);
+}
 /* Same visual language as circulated PDF + draft_print (workbook grid, formal masthead) */
 .adm-sif-page-bg {
     background: #f3f4f6;
@@ -405,7 +468,10 @@
     </div>
     <div class="d-flex flex-wrap gap-2">
         <a href="{% url 'core:admission_draft_print' draft.pk %}" class="adm-btn-cta" target="_blank" rel="noopener"><i class="fas fa-print"></i>Print preview</a>
-        <a href="{% url 'core:admission_draft_pdf' draft.pk %}" class="adm-btn-cta"><i class="fas fa-file-pdf"></i>Download PDF</a>
+        <a href="{% url 'core:admission_draft_pdf' draft.pk %}"
+           class="adm-btn-cta report-export-busy"
+           data-report-export-title="Generating PDF…"
+           data-report-export-detail="Building the admission SIF PDF (pages 1–5). This can take a minute. Please keep this tab open until the download starts."><i class="fas fa-file-pdf"></i>Download PDF</a>
         <a href="{% url 'core:admission_dashboard' %}" class="btn btn-sm adm-btn-ghost-light"><i class="fas fa-list me-1"></i>All drafts</a>
     </div>
 </div>
@@ -484,9 +550,10 @@
         </table>
         {% endif %}
 
-        <form method="post" id="admission-sif-section-form">
+        <form method="post" id="admission-sif-section-form" novalidate>
             {% csrf_token %}
             <input type="hidden" name="section_key" value="{{ selected_key }}">
+            {{ admission_required_field_keys|json_script:"admission-sif-required-keys" }}
             {% if admission_required_field_keys %}
             <div class="sif-required-legend" role="note">
                 <span class="sif-req-sample">Required</span>
@@ -506,13 +573,13 @@
                     {% endif %}
                     <tbody>
                     {% for row in selected_rows %}
-                    <tr>
+                    <tr{% if row.row_css_class %} class="{{ row.row_css_class }}"{% endif %}>
                         {% for cell in row.cells %}
                             {% if cell.skip %}
                             {% else %}
                                 {% if cell.editable %}
-                                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}" class="value-cell{% if cell.c == 1 %} sif-excel-col-a{% endif %}{% if cell.required %} important-field{% endif %}">
-                                    {% if cell.required %}<span class="sif-field-required-badge" aria-hidden="true">Required</span>{% endif %}
+                                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}" class="value-cell{% if cell.c == 1 %} sif-excel-col-a{% endif %}{% if cell.required %} important-field{% endif %}{% if cell.most_important %} sif-most-important-field{% endif %}">
+                                    {% if cell.required %}<span class="sif-field-required-badge" aria-hidden="true">Required</span>{% elif cell.most_important %}<span class="sif-field-most-important-badge" aria-hidden="true">Important</span>{% endif %}
                                     {% if cell.multiline %}
                                     <textarea name="field_{{ cell.key }}" id="id_field_{{ cell.key }}"
                                            class="form-control form-control-sm{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}"
@@ -563,7 +630,8 @@
                 <a href="?section={{ prev_key }}" class="btn btn-outline-dark btn-sm">← Previous</a>
                 {% endif %}
                 {% if next_key %}
-                <a href="?section={{ next_key }}" class="btn btn-outline-dark btn-sm js-admission-sif-next">Next →</a>
+                <input type="hidden" name="next_section" value="{{ next_key }}">
+                <button type="submit" name="action" value="save_and_next" class="btn btn-outline-dark btn-sm">Next →</button>
                 {% endif %}
                 {% if not is_locked_page or is_page_unlocked %}
                 <button type="submit" name="action" value="delete_section" class="btn btn-outline-danger ms-auto"
@@ -584,14 +652,57 @@
     var MSG_MOBILE = 'Mobile number must be exactly 10 digits.';
     var REQ_FIELD_MSG_SUFFIX = ' — This is a required field. Please enter a value.';
     var selectedSectionKey = '{{ selected_key|escapejs }}';
+    var admissionRequiredFieldKeys = [];
+    try {
+        var _reqKeysEl = document.getElementById('admission-sif-required-keys');
+        if (_reqKeysEl && _reqKeysEl.textContent) {
+            admissionRequiredFieldKeys = JSON.parse(_reqKeysEl.textContent);
+        }
+    } catch (_reqKeysErr) {
+        admissionRequiredFieldKeys = [];
+    }
+    var admissionGetControlForKey = function (f, key) {
+        if (!f || !key) { return null; }
+        var name = 'field_' + String(key);
+        var nodes = f.querySelectorAll('[name="' + name.replace(/"/g, '\\"') + '"]');
+        if (!nodes.length) { return null; }
+        var i, el;
+        for (i = 0; i < nodes.length; i++) {
+            el = nodes[i];
+            if (el.type === 'hidden' && el.closest('.sif-multi-select-wrap')) {
+                return el;
+            }
+        }
+        for (i = 0; i < nodes.length; i++) {
+            el = nodes[i];
+            if (el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') {
+                return el;
+            }
+            if (el.tagName === 'INPUT' && el.type !== 'hidden') {
+                return el;
+            }
+        }
+        return nodes[0];
+    };
     var admissionRowLabel = function (tr) {
         if (!tr) { return 'This field'; }
-        var lab = tr.querySelector('td.label-cell, td.plain-cell');
-        if (!lab) { return 'This field'; }
-        var t = (lab.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!t) { return 'This field'; }
-        if (t.length > 100) { t = t.slice(0, 97) + '…'; }
-        return t;
+        var trimLabel = function (td) {
+            var t = (td.textContent || '').replace(/\s+/g, ' ').trim();
+            if (!t || /^\d+$/.test(t)) { return ''; }
+            if (t.length > 100) { t = t.slice(0, 97) + '…'; }
+            return t;
+        };
+        var lab = tr.querySelector('td.label-cell:not(.sif-excel-col-a)');
+        if (lab) {
+            var fromLabel = trimLabel(lab);
+            if (fromLabel) { return fromLabel; }
+        }
+        var plainCells = tr.querySelectorAll('td.plain-cell:not(.sif-excel-col-a)');
+        for (var pi = 0; pi < plainCells.length; pi++) {
+            var fromPlain = trimLabel(plainCells[pi]);
+            if (fromPlain) { return fromPlain; }
+        }
+        return 'This field';
     };
     var admissionRequiredMessage = function (tr) {
         return admissionRowLabel(tr) + REQ_FIELD_MSG_SUFFIX;
@@ -1118,16 +1229,27 @@
     }
     function admissionValidatePageForSaveOrNext(f) {
         clearAdmissionRequiredHints(f);
-        var req = f.querySelectorAll('[required]');
         var i, el, firstEmpty = null;
         var emptyCount = 0;
-        for (i = 0; i < req.length; i++) {
-            el = req[i];
-            if (admissionControlIsEmpty(el)) {
-                showAdmissionRequiredHint(el);
+        var checked = new Set();
+        var checkControl = function (control) {
+            if (!control || checked.has(control)) { return; }
+            checked.add(control);
+            if (admissionControlIsEmpty(control)) {
+                showAdmissionRequiredHint(control);
                 emptyCount += 1;
-                if (!firstEmpty) { firstEmpty = el; }
+                if (!firstEmpty) { firstEmpty = control; }
             }
+        };
+        if (admissionRequiredFieldKeys && admissionRequiredFieldKeys.length) {
+            for (i = 0; i < admissionRequiredFieldKeys.length; i++) {
+                el = admissionGetControlForKey(f, admissionRequiredFieldKeys[i]);
+                if (el) { checkControl(el); }
+            }
+        }
+        var req = f.querySelectorAll('[required]');
+        for (i = 0; i < req.length; i++) {
+            checkControl(req[i]);
         }
         if (firstEmpty) {
             var wrapEl = f.querySelector('.sif-table-wrap');
@@ -1243,6 +1365,9 @@
                 return;
             }
             e.preventDefault();
+            if (act !== 'save' && act !== 'save_and_next') {
+                return;
+            }
             if (!admissionValidatePageForSaveOrNext(form)) {
                 return;
             }
@@ -1282,7 +1407,7 @@
         });
     });
 
-    // Forward navigation (Next / higher page tabs): require all fields marked required on this page.
+    // Forward navigation (higher page tabs): require all fields marked required on this page.
     (function () {
         var sectionForm = document.getElementById('admission-sif-section-form');
         if (!sectionForm) { return; }
@@ -1291,13 +1416,6 @@
         function admissionSifCurrentPageValid() {
             return admissionValidatePageForSaveOrNext(sectionForm);
         }
-        document.querySelectorAll('a.js-admission-sif-next').forEach(function (a) {
-            a.addEventListener('click', function (e) {
-                if (!admissionSifCurrentPageValid()) {
-                    e.preventDefault();
-                }
-            });
-        });
         document.querySelectorAll('a.adm-sif-nav-page[href*="section="]').forEach(function (a) {
             a.addEventListener('click', function (e) {
                 var targetIdx = parseInt(a.getAttribute('data-page-index') || '0', 10);

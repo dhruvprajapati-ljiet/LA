@@ -1,6 +1,17 @@
 {% extends 'core/admission/base.html' %}
 {% load static %}
 {% block title %}Admission SIF · LJIET{% endblock %}
+{% block admission_extra_css %}
+<style>
+.adm-active-switch { transform: scale(1.15); cursor: pointer; }
+.adm-active-switch:checked { background-color: #16a34a; border-color: #16a34a; }
+.adm-row-inactive { opacity: 0.72; }
+.adm-row-inactive .adm-merit-pill { background: #94a3b8 !important; }
+.adm-active-label { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
+.adm-active-label--on { color: #15803d; }
+.adm-active-label--off { color: #94a3b8; }
+</style>
+{% endblock %}
 {% block content %}
 <div class="adm-hero">
     <div>
@@ -22,8 +33,16 @@
     <div class="d-flex flex-wrap gap-2 align-items-center">
         <span class="adm-badge"><i class="fas fa-layer-group me-1"></i>{{ section_count }} pages per draft</span>
         {% if admission_can_manage_users %}
-        <a href="{% url 'core:admission_drafts_excel' %}{% if search_q %}?q={{ search_q|urlencode }}{% endif %}" class="btn btn-sm adm-btn-ghost-light text-nowrap"><i class="fas fa-file-excel me-1"></i>Download Excel</a>
-        <a href="{% url 'core:admission_extra_information_excel' %}{% if search_q %}?q={{ search_q|urlencode }}{% endif %}" class="btn btn-sm adm-btn-ghost-light text-nowrap"><i class="fas fa-table me-1"></i>Extra information Excel</a>
+        <a href="{% url 'core:admission_drafts_excel' %}{% if search_q %}?q={{ search_q|urlencode }}{% endif %}"
+           class="btn btn-sm adm-btn-ghost-light text-nowrap report-export-busy"
+           title="Includes pending drafts and approved rows marked Active"
+           data-report-export-title="Building Excel file…"
+           data-report-export-detail="Preparing the admission SIF export. Large intakes can take a minute or more. Please keep this tab open until the download starts."><i class="fas fa-file-excel me-1"></i>Download Excel</a>
+        <a href="{% url 'core:admission_extra_information_excel' %}{% if search_q %}?q={{ search_q|urlencode }}{% endif %}"
+           class="btn btn-sm adm-btn-ghost-light text-nowrap report-export-busy"
+           title="Includes pending drafts and approved rows marked Active"
+           data-report-export-title="Building extra information Excel…"
+           data-report-export-detail="Preparing Page 6 and related fields for all active students. Please keep this tab open until the download starts."><i class="fas fa-table me-1"></i>Extra information Excel</a>
         <a href="{% url 'core:admission_manage_users' %}" class="btn btn-sm adm-btn-ghost-light text-nowrap"><i class="fas fa-user-plus me-1"></i>Manage users</a>
         {% endif %}
         <a href="{% url 'core:admission_draft_new' %}" class="adm-btn-cta"><i class="fas fa-plus"></i>New draft</a>
@@ -104,7 +123,11 @@
                             <div class="adm-actions">
                                 <a href="{% url 'core:admission_draft_edit' d.pk %}" class="adm-action-btn adm-action-btn--edit"><i class="fas fa-pen"></i>Edit</a>
                                 <a href="{% url 'core:admission_draft_print' d.pk %}" class="adm-action-btn adm-action-btn--print" target="_blank" rel="noopener"><i class="fas fa-print"></i>Print</a>
-                                <a href="{% url 'core:admission_draft_pdf' d.pk %}" class="adm-action-btn adm-action-btn--pdf" title="Download PDF"><i class="fas fa-file-pdf"></i></a>
+                                <a href="{% url 'core:admission_draft_pdf' d.pk %}"
+                                   class="adm-action-btn adm-action-btn--pdf report-export-busy"
+                                   title="Download PDF"
+                                   data-report-export-title="Generating PDF…"
+                                   data-report-export-detail="Building this student’s SIF PDF. Please keep this tab open until the download starts."><i class="fas fa-file-pdf"></i></a>
                                 <form method="post" class="d-inline">
                                     {% csrf_token %}
                                     <input type="hidden" name="action" value="approve_draft">
@@ -156,7 +179,12 @@
 {% else %}
 {% if show_approved_section %}
 <div class="card adm-card">
-    <div class="card-header"><i class="fas fa-archive me-2"></i>Approved history</div>
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span><i class="fas fa-archive me-2"></i>Approved history</span>
+        {% if admission_can_manage_users %}
+        <span class="small text-muted">Active = included in Download Excel &amp; Extra information Excel</span>
+        {% endif %}
+    </div>
     <div class="card-body p-0 adm-table-wrap">
         <div class="table-responsive">
             <table class="table adm-dashboard-table table-hover align-middle mb-0">
@@ -166,12 +194,15 @@
                         <th scope="col">Name</th>
                         <th scope="col">Faculty</th>
                         <th scope="col">Date</th>
+                        {% if admission_can_manage_users %}
+                        <th scope="col" class="text-center" style="width:7rem;">Active</th>
+                        {% endif %}
                         <th scope="col" class="text-end">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for d in approved_drafts %}
-                    <tr class="adm-row-data">
+                    <tr class="adm-row-data{% if not d.is_active %} adm-row-inactive{% endif %}">
                         <td><span class="adm-merit-pill">{{ d.merit_number }}</span></td>
                         <td class="fw-semibold text-slate-800" style="color:#1e293b;">
                             {{ d.student_name }}
@@ -191,18 +222,45 @@
                             {% if d.faculty_name %}<div>by {{ d.faculty_name }}</div>
                             {% elif d.approved_by %}<div>by {{ d.approved_by.username }}</div>{% endif %}
                         </td>
+                        {% if admission_can_manage_users %}
+                        <td class="text-center">
+                            <form method="post" class="d-inline-block adm-active-toggle-form">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="set_draft_active">
+                                <input type="hidden" name="draft_id" value="{{ d.pk }}">
+                                <input type="hidden" name="redirect_q" value="{{ search_q }}">
+                                <input type="hidden" name="redirect_status" value="{{ status_filter }}">
+                                <input type="hidden" name="redirect_date_from" value="{{ date_from }}">
+                                <input type="hidden" name="redirect_date_to" value="{{ date_to }}">
+                                <input type="hidden" name="is_active" value="0">
+                                <div class="form-check form-switch d-flex flex-column align-items-center gap-1 mb-0">
+                                    <input class="form-check-input adm-active-switch" type="checkbox" name="is_active" value="1" id="adm-active-{{ d.pk }}"
+                                           {% if d.is_active %}checked{% endif %}
+                                           aria-label="Active for Excel: {{ d.student_name }}"
+                                           onchange="this.form.submit()">
+                                    <span class="adm-active-label {% if d.is_active %}adm-active-label--on{% else %}adm-active-label--off{% endif %}">
+                                        {% if d.is_active %}Active{% else %}Inactive{% endif %}
+                                    </span>
+                                </div>
+                            </form>
+                        </td>
+                        {% endif %}
                         <td class="text-end">
                             <div class="adm-actions">
                                 <a href="{% url 'core:admission_draft_edit' d.pk %}" class="adm-action-btn adm-action-btn--edit"><i class="fas fa-pen"></i>Edit</a>
                                 <a href="{% url 'core:admission_draft_print' d.pk %}" class="adm-action-btn adm-action-btn--print" target="_blank" rel="noopener"><i class="fas fa-print"></i>Print</a>
-                                <a href="{% url 'core:admission_draft_pdf' d.pk %}" class="adm-action-btn adm-action-btn--pdf" title="Download PDF"><i class="fas fa-file-pdf"></i></a>
+                                <a href="{% url 'core:admission_draft_pdf' d.pk %}"
+                                   class="adm-action-btn adm-action-btn--pdf report-export-busy"
+                                   title="Download PDF"
+                                   data-report-export-title="Generating PDF…"
+                                   data-report-export-detail="Building this student’s SIF PDF. Please keep this tab open until the download starts."><i class="fas fa-file-pdf"></i></a>
                                 <a href="{% url 'core:admission_draft_delete' d.pk %}" class="adm-action-btn adm-action-btn--delete" title="Delete this approved record"><i class="fas fa-trash-alt"></i>Delete</a>
                             </div>
                         </td>
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="5" class="text-center adm-empty-state">No approved drafts yet.</td>
+                        <td colspan="{% if admission_can_manage_users %}6{% else %}5{% endif %}" class="text-center adm-empty-state">No approved drafts yet.</td>
                     </tr>
                     {% endfor %}
                 </tbody>

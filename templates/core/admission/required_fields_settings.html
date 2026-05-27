@@ -23,10 +23,26 @@
     text-transform: uppercase;
     letter-spacing: 0.05em;
 }
+.adm-req-hero-note .badge-important {
+    background: #16a34a;
+    color: #fff;
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 0.2rem 0.5rem;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
 .adm-req-row-on td { background: #eff6ff !important; }
 .adm-req-row-on .adm-req-label { color: #1d4ed8 !important; font-weight: 700 !important; }
+.adm-imp-row-on td { background: #f0fdf4 !important; }
+.adm-imp-row-on .adm-req-label { color: #15803d !important; font-weight: 700 !important; }
+.adm-req-row-on.adm-imp-row-on td { background: #f0fdf4 !important; }
+.adm-req-row-on.adm-imp-row-on .adm-req-label { color: #15803d !important; }
 .adm-req-switch { cursor: pointer; transform: scale(1.2); }
 .adm-req-switch:checked { background-color: #2563eb; border-color: #2563eb; }
+.adm-imp-switch { cursor: pointer; transform: scale(1.2); }
+.adm-imp-switch:checked { background-color: #16a34a; border-color: #16a34a; }
 .adm-req-status-on {
     display: inline-block;
     background: #2563eb;
@@ -38,6 +54,25 @@
     text-transform: uppercase;
 }
 .adm-req-status-off {
+    display: inline-block;
+    background: #e2e8f0;
+    color: #64748b;
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.15rem 0.45rem;
+    border-radius: 4px;
+}
+.adm-imp-status-on {
+    display: inline-block;
+    background: #16a34a;
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 800;
+    padding: 0.15rem 0.45rem;
+    border-radius: 4px;
+    text-transform: uppercase;
+}
+.adm-imp-status-off {
     display: inline-block;
     background: #e2e8f0;
     color: #64748b;
@@ -68,27 +103,32 @@
     <div>
         <h1 class="page-title mb-1">Required field settings</h1>
         <p class="page-subtitle mb-0">
-            Intake: <strong>{{ admission_year.name }}</strong> — choose which SIF fields are <strong>compulsory</strong> for staff.
+            Intake: <strong>{{ admission_year.name }}</strong> — choose which SIF fields are <strong>compulsory</strong> and which are <strong>most important</strong>.
         </p>
     </div>
     <div class="d-flex flex-wrap gap-2 align-items-center">
         <a href="{{ back_url }}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Back</a>
-        <span class="adm-badge">{{ enabled_count }} required · {{ total_fields }} total</span>
+        <span class="adm-badge">{{ enabled_count }} compulsory · {{ important_count }} important · {{ total_fields }} total</span>
         {% if uses_defaults %}
-        <span class="adm-badge">Preview defaults — click Save to apply</span>
+        <span class="adm-badge">Compulsory: preview defaults — Save to apply</span>
         {% endif %}
     </div>
 </div>
 
 <div class="adm-req-hero-note" role="note">
     <p class="mb-2">
-        <span class="badge-required">Required</span>
-        <strong>ON (switch right, blue)</strong> = field is <strong>compulsory</strong> on every SIF draft:
-        shown with a blue <strong>Required</strong> badge, blue label, and clear red message if left empty.
+        <span class="badge-required">Compulsory</span>
+        <strong>ON (blue switch)</strong> = field is <strong>required</strong> on every SIF draft:
+        blue label, <strong>Required</strong> badge, and red message if left empty.
+    </p>
+    <p class="mb-2">
+        <span class="badge-important">Most important</span>
+        <strong>ON (green switch)</strong> = field is highlighted in <strong>green</strong> on the SIF form
+        (label + input). Optional for staff — no extra validation unless compulsory is also ON.
     </p>
     <p class="mb-0">
-        <strong>OFF (switch left, grey)</strong> = optional — white field, no validation message.
-        You must click <strong>Save settings</strong> below for changes to apply on SIF forms.
+        <strong>Both ON</strong> = compulsory rules apply (Required badge + validation) and the row stays <strong>green</strong>.
+        Click <strong>Save settings</strong> for changes to apply on SIF forms.
     </p>
 </div>
 
@@ -97,6 +137,8 @@
     <div class="d-flex flex-wrap gap-2 mb-3 align-items-center">
         <button type="button" class="btn btn-sm btn-primary" id="adm-req-all-on"><i class="fas fa-toggle-on me-1"></i> All compulsory</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" id="adm-req-all-off"><i class="fas fa-toggle-off me-1"></i> All optional</button>
+        <button type="button" class="btn btn-sm btn-success" id="adm-imp-all-on"><i class="fas fa-star me-1"></i> All most important</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="adm-imp-all-off"><i class="fas fa-star me-1"></i> Clear important</button>
         <button type="submit" class="btn btn-sm btn-success ms-md-auto"><i class="fas fa-save me-1"></i> Save settings</button>
     </div>
 
@@ -104,7 +146,7 @@
     <div class="card admin-card mb-3 overflow-hidden">
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
             <span class="fw-semibold">{{ section.section_heading }}</span>
-            <button type="button" class="btn btn-sm btn-outline-primary adm-section-toggle" data-section="{{ forloop.counter }}">Toggle section</button>
+            <button type="button" class="btn btn-sm btn-outline-primary adm-section-toggle-req" data-section="{{ forloop.counter }}">Toggle compulsory</button>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -114,14 +156,15 @@
                             <th style="width:4rem;">Sr</th>
                             <th>Field name (as on SIF form)</th>
                             <th class="text-center" style="width:10rem;">Compulsory?</th>
+                            <th class="text-center" style="width:11rem;">Most important?</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for field in section.fields %}
-                        <tr class="{% if field.is_required %}adm-req-row-on{% endif %}" data-req-row>
+                        <tr class="{% if field.is_required %}adm-req-row-on{% endif %}{% if field.is_most_important %} adm-imp-row-on{% endif %}" data-req-row>
                             <td class="text-muted small">{% if field.serial %}{{ field.serial }}{% else %}—{% endif %}</td>
                             <td>
-                                <label class="mb-0 adm-req-label {% if field.is_required %}text-primary{% endif %}" for="req_{{ forloop.parentloop.counter }}_{{ forloop.counter }}">
+                                <label class="mb-0 adm-req-label" for="req_{{ forloop.parentloop.counter }}_{{ forloop.counter }}">
                                     {{ field.label }}
                                 </label>
                             </td>
@@ -131,9 +174,21 @@
                                            name="required_keys" value="{{ field.composite_key }}"
                                            id="req_{{ forloop.parentloop.counter }}_{{ forloop.counter }}"
                                            {% if field.is_required %}checked{% endif %}
-                                           aria-label="Required: {{ field.label }}">
+                                           aria-label="Compulsory: {{ field.label }}">
                                     <span class="adm-req-status {% if field.is_required %}adm-req-status-on{% else %}adm-req-status-off{% endif %}" data-req-status>
                                         {% if field.is_required %}Required{% else %}Optional{% endif %}
+                                    </span>
+                                </div>
+                            </td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-flex flex-column align-items-center gap-1">
+                                    <input class="form-check-input adm-imp-switch" type="checkbox"
+                                           name="important_keys" value="{{ field.composite_key }}"
+                                           id="imp_{{ forloop.parentloop.counter }}_{{ forloop.counter }}"
+                                           {% if field.is_most_important %}checked{% endif %}
+                                           aria-label="Most important: {{ field.label }}">
+                                    <span class="adm-imp-status {% if field.is_most_important %}adm-imp-status-on{% else %}adm-imp-status-off{% endif %}" data-imp-status>
+                                        {% if field.is_most_important %}Important{% else %}Normal{% endif %}
                                     </span>
                                 </div>
                             </td>
@@ -148,7 +203,9 @@
 
     <div class="alert alert-success mb-3">
         <i class="fas fa-info-circle me-1"></i>
-        After saving, open any SIF draft — only <strong>ON</strong> fields appear in blue with a <strong>Required</strong> tag.
+        After saving, open any SIF draft —
+        <strong>compulsory</strong> fields show blue (or green if also most important);
+        <strong>most important only</strong> fields show green with an <strong>Important</strong> tag.
     </div>
     <div class="mb-4">
         <button type="submit" class="btn btn-success btn-lg"><i class="fas fa-save me-1"></i> Save settings</button>
@@ -158,49 +215,60 @@
 
 <script>
 (function () {
-    function syncRow(sw) {
-        var tr = sw.closest('tr');
-        var lab = tr && tr.querySelector('.adm-req-label');
-        var status = tr && tr.querySelector('[data-req-status]');
+    function syncRow(tr) {
         if (!tr) { return; }
-        if (sw.checked) {
-            tr.classList.add('adm-req-row-on');
-            if (lab) { lab.classList.add('text-primary'); }
-            if (status) {
-                status.textContent = 'Required';
-                status.className = 'adm-req-status adm-req-status-on';
-            }
-        } else {
-            tr.classList.remove('adm-req-row-on');
-            if (lab) { lab.classList.remove('text-primary'); }
-            if (status) {
-                status.textContent = 'Optional';
-                status.className = 'adm-req-status adm-req-status-off';
+        var reqSw = tr.querySelector('.adm-req-switch');
+        var impSw = tr.querySelector('.adm-imp-switch');
+        var lab = tr.querySelector('.adm-req-label');
+        var reqStatus = tr.querySelector('[data-req-status]');
+        var impStatus = tr.querySelector('[data-imp-status]');
+        var reqOn = reqSw && reqSw.checked;
+        var impOn = impSw && impSw.checked;
+        tr.classList.toggle('adm-req-row-on', !!reqOn);
+        tr.classList.toggle('adm-imp-row-on', !!impOn);
+        if (lab) {
+            lab.classList.remove('text-primary', 'text-success');
+            if (impOn) {
+                lab.classList.add('text-success');
+            } else if (reqOn) {
+                lab.classList.add('text-primary');
             }
         }
+        if (reqStatus) {
+            reqStatus.textContent = reqOn ? 'Required' : 'Optional';
+            reqStatus.className = 'adm-req-status ' + (reqOn ? 'adm-req-status-on' : 'adm-req-status-off');
+        }
+        if (impStatus) {
+            impStatus.textContent = impOn ? 'Important' : 'Normal';
+            impStatus.className = 'adm-imp-status ' + (impOn ? 'adm-imp-status-on' : 'adm-imp-status-off');
+        }
     }
-    document.querySelectorAll('.adm-req-switch').forEach(function (sw) {
-        sw.addEventListener('change', function () { syncRow(sw); });
+    document.querySelectorAll('[data-req-row]').forEach(function (tr) {
+        var reqSw = tr.querySelector('.adm-req-switch');
+        var impSw = tr.querySelector('.adm-imp-switch');
+        if (reqSw) {
+            reqSw.addEventListener('change', function () { syncRow(tr); });
+        }
+        if (impSw) {
+            impSw.addEventListener('change', function () { syncRow(tr); });
+        }
+        syncRow(tr);
     });
-    var allOn = document.getElementById('adm-req-all-on');
-    var allOff = document.getElementById('adm-req-all-off');
-    if (allOn) {
-        allOn.addEventListener('click', function () {
-            document.querySelectorAll('.adm-req-switch').forEach(function (sw) {
-                sw.checked = true;
-                syncRow(sw);
-            });
+    function setAll(selector, checked) {
+        document.querySelectorAll(selector).forEach(function (sw) {
+            sw.checked = checked;
+            syncRow(sw.closest('tr'));
         });
     }
-    if (allOff) {
-        allOff.addEventListener('click', function () {
-            document.querySelectorAll('.adm-req-switch').forEach(function (sw) {
-                sw.checked = false;
-                syncRow(sw);
-            });
-        });
-    }
-    document.querySelectorAll('.adm-section-toggle').forEach(function (btn) {
+    var reqAllOn = document.getElementById('adm-req-all-on');
+    var reqAllOff = document.getElementById('adm-req-all-off');
+    var impAllOn = document.getElementById('adm-imp-all-on');
+    var impAllOff = document.getElementById('adm-imp-all-off');
+    if (reqAllOn) { reqAllOn.addEventListener('click', function () { setAll('.adm-req-switch', true); }); }
+    if (reqAllOff) { reqAllOff.addEventListener('click', function () { setAll('.adm-req-switch', false); }); }
+    if (impAllOn) { impAllOn.addEventListener('click', function () { setAll('.adm-imp-switch', true); }); }
+    if (impAllOff) { impAllOff.addEventListener('click', function () { setAll('.adm-imp-switch', false); }); }
+    document.querySelectorAll('.adm-section-toggle-req').forEach(function (btn) {
         btn.addEventListener('click', function () {
             var sid = btn.getAttribute('data-section');
             var table = document.querySelector('.adm-req-table[data-section="' + sid + '"]');
@@ -210,7 +278,7 @@
             switches.forEach(function (sw) { if (!sw.checked) { anyOff = true; } });
             switches.forEach(function (sw) {
                 sw.checked = anyOff;
-                syncRow(sw);
+                syncRow(sw.closest('tr'));
             });
         });
     });

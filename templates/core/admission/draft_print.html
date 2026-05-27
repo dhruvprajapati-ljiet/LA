@@ -17,7 +17,9 @@
 <div class="adm-print-toolbar no-print">
     <span class="fw-bold me-2"><i class="fas fa-print me-1"></i>Admission SIF</span>
     <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.print()"><i class="fas fa-print me-1"></i>Print</button>
-    <a class="btn btn-sm btn-pdf" href="{{ pdf_url }}"><i class="fas fa-file-pdf me-1"></i>Download PDF</a>
+    <a class="btn btn-sm btn-pdf report-export-busy" href="{{ pdf_url }}"
+       data-report-export-title="Generating PDF…"
+       data-report-export-detail="Building the admission SIF PDF. Please keep this tab open until the download starts."><i class="fas fa-file-pdf me-1"></i>Download PDF</a>
 </div>
 {% endif %}
 
@@ -25,6 +27,9 @@
 
 {% if pdf_url %}
 <p class="print-tip no-print mb-0 text-muted small mt-3">Download PDF matches the faculty SIF export: pages 1–4 portrait below; page 5 Mentor Details is landscape A4 like the main portal SIF PDF. Print preview here shows all five sheets in portrait for editing convenience.</p>
+{% endif %}
+{% if pdf_url %}
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
 {% endif %}
 </body>
 </html>

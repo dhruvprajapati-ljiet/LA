@@ -204,6 +204,36 @@ def admission_required_composite_keys_for_settings_ui(ay: AdmissionYear | None) 
     return {str(x) for x in ay.required_sif_field_keys if x}
 
 
+def admission_most_important_composite_keys_for_year(ay: AdmissionYear | None) -> set[str]:
+    """Most-important keys used on SIF forms (green highlight)."""
+    if not ay:
+        return set()
+    stored = ay.most_important_sif_field_keys
+    if stored is None:
+        return set()
+    return {str(x) for x in stored if x}
+
+
+def admission_most_important_composite_keys_for_settings_ui(ay: AdmissionYear | None) -> set[str]:
+    """Toggle state on settings page (empty until first save)."""
+    if not ay or ay.most_important_sif_field_keys is None:
+        return set()
+    return {str(x) for x in ay.most_important_sif_field_keys if x}
+
+
+def _admission_most_important_field_keys_for_section(section: dict, ay: AdmissionYear | None) -> set[str]:
+    sk = str(section.get('key') or '')
+    prefix = f'{sk}::'
+    configured = admission_most_important_composite_keys_for_year(ay)
+    return {ck.split('::', 1)[1] for ck in configured if ck.startswith(prefix)}
+
+
+def _admission_most_important_field_keys_for_section_key(section_key: str, ay: AdmissionYear | None) -> set[str]:
+    configured = admission_most_important_composite_keys_for_year(ay)
+    prefix = f'{section_key}::'
+    return {ck.split('::', 1)[1] for ck in configured if ck.startswith(prefix)}
+
+
 def _admission_required_field_keys_for_section(section: dict, ay: AdmissionYear | None) -> set[str]:
     """Editable field keys mandatory on save for this intake — must match POST validation."""
     sk = str(section.get('key') or '')
@@ -281,7 +311,7 @@ def _admission_validate_payload_required(
             continue
         label = label_map.get(key, key)
         if not (payload.get(key) or '').strip():
-            field_error_map[key] = f'Required — please fill this field. ({label})'
+            field_error_map[key] = f'{label} — This is a required field. Please enter a value.'
     return field_error_map
 
 
@@ -296,6 +326,36 @@ def _apply_admission_required_html_flags(rows: list, required_keys: set[str]) ->
             k = cell.get('key')
             if k and str(k) in required_keys:
                 cell['required'] = True
+
+
+def _apply_admission_most_important_html_flags(rows: list, important_keys: set[str]) -> None:
+    """Mark editable cells highlighted as most important (green on SIF form)."""
+    if not important_keys:
+        return
+    for row in rows or []:
+        for cell in row.get('cells') or []:
+            if cell.get('skip') or not cell.get('editable'):
+                continue
+            k = cell.get('key')
+            if k and str(k) in important_keys:
+                cell['most_important'] = True
+
+
+def _admission_apply_row_highlight_classes(rows: list) -> None:
+    """Add row['row_css_class'] for required / most-important table rows."""
+    for row in rows or []:
+        is_req = is_imp = False
+        for cell in row.get('cells') or []:
+            if cell.get('required'):
+                is_req = True
+            if cell.get('most_important'):
+                is_imp = True
+        classes: list[str] = []
+        if is_req:
+            classes.append('sif-required-row')
+        if is_imp:
+            classes.append('sif-most-important-row')
+        row['row_css_class'] = ' '.join(classes)
 
 
 # Excel bottom band on each sheet (duplicate of our <h2>); dropping it avoids an extra print page when it orphans with tfoot.
@@ -357,6 +417,34 @@ def _admission_drafts_queryset(user):
     if not _admission_can_manage_users(user):
         qs = qs.filter(created_by=user)
     return qs
+
+
+def _admission_drafts_queryset_for_excel_export(user):
+    """Pending drafts + approved drafts marked active (inactive approved rows are omitted)."""
+    return _admission_drafts_queryset(user).exclude(is_approved=True, is_active=False)
+
+
+def _admission_dashboard_redirect_with_filters(request):
+    """Return to dashboard preserving GET filters after a POST action."""
+    from urllib.parse import urlencode
+
+    q = (request.POST.get('redirect_q') or request.GET.get('q') or '').strip()
+    status = (request.POST.get('redirect_status') or request.GET.get('status') or '').strip()
+    date_from = (request.POST.get('redirect_date_from') or request.GET.get('date_from') or '').strip()
+    date_to = (request.POST.get('redirect_date_to') or request.GET.get('date_to') or '').strip()
+    query = {}
+    if q:
+        query['q'] = q
+    if status in {'pending', 'approved', 'all'}:
+        query['status'] = status
+    if date_from:
+        query['date_from'] = date_from
+    if date_to:
+        query['date_to'] = date_to
+    url = reverse('core:admission_dashboard')
+    if query:
+        url = f'{url}?{urlencode(query)}'
+    return redirect(url)
 
 
 def _admission_history_unlock_session_key(ay_id: int) -> str:
@@ -855,6 +943,26 @@ def admission_dashboard(request):
         status = 'all'
     date_from = (request.GET.get('date_from') or '').strip()
     date_to = (request.GET.get('date_to') or '').strip()
+    if request.method == 'POST' and (request.POST.get('action') or '').strip() == 'set_draft_active':
+        if not _admission_can_manage_users(request.user):
+            messages.error(request, 'Only the main intake login can change active status.')
+            return redirect('core:admission_dashboard')
+        draft_id = (request.POST.get('draft_id') or '').strip()
+        if not draft_id.isdigit():
+            messages.error(request, 'Invalid draft id.')
+            return redirect('core:admission_dashboard')
+        d = _get_admission_draft_for_request(request, int(draft_id))
+        if not d.is_approved:
+            messages.error(request, 'Active toggle applies only to approved history.')
+            return redirect('core:admission_dashboard')
+        d.is_active = '1' in request.POST.getlist('is_active')
+        d.save(update_fields=['is_active', 'updated_at'])
+        if d.is_active:
+            messages.success(request, f'“{d.student_name}” is active — included in Excel downloads.')
+        else:
+            messages.info(request, f'“{d.student_name}” is inactive — excluded from Excel downloads.')
+        return _admission_dashboard_redirect_with_filters(request)
+
     if request.method == 'POST' and (request.POST.get('action') or '').strip() == 'approve_draft':
         draft_id = (request.POST.get('draft_id') or '').strip()
         if not draft_id.isdigit():
@@ -865,9 +973,12 @@ def admission_dashboard(request):
             messages.error(request, 'Draft not found.')
             return redirect('core:admission_dashboard')
         d.is_approved = True
+        d.is_active = True
         d.approved_at = timezone.now()
         d.approved_by = request.user
-        d.save(update_fields=['is_approved', 'approved_at', 'approved_by', 'updated_at'])
+        d.save(
+            update_fields=['is_approved', 'is_active', 'approved_at', 'approved_by', 'updated_at']
+        )
         if d.admission_year_id:
             AdmissionYear.objects.filter(pk=d.admission_year_id).update(
                 sif_page_1_locked=True,
@@ -1060,7 +1171,9 @@ def admission_drafts_excel_export(request):
     from core.admission_sif_excel_export import admission_drafts_to_excel_bytes
 
     q = (request.GET.get('q') or '').strip()
-    qs = _admission_drafts_queryset(request.user).order_by('student_name', 'merit_number')
+    qs = _admission_drafts_queryset_for_excel_export(request.user).order_by(
+        'student_name', 'merit_number'
+    )
     if q:
         qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
     drafts = list(qs[:5000])
@@ -1087,7 +1200,9 @@ def admission_extra_information_excel_export(request):
     from core.admission_extra_info_excel_export import admission_extra_information_excel_bytes
 
     q = (request.GET.get('q') or '').strip()
-    qs = _admission_drafts_queryset(request.user).order_by('student_name', 'merit_number')
+    qs = _admission_drafts_queryset_for_excel_export(request.user).order_by(
+        'student_name', 'merit_number'
+    )
     if q:
         qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
     drafts = list(qs[:5000])
@@ -1251,7 +1366,7 @@ def admission_draft_edit(request, pk):
                     messages.error(request, 'Invalid unlock password.')
                 return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
 
-            if page_locked and not page_unlocked and action in {'save', 'delete_section'}:
+            if page_locked and not page_unlocked and action in {'save', 'save_and_next', 'delete_section'}:
                 messages.error(
                     request,
                     f'Page {selected_lock_page_no} is locked after approval. Unlock it with password first.',
@@ -1283,7 +1398,7 @@ def admission_draft_edit(request, pk):
             return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
 
         if posted_key == ADMISSION_EXTRA_PAGE6_KEY:
-            if action == 'save':
+            if action in ('save', 'save_and_next'):
                 p6_required = _admission_required_field_keys_for_section_key(
                     ADMISSION_EXTRA_PAGE6_KEY, draft.admission_year
                 )
@@ -1303,6 +1418,11 @@ def admission_draft_edit(request, pk):
                     draft.payloads = payloads
                     draft.save(update_fields=['payloads', 'updated_at'])
                     messages.success(request, 'Saved “Extra information (Page 6)”.')
+                    next_sec = (request.POST.get('next_section') or '').strip()
+                    if action == 'save_and_next' and next_sec in nav_keys:
+                        return redirect(
+                            f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={next_sec}'
+                        )
                     return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
             else:
                 messages.error(request, 'Invalid action.')
@@ -1332,6 +1452,11 @@ def admission_draft_edit(request, pk):
             )
             if val_errs or field_error_map:
                 payload_override = out
+                messages.error(
+                    request,
+                    'Please complete all required (blue) fields on this page. '
+                    'Each empty field shows a red message below it.',
+                )
             payloads = dict(draft.payloads or {})
             if not (val_errs or field_error_map):
                 payloads[posted_key] = out
@@ -1339,6 +1464,11 @@ def admission_draft_edit(request, pk):
                 draft.save(update_fields=['payloads', 'updated_at'])
                 dh = ADMISSION_SIF_DISPLAY_HEADING.get(posted_key, selected_section['label'])
                 messages.success(request, f'Saved “{dh}”.')
+                next_sec = (request.POST.get('next_section') or '').strip()
+                if action == 'save_and_next' and next_sec in nav_keys:
+                    return redirect(
+                        f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={next_sec}'
+                    )
                 return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
 
     if selected_key == ADMISSION_EXTRA_PAGE6_KEY:
@@ -1356,6 +1486,19 @@ def admission_draft_edit(request, pk):
         prev_key = nav[nav_index - 1]['key'] if nav_index > 0 else None
         next_key = nav[nav_index + 1]['key'] if nav_index + 1 < len(nav) else None
         batch_year_value = _admission_batch_year_for_draft(draft)
+        p6_required_keys = _admission_required_field_keys_for_section_key(
+            ADMISSION_EXTRA_PAGE6_KEY, draft.admission_year
+        )
+        p6_important_keys = _admission_most_important_field_keys_for_section_key(
+            ADMISSION_EXTRA_PAGE6_KEY, draft.admission_year
+        )
+        p6_rows = build_admission_extra_page6_rows(
+            p6_for_rows,
+            apply_defaults=apply_p6_defaults,
+            required_cell_keys=p6_required_keys,
+            most_important_cell_keys=p6_important_keys,
+        )
+        _admission_apply_row_highlight_classes(p6_rows)
         return render(
             request,
             'core/admission/draft_edit.html',
@@ -1380,7 +1523,7 @@ def admission_draft_edit(request, pk):
                 'show_admission_photo_placeholder': False,
                 'admission_sif_form_title': _admission_form_title_for_draft(draft),
                 'admission_batch_year_value': batch_year_value,
-                'important_field_keys': (),
+                'important_field_keys': tuple(p6_important_keys),
                 'aadhar_field_keys': (),
                 'mobile10_field_keys': (),
                 'field_error_map': field_error_map,
@@ -1389,15 +1532,14 @@ def admission_draft_edit(request, pk):
                 'is_page_unlocked': False,
                 'lock_password_set': False,
                 'selected_section': None,
-                'selected_rows': build_admission_extra_page6_rows(
-                    p6_for_rows,
-                    apply_defaults=apply_p6_defaults,
-                    required_cell_keys=_admission_required_field_keys_for_section_key(
-                        ADMISSION_EXTRA_PAGE6_KEY, draft.admission_year
-                    ),
-                ),
+                'selected_rows': p6_rows,
                 'admission_required_field_keys': sorted(
                     _admission_required_field_keys_for_section_key(
+                        ADMISSION_EXTRA_PAGE6_KEY, draft.admission_year
+                    )
+                ),
+                'admission_most_important_field_keys': sorted(
+                    _admission_most_important_field_keys_for_section_key(
                         ADMISSION_EXTRA_PAGE6_KEY, draft.admission_year
                     )
                 ),
@@ -1410,8 +1552,13 @@ def admission_draft_edit(request, pk):
     admission_required_keys = _admission_required_field_keys_for_section(
         selected_section, draft.admission_year
     )
+    admission_most_important_keys = _admission_most_important_field_keys_for_section(
+        selected_section, draft.admission_year
+    )
     _apply_admission_required_html_flags(selected_rows, admission_required_keys)
-    important_field_keys = ()
+    _apply_admission_most_important_html_flags(selected_rows, admission_most_important_keys)
+    _admission_apply_row_highlight_classes(selected_rows)
+    important_field_keys = tuple(admission_most_important_keys)
     field_rules = sif_template.sif_section_validation_rules(selected_section)
     aadhar_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 12]
     mobile10_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 10]
@@ -1453,6 +1600,7 @@ def admission_draft_edit(request, pk):
             'selected_display_subheading': ADMISSION_SIF_DISPLAY_SUBHEADING.get(selected_key, ''),
             'important_field_keys': important_field_keys,
             'admission_required_field_keys': sorted(admission_required_keys),
+            'admission_most_important_field_keys': sorted(admission_most_important_keys),
             'aadhar_field_keys': aadhar_field_keys,
             'mobile10_field_keys': mobile10_field_keys,
             'field_error_map': field_error_map,
@@ -1504,28 +1652,36 @@ def admission_draft_pdf(request, pk):
 
 def _admission_required_fields_settings_context(ay: AdmissionYear) -> dict:
     enabled = admission_required_composite_keys_for_settings_ui(ay)
+    important_enabled = admission_most_important_composite_keys_for_settings_ui(ay)
     catalog = _admission_configurable_field_catalog()
     for sec in catalog:
         for fld in sec['fields']:
             fld['is_required'] = fld['composite_key'] in enabled
+            fld['is_most_important'] = fld['composite_key'] in important_enabled
     total_fields = sum(len(sec['fields']) for sec in catalog)
     return {
         'admission_year': ay,
         'field_sections': catalog,
         'enabled_count': len(enabled),
+        'important_count': len(important_enabled),
         'total_fields': total_fields,
         'uses_defaults': ay.required_sif_field_keys is None,
+        'uses_important_defaults': ay.most_important_sif_field_keys is None,
     }
 
 
 def _admission_required_fields_settings_handle_post(request, ay: AdmissionYear) -> bool:
     """Save toggles; returns True on success."""
     enabled = request.POST.getlist('required_keys')
+    important = request.POST.getlist('important_keys')
     ay.required_sif_field_keys = [str(x) for x in enabled if x]
-    ay.save(update_fields=['required_sif_field_keys'])
+    ay.most_important_sif_field_keys = [str(x) for x in important if x]
+    ay.save(update_fields=['required_sif_field_keys', 'most_important_sif_field_keys'])
     messages.success(
         request,
-        f'Required field settings saved for “{ay.name}” ({len(ay.required_sif_field_keys)} fields marked required).',
+        f'Field settings saved for “{ay.name}” '
+        f'({len(ay.required_sif_field_keys)} compulsory, '
+        f'{len(ay.most_important_sif_field_keys)} most important).',
     )
     return True
 

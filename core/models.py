@@ -105,6 +105,15 @@ class AdmissionYear(models.Model):
             'Null = built-in defaults; a saved list (even empty) is used as configured.'
         ),
     )
+    most_important_sif_field_keys = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text=(
+            'Per-intake most-important SIF fields as composite keys "section_key::field_key". '
+            'Shown in green on SIF forms; can overlap with required (compulsory) fields.'
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -486,6 +495,14 @@ class AdmissionSifDraft(models.Model):
         null=True,
         blank=True,
         related_name='admission_sif_drafts_approved',
+    )
+    is_active = models.BooleanField(
+        default=True,
+        db_index=True,
+        help_text=(
+            'Approved drafts: when off, excluded from Download Excel and '
+            'Extra information Excel. Pending drafts are always included until approved.'
+        ),
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
