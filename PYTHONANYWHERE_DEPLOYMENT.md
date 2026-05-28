@@ -158,7 +158,9 @@ Follow the prompts to create an admin account.
 
 | Issue | Solution |
 |-------|----------|
-| 500 error | Check **Web** → **Error log** for details |
+| **"Something went wrong" / Unhandled Exception after `git pull`** | Almost always: migrations not applied. In Bash run `python manage.py migrate`, then **Reload** the web app. See error log if migrate fails. |
+| `OperationalError: no such column: ...faculty_show_daily_risky_student` | Run `python manage.py migrate` (needs migrations **0086–0088** from recent updates). |
+| 500 error | Check **Web** → **Error log** (link on the Web tab) for the full traceback |
 | Static files not loading | Ensure `collectstatic` ran and static mapping is correct |
 | Import errors | Verify virtualenv path and that `pip install -r requirements.txt` completed |
 | Database errors | Run `python manage.py migrate` again |
@@ -177,6 +179,16 @@ python manage.py collectstatic --noinput
 ```
 
 Then **Reload** the web app in the Web tab.
+
+**Important:** `git pull` alone is not enough. New code often adds database columns (e.g. `faculty_show_daily_risky_student`). Skipping `migrate` causes every page (including `/portal/admin-dashboard/`) to crash with *Unhandled Exception*.
+
+Quick check after pull:
+
+```bash
+python manage.py showmigrations core | tail -5
+```
+
+You should see `[X]` (applied) through `0088_daily_risky_default_off`. If any show `[ ]`, run `python manage.py migrate`.
 
 ### Update the official SIF Excel workbook (`SIF 2025_9-JUL-25.xlsx`)
 
