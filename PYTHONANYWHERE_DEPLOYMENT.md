@@ -169,7 +169,7 @@ Follow the prompts to create an admin account.
 
 ```bash
 cd ~/attendance_portal
-git pull   # if using Git
+git pull origin main
 source venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
@@ -177,3 +177,33 @@ python manage.py collectstatic --noinput
 ```
 
 Then **Reload** the web app in the Web tab.
+
+### Update the official SIF Excel workbook (`SIF 2025_9-JUL-25.xlsx`)
+
+The portal reads this file from the **project root** (`core/sif_template.py`). It is tracked in Git (see `.gitignore` exception for this filename).
+
+**On your PC (after editing the Excel):**
+
+1. Save the file as `SIF 2025_9-JUL-25.xlsx` in the project root (same folder as `manage.py`).
+2. Commit and push:
+
+```bash
+cd attendance_portal
+git add "SIF 2025_9-JUL-25.xlsx"
+git commit -m "Update official SIF workbook (SIF 2025_9-JUL-25.xlsx)."
+git push origin main
+```
+
+**On PythonAnywhere (fetch the updated workbook):**
+
+```bash
+cd ~/attendance_portal
+git pull origin main
+ls -la "SIF 2025_9-JUL-25.xlsx"
+source venv/bin/activate
+python -c "from core.sif_template import load_sif_sections; print('SIF sections:', len(load_sif_sections()))"
+```
+
+You should see the file (~385 KB) and a section count (e.g. `58`). Then click **Reload** on the **Web** tab.
+
+> Parsed SIF data is cached in memory per worker. After `git pull`, **Reload** the web app so workers pick up the new file. The cache key uses the file’s size and modification time, so a replaced workbook is detected automatically on reload.
