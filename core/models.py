@@ -253,6 +253,10 @@ class Department(models.Model):
         default=True,
         help_text='If off, Risk student info (faculty + admin), student-wise Excel, and admin Risk students (Excel) export are hidden and blocked.',
     )
+    faculty_show_daily_risky_student = models.BooleanField(
+        default=False,
+        help_text='If off, Daily risky student sidebar/tools (faculty + admin/HOD) are hidden and blocked.',
+    )
     faculty_portal_enabled = models.BooleanField(
         default=False,
         help_text='Master switch: when off, this department is hidden from faculty portal (attendance, mentorship, etc.). HOD / super admin dashboards are unchanged. Enable in Management when this division should use the faculty portal.',
@@ -537,6 +541,7 @@ class RiskStudentMentorLog(models.Model):
     """Faculty follow-up for at-risk mentees; shown on admin Risk students Excel export."""
 
     KIND_ATTENDANCE_WEEK = 'attendance_week'
+    KIND_ATTENDANCE_DAILY = 'attendance_daily'
     KIND_MARKS_SUBJECT = 'marks_subject'
     KIND_INTRODUCTION_CALL = 'introduction_call'
     PHASE_INTRODUCTION_CALL = 'INTRO'
@@ -586,6 +591,11 @@ class RiskStudentMentorLog(models.Model):
                 fields=['student', 'kind', 'phase', 'week_index'],
                 condition=models.Q(kind='attendance_week'),
                 name='uniq_risk_mentor_log_attendance',
+            ),
+            models.UniqueConstraint(
+                fields=['student', 'kind', 'phase', 'subject_name'],
+                condition=models.Q(kind='attendance_daily'),
+                name='uniq_risk_mentor_log_attendance_daily',
             ),
             models.UniqueConstraint(
                 fields=['student', 'kind', 'phase', 'subject_name'],

@@ -187,6 +187,7 @@ urlpatterns = [
     path('admin/schedule/<int:pk>/delete/', views.schedule_delete, name='schedule_delete'),
     path('admin/schedule/clear-all/', views.schedule_clear_all, name='schedule_clear_all'),
     path('admin/lecture-adjustment/', views.lecture_adjustment, name='lecture_adjustment'),
+    path('admin/lecture-adjustment/export-excel/', views.lecture_adjustment_excel_export, name='lecture_adjustment_excel_export'),
     path('admin/lecture-setting/', views.admin_lecture_setting_hub, name='admin_lecture_setting_hub'),
     path('admin/attendance-reports/', views.admin_attendance_reports_hub, name='admin_attendance_reports_hub'),
     path('admin/upload-timetable/', views.upload_timetable, name='upload_timetable'),
@@ -216,6 +217,11 @@ urlpatterns = [
     path('admin/risk-students/', views.admin_risk_students_export, name='admin_risk_students_export'),
     path('admin/risk-students/excel/', views.admin_risk_students_excel, name='admin_risk_students_excel'),
     path('admin/risk-student-info/', views.admin_risk_student_info, name='admin_risk_student_info'),
+    path(
+        'admin/risk-student-info/daily/',
+        views.admin_daily_risk_student_info,
+        name='admin_daily_risk_student_info',
+    ),
     path('admin/risk-student-info/excel/', views.admin_risk_student_info_excel, name='admin_risk_student_info_excel'),
     path('admin/risk-student-info/save/', views.admin_risk_student_info_save, name='admin_risk_student_info_save'),
     path(
@@ -625,6 +631,11 @@ urlpatterns = [
         name='faculty_sif_student_detail',
     ),
     path('faculty/risk-student-info/', views.faculty_risk_student_info, name='faculty_risk_student_info'),
+    path(
+        'faculty/risk-student-info/daily/',
+        views.faculty_daily_risk_student_info,
+        name='faculty_daily_risk_student_info',
+    ),
     path('faculty/risk-student-info/excel/', views.faculty_risk_student_info_excel, name='faculty_risk_student_info_excel'),
     path('faculty/risk-student-info/save/', views.faculty_risk_student_info_save, name='faculty_risk_student_info_save'),
     path(

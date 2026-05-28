@@ -807,6 +807,7 @@ def faculty_portal_feature_allowed(request, url_name):
         'faculty_risk_student_info': d.faculty_show_risk_student_info,
         'faculty_risk_student_info_excel': d.faculty_show_risk_student_info,
         'faculty_risk_student_info_save': d.faculty_show_risk_student_info,
+        'faculty_daily_risk_student_info': getattr(d, 'faculty_show_daily_risky_student', True),
     }
     return mapping.get(url_name, True)
 
@@ -830,12 +831,29 @@ def admin_risk_student_features_allowed(request) -> bool:
     return getattr(dept, 'faculty_show_risk_student_info', True)
 
 
+def admin_daily_risk_student_features_allowed(request) -> bool:
+    dept = get_admin_department(request)
+    if not dept:
+        return True
+    return getattr(dept, 'faculty_show_daily_risky_student', True)
+
+
 def _admin_risk_student_features_guard_redirect(request):
     if admin_risk_student_features_allowed(request):
         return None
     messages.error(
         request,
         'Risk student tools are turned off for this department. A super admin or HOD can enable them under Management → Faculty portal.',
+    )
+    return redirect('core:admin_dashboard')
+
+
+def _admin_daily_risk_student_features_guard_redirect(request):
+    if admin_daily_risk_student_features_allowed(request):
+        return None
+    messages.error(
+        request,
+        'Daily risky student tools are turned off for this department. A super admin or HOD can enable them under Management → Faculty portal.',
     )
     return redirect('core:admin_dashboard')
 
@@ -1711,6 +1729,7 @@ def admin_faculty_portal_management(request):
         'faculty_show_exam_credits_analytics',
         'faculty_show_student_analytics',
         'faculty_show_risk_student_info',
+        'faculty_show_daily_risky_student',
     )
     if request.method == 'POST':
         if dept.pk not in allowed_management_ids:
@@ -4709,6 +4728,52 @@ def lecture_adjustment(request):
         'merge_history': merge_history,
     }
     return render(request, 'core/admin/lecture_adjustment.html', ctx)
+
+
+@login_required
+def lecture_adjustment_excel_export(request):
+    """Download all lecture adjustments and merged lectures for this department (colorful Excel)."""
+    if not user_can_admin(request):
+        return redirect('core:admin_dashboard')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'Select a department first.')
+        return redirect('core:admin_dashboard')
+
+    from core.lecture_adjustment_excel import build_lecture_adjustment_workbook_bytes
+
+    batch_ids = list(Batch.objects.filter(department=dept).values_list('pk', flat=True))
+    adjustments = (
+        LectureAdjustment.objects.filter(batch_id__in=batch_ids)
+        .select_related(
+            'batch',
+            'original_faculty',
+            'original_subject',
+            'new_faculty',
+            'new_subject',
+        )
+        .order_by('date', 'batch__name', 'time_slot')
+    )
+    merges = (
+        LectureMerge.objects.filter(Q(host_batch_id__in=batch_ids) | Q(guest_batch_id__in=batch_ids))
+        .select_related(
+            'host_batch',
+            'guest_batch',
+            'guest_original_faculty',
+            'guest_original_subject',
+        )
+        .order_by('date', 'host_batch__name', 'host_time_slot')
+    )
+
+    data = build_lecture_adjustment_workbook_bytes(dept, adjustments, merges)
+    dept_slug = slugify(dept.name) or 'department'
+    filename = f'Lecture_Adjustment_{dept_slug}_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    response = HttpResponse(
+        data,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
 
 
 # ---------- Admin: Upload Timetable (Excel) ----------
@@ -21674,6 +21739,176 @@ def _risk_student_info_excel_mentee_ids_and_batch(dept, faculty):
     return mentee_ids, batch_for_weeks
 
 
+def _risk_phase_for_date(dept, selected_date):
+    tp = TermPhase.objects.filter(department=dept).first()
+    if not tp or not selected_date:
+        return 'T1'
+    for p in ('T1', 'T2', 'T3', 'T4'):
+        start = getattr(tp, f'{p.lower()}_start', None)
+        end = getattr(tp, f'{p.lower()}_end', None)
+        if start and end and start <= selected_date <= end:
+            return p
+    return 'T1'
+
+
+def _risk_daily_student_key(selected_date):
+    return f'DAY||{selected_date.isoformat()}'
+
+
+def _risk_parse_daily_student_key(raw):
+    parts = (raw or '').split('||')
+    if len(parts) != 2 or parts[0] != 'DAY':
+        return None
+    d_raw = parts[1]
+    try:
+        d_obj = datetime.strptime(d_raw.strip(), '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        return None
+    return d_obj
+
+
+def _risk_daily_rows_for_students(dept, mentorship_students, selected_date):
+    if not mentorship_students or not selected_date:
+        return []
+    by_batch_roll = defaultdict(dict)
+    for s in mentorship_students:
+        if not s.batch_id:
+            continue
+        by_batch_roll[int(s.batch_id)][str(s.roll_no).strip()] = s
+
+    att_qs = FacultyAttendance.objects.filter(
+        date=selected_date,
+        batch_id__in=list(by_batch_roll.keys()),
+    ).select_related('faculty', 'batch')
+    agg = {}
+    subj_cache = {}
+
+    def _subject_name(batch_obj, lecture_slot):
+        if not batch_obj:
+            return 'N/A'
+        ck = (int(batch_obj.id), str(lecture_slot or '').strip())
+        if ck not in subj_cache:
+            _fac, subj = get_faculty_subject_for_slot(selected_date, batch_obj, ck[1])
+            subj_cache[ck] = subj.name if subj else 'N/A'
+        return subj_cache[ck]
+
+    for att in att_qs:
+        slot = (att.lecture_slot or '').strip()
+        if not slot:
+            continue
+        absents = {x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()}
+        roll_map = by_batch_roll.get(int(att.batch_id), {})
+        for roll in absents:
+            stu = roll_map.get(roll)
+            if not stu:
+                continue
+            mentor = stu.mentor
+            row = agg.get(stu.id)
+            if row is None:
+                row = {
+                    'student_id': stu.id,
+                    'roll': stu.roll_no,
+                    'div': stu.batch.name if stu.batch else '',
+                    'name': stu.name,
+                    'parent_phone': (stu.parents_contact_number or '').strip(),
+                    'student_phone': (stu.student_phone_number or '').strip(),
+                    'mentor': (mentor.short_name if mentor else '') or (mentor.full_name if mentor else ''),
+                    'lecture_date': selected_date,
+                    'daily_key': _risk_daily_student_key(selected_date),
+                    'phase_for_log': _risk_phase_for_date(dept, selected_date),
+                    '_pairs': [],
+                }
+                agg[stu.id] = row
+            row['_pairs'].append((_subject_name(att.batch, slot), slot))
+    rows = list(agg.values())
+    for r in rows:
+        pairs = sorted(set(r.pop('_pairs', [])), key=lambda x: (x[1] or '', x[0] or ''))
+        r['subject'] = ', '.join(p[0] for p in pairs)
+        r['lecture_slot'] = ', '.join(p[1] for p in pairs)
+    rows.sort(
+        key=lambda r: (
+            (r.get('div') or ''),
+            str(r.get('roll') or ''),
+            (r.get('name') or ''),
+        )
+    )
+    return rows
+
+
+def _risk_daily_rows_for_students_upto(dept, mentorship_students, selected_date):
+    """Excel helper: build daily risky rows up to selected date (inclusive)."""
+    if not mentorship_students or not selected_date:
+        return []
+
+    by_batch_roll = defaultdict(dict)
+    for s in mentorship_students:
+        if not s.batch_id:
+            continue
+        by_batch_roll[int(s.batch_id)][str(s.roll_no).strip()] = s
+
+    att_qs = FacultyAttendance.objects.filter(
+        date__lte=selected_date,
+        batch_id__in=list(by_batch_roll.keys()),
+    ).select_related('faculty', 'batch')
+    agg = {}
+    subj_cache = {}
+
+    def _subject_name(att_date, batch_obj, lecture_slot):
+        if not batch_obj:
+            return 'N/A'
+        ck = (att_date.isoformat(), int(batch_obj.id), str(lecture_slot or '').strip())
+        if ck not in subj_cache:
+            _fac, subj = get_faculty_subject_for_slot(att_date, batch_obj, ck[2])
+            subj_cache[ck] = subj.name if subj else 'N/A'
+        return subj_cache[ck]
+
+    for att in att_qs:
+        slot = (att.lecture_slot or '').strip()
+        if not slot:
+            continue
+        absents = {x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()}
+        roll_map = by_batch_roll.get(int(att.batch_id), {})
+        for roll in absents:
+            stu = roll_map.get(roll)
+            if not stu:
+                continue
+            mentor = stu.mentor
+            k = (stu.id, att.date.isoformat())
+            row = agg.get(k)
+            if row is None:
+                row = {
+                    'student_id': stu.id,
+                    'roll': stu.roll_no,
+                    'div': stu.batch.name if stu.batch else '',
+                    'name': stu.name,
+                    'parent_phone': (stu.parents_contact_number or '').strip(),
+                    'student_phone': (stu.student_phone_number or '').strip(),
+                    'mentor': (mentor.short_name if mentor else '') or (mentor.full_name if mentor else ''),
+                    'lecture_date': att.date,
+                    'daily_key': _risk_daily_student_key(att.date),
+                    'phase_for_log': _risk_phase_for_date(dept, att.date),
+                    '_pairs': [],
+                }
+                agg[k] = row
+            row['_pairs'].append((_subject_name(att.date, att.batch, slot), slot))
+
+    rows = list(agg.values())
+    for r in rows:
+        pairs = sorted(set(r.pop('_pairs', [])), key=lambda x: (x[1] or '', x[0] or ''))
+        r['subject'] = ', '.join(p[0] for p in pairs)
+        r['lecture_slot'] = ', '.join(p[1] for p in pairs)
+
+    rows.sort(
+        key=lambda r: (
+            r.get('lecture_date') or date.min,
+            (r.get('div') or ''),
+            str(r.get('roll') or ''),
+            (r.get('name') or ''),
+        )
+    )
+    return rows
+
+
 def _risk_student_info_build_context(
     request,
     dept,
@@ -21681,18 +21916,31 @@ def _risk_student_info_build_context(
     *,
     is_admin_proxy=False,
     faculty_picker_options=None,
+    allow_all_mentees=False,
+    allow_daily_mode=False,
+    forced_mode=None,
 ):
     """Shared context for risk student contact logs. Logs are loaded by student/key only (not by who saved)."""
     from core.risk_students_excel import _cumulative_attendance_risk_rows, mentee_phase_fail_rows
 
     phases = ['T1', 'T2', 'T3', 'T4']
-    mode = request.GET.get('mode', 'attendance')
-    if mode not in ('attendance', 'marks', 'introduction'):
+    mode = (forced_mode or request.GET.get('mode', 'attendance')).strip().lower()
+    allowed_modes = ('attendance', 'marks', 'introduction', 'daily') if allow_daily_mode else ('attendance', 'marks', 'introduction')
+    if mode not in allowed_modes:
         mode = 'attendance'
     phase = request.GET.get('phase', 'T1')
     if phase not in phases:
         phase = 'T1'
     week_param = request.GET.get('week', 'all')
+    risk_date_param = (request.GET.get('risk_date') or '').strip()
+    selected_risk_date = None
+    if risk_date_param:
+        try:
+            selected_risk_date = datetime.strptime(risk_date_param, '%Y-%m-%d').date()
+        except ValueError:
+            selected_risk_date = None
+    if selected_risk_date is None:
+        selected_risk_date = timezone.localdate()
 
     mentorship_students = []
     batch_for_weeks = Batch.objects.filter(department=dept).order_by('name').first()
@@ -21703,6 +21951,15 @@ def _risk_student_info_build_context(
             .select_related('batch', 'mentor')
             .annotate(roll_no_int=Cast('roll_no', IntegerField()))
             .order_by('batch__name', 'roll_no_int', 'roll_no')
+        )
+        if mentorship_students:
+            batch_for_weeks = mentorship_students[0].batch
+    elif allow_all_mentees:
+        mentorship_students = list(
+            Student.objects.filter(department=dept, mentor__isnull=False)
+            .select_related('batch', 'mentor')
+            .annotate(roll_no_int=Cast('roll_no', IntegerField()))
+            .order_by('mentor__short_name', 'mentor__full_name', 'batch__name', 'roll_no_int', 'roll_no')
         )
         if mentorship_students:
             batch_for_weeks = mentorship_students[0].batch
@@ -21781,6 +22038,21 @@ def _risk_student_info_build_context(
                 log_map = {(lg.student_id, lg.subject_name or ''): lg for lg in log_qs}
                 for r in risk_data:
                     r['log'] = log_map.get((r['student_id'], r.get('subject') or ''))
+        elif mode == 'daily':
+            risk_data = _risk_daily_rows_for_students(dept, mentorship_students, selected_risk_date)
+            if risk_data:
+                log_qs = RiskStudentMentorLog.objects.filter(
+                    department=dept,
+                    kind=RiskStudentMentorLog.KIND_ATTENDANCE_DAILY,
+                    student_id__in=[r['student_id'] for r in risk_data],
+                    subject_name__in=[r['daily_key'] for r in risk_data],
+                )
+                log_map = {(lg.student_id, lg.subject_name or ''): lg for lg in log_qs}
+                for r in risk_data:
+                    r['log'] = log_map.get((r['student_id'], r['daily_key']))
+            else:
+                for r in risk_data:
+                    r['log'] = None
         else:
             risk_data = _cumulative_attendance_risk_rows(dept, mentorship_students, phase_dates_set)
             if risk_data and log_week_idx is not None:
@@ -21798,14 +22070,14 @@ def _risk_student_info_build_context(
                 r['log'] = log_map.get(r['student_id']) if log_map else None
 
     sid_key = scope_faculty.pk if scope_faculty else ''
-    risk_session_key = f'{dept.id}|{phase}|{week_param}|{mode}|{sid_key}'
+    risk_session_key = f'{dept.id}|{phase}|{week_param}|{mode}|{selected_risk_date.isoformat()}|{sid_key}'
 
     return {
         'department': dept,
         'faculty': scope_faculty,
         'scope_faculty': scope_faculty,
         'is_admin_proxy': is_admin_proxy,
-        'needs_faculty_pick': bool(is_admin_proxy and not scope_faculty),
+        'needs_faculty_pick': bool(is_admin_proxy and not scope_faculty and not allow_all_mentees),
         'faculty_picker_options': faculty_picker_options or [],
         'mode': mode,
         'phase': phase,
@@ -21820,6 +22092,7 @@ def _risk_student_info_build_context(
         'has_mentees': has_mentees,
         'risk_session_key': risk_session_key,
         'att_risk_min_pct': float(attendance_risk_min_percent(dept)),
+        'selected_risk_date': selected_risk_date,
     }
 
 
@@ -21948,12 +22221,278 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
                 'remarks': remarks,
             },
         )
+    elif kind == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
+        key_date = _risk_parse_daily_student_key(subject_name)
+        if not key_date:
+            return False, q_fallback, False
+        att_rows = FacultyAttendance.objects.filter(
+            date=key_date,
+            batch_id=student.batch_id,
+        ).only('absent_roll_numbers')
+        roll = str(student.roll_no).strip()
+        seen_absent = False
+        for att in att_rows:
+            absents = {x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()}
+            if roll in absents:
+                seen_absent = True
+                break
+        if not seen_absent:
+            return False, q_fallback, False
+        day_phase = _risk_phase_for_date(dept, key_date)
+        RiskStudentMentorLog.objects.update_or_create(
+            student=student,
+            kind=RiskStudentMentorLog.KIND_ATTENDANCE_DAILY,
+            phase=day_phase,
+            subject_name=subject_name,
+            defaults={
+                'department': dept,
+                'faculty': mentor_f,
+                'week_index': None,
+                'duration_minutes': None,
+                'contact_person': contact_person,
+                'call_date': call_date,
+                'call_time': call_time,
+                'remarks': remarks,
+            },
+        )
     else:
         return False, q_fallback, False
 
     # Row-wise save only stores Risk log data; SIF writes are explicit via
     # "Save to SIF" bulk action for the currently selected phase/week.
     return True, q_fallback, False
+
+
+def _risk_student_info_daily_fill_sheet(
+    ws,
+    dept,
+    mentorship_students,
+    selected_date,
+    *,
+    mentor_label='',
+):
+    rows = _risk_daily_rows_for_students_upto(dept, mentorship_students, selected_date)
+    log_qs = RiskStudentMentorLog.objects.filter(
+        department=dept,
+        kind=RiskStudentMentorLog.KIND_ATTENDANCE_DAILY,
+        student_id__in=[r['student_id'] for r in rows] if rows else [],
+        subject_name__in=[r['daily_key'] for r in rows] if rows else [],
+    )
+    log_map = {(lg.student_id, lg.subject_name or ''): lg for lg in log_qs}
+
+    line1 = f'{dept.name} · Daily risky student information · upto {selected_date:%d-%b-%Y}'
+    if mentor_label:
+        line1 = f'{line1} · {mentor_label}'
+    ws.merge_cells('A1:M1')
+    c1 = ws.cell(row=1, column=1, value=line1)
+    c1.font = Font(bold=True, size=13)
+    c1.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    c1.fill = PatternFill(start_color='93C5FD', end_color='93C5FD', fill_type='solid')
+
+    headers = [
+        'Student name', 'Roll', 'Div', 'Mentor', 'Lecture date', 'Week No.', 'Lecture time',
+        'Subject', 'Contact person', 'Date of call', 'Time', 'Remarks', 'Status',
+    ]
+    thin_side = Side(style='thin', color='A8A8A8')
+    thin = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+    for col, h in enumerate(headers, start=1):
+        hc = ws.cell(row=2, column=col, value=h)
+        hc.font = Font(bold=True, size=10)
+        hc.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        hc.fill = PatternFill(start_color='BFDBFE', end_color='BFDBFE', fill_type='solid')
+        hc.border = thin
+
+    rr = 3
+    for r in rows:
+        lg = log_map.get((r['student_id'], r['daily_key']))
+        vals = [
+            r['name'],
+            r['roll'],
+            r['div'],
+            r['mentor'],
+            r['lecture_date'].strftime('%d-%b-%Y'),
+            (_global_week_no_for_department_date(dept, r['lecture_date']) or ''),
+            r['lecture_slot'],
+            r['subject'],
+            lg.contact_person if lg else '',
+            lg.call_date.strftime('%d-%b-%Y') if lg and lg.call_date else '',
+            lg.call_time.strftime('%H:%M') if lg and lg.call_time else '',
+            (lg.remarks or '') if lg else '',
+            'Saved' if lg else 'Not saved',
+        ]
+        for ci, val in enumerate(vals, start=1):
+            cc = ws.cell(row=rr, column=ci, value=val)
+            cc.border = thin
+            cc.alignment = Alignment(
+                horizontal='left' if ci in (1, 4, 7, 8, 12) else 'center',
+                vertical='center',
+                wrap_text=True,
+            )
+        rr += 1
+
+    if rr == 3:
+        ws.cell(row=3, column=1, value='No daily risky rows found up to selected date.')
+
+    widths = [24, 10, 8, 14, 14, 10, 16, 24, 14, 14, 10, 28, 10]
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+
+    ws.freeze_panes = 'A3'
+
+
+def _risk_student_info_daily_workbook_bytes(dept, mentorship_students, selected_date, mentor_label='') -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Daily_risk'
+    week_no_by_date = _risk_daily_week_no_map_upto_date(dept, selected_date)
+    rows = _risk_daily_rows_for_students_upto(dept, mentorship_students, selected_date)
+    _risk_student_info_daily_fill_sheet_rows(
+        ws,
+        dept,
+        rows,
+        selected_date,
+        mentor_label=mentor_label,
+        week_no_by_date=week_no_by_date,
+    )
+    bio = BytesIO()
+    wb.save(bio)
+    return bio.getvalue()
+
+
+def _risk_student_info_daily_datewise_workbook_bytes(
+    dept,
+    mentorship_students,
+    selected_date,
+    *,
+    mentor_label='',
+) -> bytes:
+    rows = _risk_daily_rows_for_students_upto(dept, mentorship_students, selected_date)
+    week_no_by_date = _risk_daily_week_no_map_upto_date(dept, selected_date)
+    wb = Workbook()
+    ws0 = wb.active
+    if not rows:
+        ws0.title = 'Date_wise'
+        ws0.cell(row=1, column=1, value='No daily risky rows found up to selected date.')
+    else:
+        grouped = defaultdict(list)
+        for r in rows:
+            grouped[r['lecture_date']].append(r)
+        dates = sorted(grouped.keys())
+        ws0.title = dates[0].strftime('%d-%b-%y')[:31]
+        first = dates[0]
+        _risk_student_info_daily_fill_sheet_rows(
+            ws0,
+            dept,
+            grouped[first],
+            first,
+            mentor_label=mentor_label,
+            week_no_by_date=week_no_by_date,
+        )
+        for d in dates[1:]:
+            nm = d.strftime('%d-%b-%y')[:31]
+            if nm in wb.sheetnames:
+                nm = f'{nm}_{d.day}'[:31]
+            ws = wb.create_sheet(nm)
+            _risk_student_info_daily_fill_sheet_rows(
+                ws,
+                dept,
+                grouped[d],
+                d,
+                mentor_label=mentor_label,
+                week_no_by_date=week_no_by_date,
+            )
+    bio = BytesIO()
+    wb.save(bio)
+    return bio.getvalue()
+
+
+def _risk_student_info_daily_fill_sheet_rows(
+    ws,
+    dept,
+    rows,
+    for_date,
+    *,
+    mentor_label='',
+    week_no_by_date=None,
+):
+    log_qs = RiskStudentMentorLog.objects.filter(
+        department=dept,
+        kind=RiskStudentMentorLog.KIND_ATTENDANCE_DAILY,
+        student_id__in=[r['student_id'] for r in rows] if rows else [],
+        subject_name__in=[r['daily_key'] for r in rows] if rows else [],
+    )
+    log_map = {(lg.student_id, lg.subject_name or ''): lg for lg in log_qs}
+    line1 = f'{dept.name} · Daily risky student information · {for_date:%d-%b-%Y}'
+    if mentor_label:
+        line1 = f'{line1} · {mentor_label}'
+    ws.merge_cells('A1:M1')
+    c1 = ws.cell(row=1, column=1, value=line1)
+    c1.font = Font(bold=True, size=13)
+    c1.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    c1.fill = PatternFill(start_color='93C5FD', end_color='93C5FD', fill_type='solid')
+
+    headers = [
+        'Student name', 'Roll', 'Div', 'Mentor', 'Lecture date', 'Week No.', 'Lecture time',
+        'Subject', 'Contact person', 'Date of call', 'Time', 'Remarks', 'Status',
+    ]
+    thin_side = Side(style='thin', color='A8A8A8')
+    thin = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+    for col, h in enumerate(headers, start=1):
+        hc = ws.cell(row=2, column=col, value=h)
+        hc.font = Font(bold=True, size=10)
+        hc.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        hc.fill = PatternFill(start_color='BFDBFE', end_color='BFDBFE', fill_type='solid')
+        hc.border = thin
+    rr = 3
+    for r in rows:
+        lg = log_map.get((r['student_id'], r['daily_key']))
+        vals = [
+            r['name'],
+            r['roll'],
+            r['div'],
+            r['mentor'],
+            r['lecture_date'].strftime('%d-%b-%Y'),
+            ((week_no_by_date or {}).get(r['lecture_date']) or _global_week_no_for_department_date(dept, r['lecture_date']) or ''),
+            r['lecture_slot'],
+            r['subject'],
+            lg.contact_person if lg else '',
+            lg.call_date.strftime('%d-%b-%Y') if lg and lg.call_date else '',
+            lg.call_time.strftime('%H:%M') if lg and lg.call_time else '',
+            (lg.remarks or '') if lg else '',
+            'Saved' if lg else 'Not saved',
+        ]
+        for ci, val in enumerate(vals, start=1):
+            cc = ws.cell(row=rr, column=ci, value=val)
+            cc.border = thin
+            cc.alignment = Alignment(
+                horizontal='left' if ci in (1, 4, 7, 8, 12) else 'center',
+                vertical='center',
+                wrap_text=True,
+            )
+        rr += 1
+    widths = [24, 10, 8, 14, 14, 10, 16, 24, 14, 14, 10, 28, 10]
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.freeze_panes = 'A3'
+
+
+def _risk_daily_week_no_map_upto_date(dept, upto_date):
+    """Precompute lecture-date -> global week number once per export."""
+    out = {}
+    if not dept or not upto_date:
+        return out
+    phases = ['T1', 'T2', 'T3', 'T4']
+    week_map = {p: _compile_phase_weeks_date_objects(dept, p) for p in phases}
+    offsets = _get_phase_week_offsets(week_map)
+    for p in phases:
+        weeks = week_map.get(p) or []
+        off = offsets.get(p, 0)
+        for i, week_dates in enumerate(weeks):
+            gw = off + i + 1
+            for d in week_dates:
+                if d <= upto_date:
+                    out[d] = gw
+    return out
 
 
 @login_required
@@ -21972,7 +22511,43 @@ def faculty_risk_student_info(request):
     if blocked:
         return blocked
 
-    ctx = _risk_student_info_build_context(request, dept, faculty, is_admin_proxy=False, faculty_picker_options=None)
+    ctx = _risk_student_info_build_context(
+        request,
+        dept,
+        faculty,
+        is_admin_proxy=False,
+        faculty_picker_options=None,
+        allow_daily_mode=False,
+        forced_mode=None,
+    )
+    ctx['daily_only'] = False
+    return render(request, 'core/faculty/risk_student_info.html', ctx)
+
+
+@login_required
+def faculty_daily_risk_student_info(request):
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_daily_risk_student_info')
+    if blocked:
+        return blocked
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context. Use the header switcher or contact admin.')
+        return redirect('core:faculty_dashboard')
+    ctx = _risk_student_info_build_context(
+        request,
+        dept,
+        faculty,
+        is_admin_proxy=False,
+        faculty_picker_options=None,
+        allow_daily_mode=True,
+        forced_mode='daily',
+    )
+    ctx['daily_only'] = True
     return render(request, 'core/faculty/risk_student_info.html', ctx)
 
 
@@ -21988,17 +22563,72 @@ def faculty_risk_student_info_excel(request):
     if not dept:
         messages.error(request, 'No department context.')
         return redirect('core:faculty_dashboard')
-    blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_excel')
-    if blocked:
-        return blocked
-
     phases = ['T1', 'T2', 'T3', 'T4']
     phase = (request.GET.get('phase') or 'T1').upper()
     if phase not in phases:
         phase = 'T1'
     week_param = request.GET.get('week', 'all')
+    mode = (request.GET.get('mode') or 'attendance').strip().lower()
+    if mode == 'daily':
+        blocked = _faculty_portal_guard_redirect(request, 'faculty_daily_risk_student_info')
+    else:
+        blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_excel')
+    if blocked:
+        return blocked
 
     mentee_ids, batch_for_weeks = _risk_student_info_excel_mentee_ids_and_batch(dept, faculty)
+    if mode == 'daily':
+        risk_date_raw = (request.GET.get('risk_date') or '').strip()
+        try:
+            selected_risk_date = datetime.strptime(risk_date_raw, '%Y-%m-%d').date()
+        except ValueError:
+            selected_risk_date = timezone.localdate()
+        mentor_ids = list(faculty_ids_equivalent_for_portal(faculty))
+        latest_att = (
+            FacultyAttendance.objects.filter(
+                date__lte=selected_risk_date,
+                faculty__department=dept,
+                faculty_id__in=mentor_ids,
+            ).aggregate(last=Max('updated_at')).get('last')
+        )
+        latest_log = (
+            RiskStudentMentorLog.objects.filter(
+                department=dept,
+                kind=RiskStudentMentorLog.KIND_ATTENDANCE_DAILY,
+                faculty_id__in=mentor_ids,
+            ).aggregate(last=Max('updated_at')).get('last')
+        )
+        att_ts = int(latest_att.timestamp()) if latest_att else 0
+        log_ts = int(latest_log.timestamp()) if latest_log else 0
+        cache_key = (
+            f'risk_daily_excel:faculty:v1:dept:{dept.id}:f:{faculty.id}:d:{selected_risk_date.isoformat()}'
+            f':a:{att_ts}:l:{log_ts}'
+        )
+        cached = cache.get(cache_key)
+        if isinstance(cached, (bytes, bytearray)):
+            data = bytes(cached)
+            safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
+            fname = f'Daily_Risk_Student_Info_{safe_dept}_{selected_risk_date:%Y-%m-%d}.xlsx'
+            resp = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+            return resp
+        mentee_students = list(
+            Student.objects.filter(id__in=mentee_ids, department=dept)
+            .select_related('batch', 'mentor')
+            .annotate(roll_no_int=Cast('roll_no', IntegerField()))
+            .order_by('batch__name', 'roll_no_int', 'roll_no')
+        )
+        mentor_lbl = (faculty.short_name or faculty.full_name or str(faculty.pk)).strip()
+        data = _risk_student_info_daily_workbook_bytes(
+            dept, mentee_students, selected_risk_date, mentor_label=f'Mentor: {mentor_lbl}'
+        )
+        cache.set(cache_key, bytes(data), timeout=900)
+        safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
+        fname = f'Daily_Risk_Student_Info_{safe_dept}_{selected_risk_date:%Y-%m-%d}.xlsx'
+        resp = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+        return resp
+
     week_idx = _risk_student_info_excel_week_idx(dept, phase, week_param, batch_for_weeks)
 
     from core.risk_students_excel import build_faculty_risk_studentwise_workbook, workbook_to_bytes
@@ -22028,6 +22658,7 @@ def admin_risk_student_info(request):
     if blocked:
         return blocked
 
+    mode = (request.GET.get('mode') or 'attendance').strip().lower()
     faculty_options = list(
         Faculty.objects.filter(department=dept).order_by('short_name', 'full_name', 'pk')
     )
@@ -22042,7 +22673,41 @@ def admin_risk_student_info(request):
         scope,
         is_admin_proxy=True,
         faculty_picker_options=faculty_options,
+        allow_all_mentees=False,
+        allow_daily_mode=False,
+        forced_mode=None,
     )
+    ctx['daily_only'] = False
+    return render(request, 'core/faculty/risk_student_info.html', ctx)
+
+
+@login_required
+def admin_daily_risk_student_info(request):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    blocked = _admin_daily_risk_student_features_guard_redirect(request)
+    if blocked:
+        return blocked
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'No department selected.')
+        return redirect('core:admin_dashboard')
+    faculty_options = list(
+        Faculty.objects.filter(department=dept).order_by('short_name', 'full_name', 'pk')
+    )
+    pick_id = request.GET.get('faculty')
+    scope = Faculty.objects.filter(pk=pick_id, department=dept).first() if pick_id else None
+    ctx = _risk_student_info_build_context(
+        request,
+        dept,
+        scope,
+        is_admin_proxy=True,
+        faculty_picker_options=faculty_options,
+        allow_all_mentees=True,
+        allow_daily_mode=True,
+        forced_mode='daily',
+    )
+    ctx['daily_only'] = True
     return render(request, 'core/faculty/risk_student_info.html', ctx)
 
 
@@ -22055,15 +22720,134 @@ def admin_risk_student_info_excel(request):
     if not dept:
         messages.error(request, 'No department selected.')
         return redirect('core:admin_dashboard')
-    blocked = _admin_risk_student_features_guard_redirect(request)
+    mode = (request.GET.get('mode') or 'attendance').strip().lower()
+    if mode == 'daily':
+        blocked = _admin_daily_risk_student_features_guard_redirect(request)
+    else:
+        blocked = _admin_risk_student_features_guard_redirect(request)
     if blocked:
         return blocked
-
     pick_id = request.GET.get('faculty')
     scope = Faculty.objects.filter(pk=pick_id, department=dept).first() if pick_id else None
-    if not scope:
+    if mode != 'daily' and not scope:
         messages.error(request, 'Select a faculty on Risk student info, then download Excel.')
         return redirect('core:admin_risk_student_info')
+    if mode == 'daily':
+        export_kind = (request.GET.get('export_kind') or 'facultywise').strip().lower()
+        if export_kind not in {'facultywise', 'datewise'}:
+            export_kind = 'facultywise'
+        risk_date_raw = (request.GET.get('risk_date') or '').strip()
+        try:
+            selected_risk_date = datetime.strptime(risk_date_raw, '%Y-%m-%d').date()
+        except ValueError:
+            selected_risk_date = timezone.localdate()
+        if scope:
+            mentor_ids = list(faculty_ids_equivalent_for_portal(scope))
+            mentee_students = list(
+                Student.objects.filter(department=dept, mentor_id__in=mentor_ids)
+                .select_related('batch', 'mentor')
+                .annotate(roll_no_int=Cast('roll_no', IntegerField()))
+                .order_by('batch__name', 'roll_no_int', 'roll_no')
+            )
+            mentor_lbl = (scope.short_name or scope.full_name or str(scope.pk)).strip()
+            suffix = mentor_lbl[:20]
+        else:
+            mentee_students = list(
+                Student.objects.filter(department=dept, mentor__isnull=False)
+                .select_related('batch', 'mentor')
+                .annotate(roll_no_int=Cast('roll_no', IntegerField()))
+                .order_by('mentor__short_name', 'mentor__full_name', 'batch__name', 'roll_no_int', 'roll_no')
+            )
+            suffix = 'combined'
+            mentor_lbl = 'All mentors (combined)'
+        latest_att = (
+            FacultyAttendance.objects.filter(
+                date__lte=selected_risk_date,
+                faculty__department=dept,
+            ).aggregate(last=Max('updated_at')).get('last')
+        )
+        latest_log = (
+            RiskStudentMentorLog.objects.filter(
+                department=dept,
+                kind=RiskStudentMentorLog.KIND_ATTENDANCE_DAILY,
+            ).aggregate(last=Max('updated_at')).get('last')
+        )
+        att_ts = int(latest_att.timestamp()) if latest_att else 0
+        log_ts = int(latest_log.timestamp()) if latest_log else 0
+        cache_key = (
+            f'risk_daily_excel:admin:v3:dept:{dept.id}:scope:{getattr(scope, "id", 0)}:kind:{export_kind}:'
+            f'd:{selected_risk_date.isoformat()}:a:{att_ts}:l:{log_ts}'
+        )
+        cached = cache.get(cache_key)
+        if isinstance(cached, (bytes, bytearray)):
+            data = bytes(cached)
+            safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
+            fname = (
+                f'Daily_Risk_Student_Info_{safe_dept}_{selected_risk_date:%Y-%m-%d}_{suffix}_{export_kind}.xlsx'
+            )
+            resp = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+            return resp
+        if scope:
+            data = _risk_student_info_daily_workbook_bytes(
+                dept, mentee_students, selected_risk_date, mentor_label=mentor_lbl
+            )
+        else:
+            if export_kind == 'datewise':
+                data = _risk_student_info_daily_datewise_workbook_bytes(
+                    dept,
+                    mentee_students,
+                    selected_risk_date,
+                    mentor_label=mentor_lbl,
+                )
+            else:
+                wb = Workbook()
+                default_ws = wb.active
+                wb.remove(default_ws)
+                rows_all = _risk_daily_rows_for_students_upto(dept, mentee_students, selected_risk_date)
+                student_by_id = {s.id: s for s in mentee_students}
+                rows_by_mentor = defaultdict(list)
+                for r in rows_all:
+                    stu = student_by_id.get(r.get('student_id'))
+                    if stu and stu.mentor_id:
+                        rows_by_mentor[int(stu.mentor_id)].append(r)
+                mentors = (
+                    Faculty.objects.filter(id__in=list(rows_by_mentor.keys()))
+                    .only('id', 'short_name', 'full_name')
+                    .order_by('short_name', 'full_name', 'id')
+                )
+                week_no_by_date = _risk_daily_week_no_map_upto_date(dept, selected_risk_date)
+                for m in mentors:
+                    rows_for_m = rows_by_mentor.get(m.id) or []
+                    if not rows_for_m:
+                        continue
+                    tab = ((m.short_name or m.full_name or f'Mentor_{m.id}').strip() or f'Mentor_{m.id}')[:31]
+                    if tab in wb.sheetnames:
+                        tab = f'{tab[:27]}_{m.id}'[:31]
+                    ws = wb.create_sheet(tab)
+                    mentor_sheet_label = (m.short_name or m.full_name or f'Mentor {m.id}').strip()
+                    _risk_student_info_daily_fill_sheet_rows(
+                        ws,
+                        dept,
+                        rows_for_m,
+                        selected_risk_date,
+                        mentor_label=f'Mentor: {mentor_sheet_label}',
+                        week_no_by_date=week_no_by_date,
+                    )
+                if not wb.sheetnames:
+                    ws = wb.create_sheet('Daily_risk')
+                    ws.cell(row=1, column=1, value='No mentors/students found for daily combined export.')
+                bio = BytesIO()
+                wb.save(bio)
+                data = bio.getvalue()
+        cache.set(cache_key, bytes(data), timeout=900)
+        safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
+        fname = (
+            f'Daily_Risk_Student_Info_{safe_dept}_{selected_risk_date:%Y-%m-%d}_{suffix}_{export_kind}.xlsx'
+        )
+        resp = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+        return resp
 
     phases = ['T1', 'T2', 'T3', 'T4']
     phase = (request.GET.get('phase') or 'T1').upper()
@@ -22167,7 +22951,11 @@ def faculty_risk_student_info_save(request):
     if not dept:
         messages.error(request, 'No department context.')
         return redirect(reverse('core:faculty_risk_student_info'))
-    blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_save')
+    k = request.POST.get('kind', '')
+    if k == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
+        blocked = _faculty_portal_guard_redirect(request, 'faculty_daily_risk_student_info')
+    else:
+        blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_save')
     if blocked:
         return blocked
 
@@ -22205,20 +22993,30 @@ def admin_risk_student_info_save(request):
     if not dept:
         messages.error(request, 'No department selected.')
         return redirect(reverse('core:admin_risk_student_info'))
-    blocked = _admin_risk_student_features_guard_redirect(request)
+    k = (request.POST.get('kind') or '').strip()
+    if k == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
+        blocked = _admin_daily_risk_student_features_guard_redirect(request)
+    else:
+        blocked = _admin_risk_student_features_guard_redirect(request)
     if blocked:
         return blocked
 
+    kind = k
     try:
         ctx_fid = int(request.POST.get('context_faculty_id', '0'))
     except ValueError:
         ctx_fid = 0
     ctx_faculty = Faculty.objects.filter(pk=ctx_fid, department=dept).first()
-    if not ctx_faculty:
+    if ctx_faculty:
+        m_ids = set(faculty_ids_equivalent_for_portal(ctx_faculty))
+    elif kind == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
+        m_ids = set(
+            Faculty.objects.filter(department=dept).values_list('id', flat=True)
+        )
+    else:
         messages.error(request, 'Invalid faculty context.')
         return redirect(reverse('core:admin_risk_student_info'))
 
-    m_ids = set(faculty_ids_equivalent_for_portal(ctx_faculty))
     ok, q, sif_synced = _risk_student_info_save_commit(request, dept, m_ids)
     if not ok:
         messages.error(

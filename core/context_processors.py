@@ -161,7 +161,18 @@ def sidebar_links(request):
                 'core:admin_risk_student_info',
                 'fa-phone',
                 'admin_risk_student_info',
-                active_name_extra=('admin_risk_student_info_save', 'admin_risk_student_info_excel'),
+                active_name_extra=(
+                    'admin_risk_student_info_save',
+                    'admin_risk_student_info_excel',
+                ),
+            ),
+            _make_link(
+                request,
+                'Daily risky student',
+                'core:admin_daily_risk_student_info',
+                'fa-calendar-day',
+                'admin_daily_risk_student_info',
+                active_name_extra=(),
             ),
             _make_link(
                 request,
@@ -407,6 +418,11 @@ def sidebar_links(request):
                 'admin_risk_student_info_excel',
             }
         )
+        _risk_admin_daily_nav = frozenset(
+            {
+                'admin_daily_risk_student_info',
+            }
+        )
         _admin_dept_nav = get_admin_department(request)
         if _admin_dept_nav and not getattr(_admin_dept_nav, 'faculty_show_risk_student_info', True):
 
@@ -416,6 +432,14 @@ def sidebar_links(request):
                 return not any(x in _risk_admin_nav for x in (lk.get('active_name_extra') or []))
 
             links = [lk for lk in links if _keep_admin_nav_item(lk)]
+        if _admin_dept_nav and not getattr(_admin_dept_nav, 'faculty_show_daily_risky_student', True):
+
+            def _keep_admin_daily_nav_item(lk):
+                if lk.get('active_name') in _risk_admin_daily_nav:
+                    return False
+                return not any(x in _risk_admin_daily_nav for x in (lk.get('active_name_extra') or []))
+
+            links = [lk for lk in links if _keep_admin_daily_nav_item(lk)]
         return {
             'sidebar_links': links,
             'is_super_admin': is_super_admin,
@@ -900,6 +924,7 @@ def sidebar_links(request):
             else False,
             'show_student_analytics_nav': getattr(dept, 'faculty_show_student_analytics', False) if dept else False,
             'show_risk_student_info': getattr(dept, 'faculty_show_risk_student_info', True) if dept else True,
+            'show_daily_risky_student': getattr(dept, 'faculty_show_daily_risky_student', True) if dept else True,
             'show_exam_history_nav': faculty_has_exam_portal_history_rows(faculty) if faculty else False,
             'show_sif': _sif_sem_on,
         }
@@ -957,9 +982,23 @@ def sidebar_links(request):
                     'core:faculty_risk_student_info',
                     'fa-phone',
                     'faculty_risk_student_info',
-                    active_name_extra=('faculty_risk_student_info_excel', 'faculty_risk_student_info_save'),
+                    active_name_extra=(
+                        'faculty_risk_student_info_excel',
+                        'faculty_risk_student_info_save',
+                    ),
                 )
             )
+            if flags['show_daily_risky_student']:
+                links.append(
+                    _make_link(
+                        request,
+                        'Daily risky student',
+                        'core:faculty_daily_risk_student_info',
+                        'fa-calendar-day',
+                        'faculty_daily_risk_student_info',
+                        active_name_extra=(),
+                    )
+                )
         if flags['show_exam_duties']:
             links.append(
                 _make_link(

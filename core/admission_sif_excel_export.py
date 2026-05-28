@@ -1,6 +1,6 @@
 """
 Export admission SIF drafts to Excel: Sr. no., merit, first four personal workbook pages only.
-Row 1: column numbers (1, 2, …) starting at L J U Enrollment No.; Sr. no / Merit cells blank.
+Row 1: column numbers (1, 2, …) starting at the first SIF field column; Sr. no / Merit cells blank.
 Row 2: headers. Data from row 3.
 """
 from __future__ import annotations
@@ -118,12 +118,9 @@ def _norm_header_for_match(s: str) -> str:
     return re.sub(r'[\s\.\-]', '', (s or '').lower())
 
 
-def _lju_enrollment_start_index(cols: list[AdmissionExportColumn]) -> int:
-    """0-based index in ``cols`` where Excel column numbers (1, 2, …) begin (L J U Enrollment No.)."""
-    for i, c in enumerate(cols):
-        nl = _norm_header_for_match(c.header)
-        if 'ljuenrollment' in nl or ('lju' in nl and 'enrollment' in nl):
-            return i
+def _sif_numbering_start_index(cols: list[AdmissionExportColumn]) -> int:
+    """0-based index in ``cols`` where Excel numbering begins."""
+    # Keep numbering aligned with exported SIF columns from the first field itself.
     return 0
 
 
@@ -140,12 +137,12 @@ def admission_drafts_to_excel_bytes(
 
     headers = ['Sr. no', 'Merit number'] + [c.header for c in cols]
     ncols = len(headers)
-    lju_i = _lju_enrollment_start_index(cols)
+    start_i = _sif_numbering_start_index(cols)
 
     num_row: list[object] = [''] * ncols
     for j in range(len(cols)):
-        if j >= lju_i:
-            num_row[2 + j] = j - lju_i + 1
+        if j >= start_i:
+            num_row[2 + j] = j - start_i + 1
 
     thin = Side(style='thin', color='FF64748B')
     grid = Border(left=thin, right=thin, top=thin, bottom=thin)

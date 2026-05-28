@@ -169,6 +169,74 @@
         }
         input.replaceWith(select);
     };
+    var swapInputWithSelectAndOtherText = function (input, options, placeholder) {
+        if (!input) { return; }
+        var current = (input.value || '').trim();
+        var wrap = document.createElement('div');
+        wrap.className = 'sif-select-wrap';
+
+        var select = document.createElement('select');
+        select.className = input.className.replace(/\bform-control\b/g, '').trim();
+        select.classList.add('form-select');
+        select.setAttribute('autocomplete', 'off');
+
+        var placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.textContent = placeholder || 'Select option';
+        select.appendChild(placeholderOpt);
+
+        var norm = normalizeText(current);
+        var matched = false;
+        options.forEach(function (optLabel) {
+            var opt = document.createElement('option');
+            opt.value = optLabel;
+            opt.textContent = optLabel;
+            if (norm && norm === normalizeText(optLabel)) {
+                opt.selected = true;
+                matched = true;
+            }
+            select.appendChild(opt);
+        });
+
+        var hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = input.name;
+        hidden.id = input.id;
+        if (input.required) { hidden.required = true; }
+
+        var otherInput = document.createElement('input');
+        otherInput.type = 'text';
+        otherInput.className = 'form-control form-control-sm mt-1';
+        otherInput.placeholder = 'Enter occupation';
+        otherInput.style.display = 'none';
+        otherInput.autocomplete = 'off';
+
+        var otherOptionLabel = options.find(function (x) { return normalizeText(x) === 'other'; }) || 'Other';
+        if (current && !matched) {
+            select.value = otherOptionLabel;
+            otherInput.value = current;
+            otherInput.style.display = '';
+        }
+
+        var sync = function () {
+            var sel = (select.value || '').trim();
+            if (normalizeText(sel) === 'other') {
+                otherInput.style.display = '';
+                hidden.value = (otherInput.value || '').trim();
+            } else {
+                otherInput.style.display = 'none';
+                hidden.value = sel;
+            }
+        };
+        select.addEventListener('change', sync);
+        otherInput.addEventListener('input', sync);
+        sync();
+
+        wrap.appendChild(select);
+        wrap.appendChild(otherInput);
+        wrap.appendChild(hidden);
+        input.replaceWith(wrap);
+    };
     var splitMultiSelectedValues = function (raw) {
         var v = (raw || '').trim();
         if (!v) { return []; }
@@ -242,17 +310,25 @@
     var maybeUpgradeCommunicationAndPreferenceInputs = function (rowTextNorm, input, srText) {
         if (!input) { return; }
         srText = (srText || '').replace(/\s+/g, '').trim();
-        var isPersonalSheet = /^([1-4])_personal_info/.test(selectedSectionKey || '');
+        // Keep parent educational qualification fields as free text only (never dropdown).
+        var rc = (rowTextNorm || '').replace(/[^a-z]/gi, '').toLowerCase();
+        var isParentQualificationRow = (
+            (rc.indexOf('father') !== -1 || rc.indexOf('mother') !== -1) &&
+            rc.indexOf('qualif') !== -1 &&
+            (rc.indexOf('educat') !== -1 || rc.indexOf('education') !== -1 || rc.indexOf('edu') !== -1)
+        );
+        if (isParentQualificationRow) {
+            // Keep these as free text inputs (no dropdown).
+            return;
+        }
         var isFatherOccupationRow = (
-            (isPersonalSheet && srText === '20') ||
             (rowTextNorm.indexOf('father') !== -1 && rowTextNorm.indexOf('occupation') !== -1)
         );
         var isMotherOccupationRow = (
-            (isPersonalSheet && srText === '31') ||
             (rowTextNorm.indexOf('mother') !== -1 && rowTextNorm.indexOf('occupation') !== -1)
         );
         if (isFatherOccupationRow || isMotherOccupationRow) {
-            swapInputWithSelect(input, parentOccupationOptions, 'Select occupation');
+            swapInputWithSelectAndOtherText(input, parentOccupationOptions, 'Select occupation');
             return;
         }
         if (rowTextNorm.indexOf('gender ( male / female )') !== -1 || rowTextNorm.indexOf('gender ( male/female )') !== -1) {
@@ -467,6 +543,29 @@
             maybeUpgradeDateOfBirthInput(n, input);
             maybeUpgradeEngineeringBranchInput(n, input);
             maybeUpgradeCommunicationAndPreferenceInputs(n, input, sr);
+        }
+        // Failsafe: if parent educational qualification got converted, force it back to text input.
+        var nCompact = (n || '').replace(/[^a-z]/gi, '').toLowerCase();
+        var forceQualificationText = (
+            (nCompact.indexOf('father') !== -1 || nCompact.indexOf('mother') !== -1) &&
+            nCompact.indexOf('qualif') !== -1 &&
+            (nCompact.indexOf('educat') !== -1 || nCompact.indexOf('education') !== -1 || nCompact.indexOf('edu') !== -1)
+        );
+        if (forceQualificationText) {
+            var sw = tr.querySelector('.sif-select-wrap');
+            if (sw) {
+                var hidden = sw.querySelector('input[type="hidden"][name]');
+                var sel = sw.querySelector('select.sif-upgraded-select');
+                if (hidden && sel) {
+                    var txt = document.createElement('input');
+                    txt.type = 'text';
+                    txt.name = hidden.name;
+                    txt.className = 'form-control form-control-sm';
+                    txt.value = (hidden.value || sel.value || '').trim();
+                    if (hidden.required) { txt.required = true; }
+                    sw.replaceWith(txt);
+                }
+            }
         }
         input = tr.querySelector('td.value-cell input.form-control');
         if (!input) { return; }

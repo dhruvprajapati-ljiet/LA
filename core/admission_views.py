@@ -438,7 +438,16 @@ def _admission_drafts_queryset(user):
 
 def _admission_drafts_queryset_for_excel_export(user):
     """Pending drafts + approved drafts marked active (inactive approved rows are omitted)."""
-    return _admission_drafts_queryset(user).exclude(is_approved=True, is_active=False)
+    # Keep this queryset lean for .only(...) usage in exports.
+    # Avoid inheriting select_related() from dashboard queryset to prevent
+    # "deferred and traversed" FieldError on admission_year with .only().
+    qs = AdmissionSifDraft.objects.all()
+    ay = _admission_year_for_user(user)
+    if ay:
+        qs = qs.filter(admission_year_id=ay.id)
+    if not _admission_can_manage_users(user):
+        qs = qs.filter(created_by=user)
+    return qs.exclude(is_approved=True, is_active=False)
 
 
 def _admission_dashboard_redirect_with_filters(request, *, default_status: str = 'pending'):

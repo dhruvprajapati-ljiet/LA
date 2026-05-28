@@ -70,6 +70,44 @@
 .badge-adjusted { background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; padding: 0.35rem 0.65rem; border-radius: 8px; font-weight: 600; }
 .badge-scheduled { background: #e2e8f0; color: #475569; padding: 0.35rem 0.65rem; border-radius: 8px; font-weight: 500; }
 .text-changed { color: #059669; font-weight: 600; }
+.lec-adj-export-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+    padding: 1rem 1.15rem;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #ecfdf5 0%, #dbeafe 55%, #ede9fe 100%);
+    border: 1px solid #c7d2fe;
+    box-shadow: 0 4px 18px rgba(99, 102, 241, 0.12);
+}
+.lec-adj-btn-excel {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
+    color: #fff !important;
+    border: none !important;
+    border-radius: 12px;
+    font-weight: 700;
+    padding: 0.65rem 1.25rem;
+    box-shadow: 0 4px 16px rgba(16, 185, 129, 0.35);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    white-space: normal;
+    text-align: center;
+}
+.lec-adj-btn-excel:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 22px rgba(16, 185, 129, 0.45);
+    color: #fff !important;
+}
+.lec-adj-history .card-header,
+.lec-adj-merge-history .card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
 </style>
 {% endblock %}
 {% block content %}
@@ -273,8 +311,18 @@
 {% endif %}
 {% endif %}
 
+<div class="lec-adj-export-bar">
+    <div class="min-w-0">
+        <div class="fw-bold text-dark">Download full report</div>
+        <div class="small text-secondary">Date-wise adjustments: original lecture, time slot, proxy faculty &amp; subject — plus merged lectures (second sheet).</div>
+    </div>
+    <a href="{% url 'core:lecture_adjustment_excel_export' %}" class="btn lec-adj-btn-excel d-inline-flex align-items-center justify-content-center">
+        <i class="fas fa-file-excel me-2" aria-hidden="true"></i>Download Excel (all details)
+    </a>
+</div>
+
 <div class="card lec-adj-step-card lec-adj-history overflow-hidden">
-    <div class="card-header"><i class="fas fa-history me-2"></i>History of adjustments</div>
+    <div class="card-header"><span><i class="fas fa-history me-2"></i>History of adjustments</span></div>
     {% if history %}
     <div class="table-responsive">
         <table class="table lec-adj-table table-hover mb-0">
@@ -308,7 +356,7 @@
 </div>
 
 <div class="card lec-adj-step-card lec-adj-merge-history overflow-hidden mt-4">
-    <div class="card-header"><i class="fas fa-object-group me-2"></i>History of merged lectures</div>
+    <div class="card-header"><span><i class="fas fa-object-group me-2"></i>History of merged lectures</span></div>
     {% if merge_history %}
     <div class="table-responsive">
         <table class="table lec-adj-table table-hover mb-0">
