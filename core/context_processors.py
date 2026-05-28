@@ -11,6 +11,18 @@ def _is_super_admin(request):
         return False
 
 
+def _safe_admin_department(request):
+    """Avoid 500 when DB schema lags migrations (sidebar still renders)."""
+    from django.db.utils import OperationalError
+
+    from core.views import get_admin_department
+
+    try:
+        return get_admin_department(request)
+    except OperationalError:
+        return None
+
+
 def _make_link(request, label, url_name, icon, active_name, *, active_name_extra=None):
     """Build a link dict with resolved URL so sidebar hrefs always work."""
     from django.urls import reverse
@@ -377,8 +389,6 @@ def sidebar_links(request):
                 pi + 2,
                 _make_link(request, 'Management', 'core:admin_faculty_portal_management', 'fa-sliders-h', 'admin_faculty_portal_management'),
             )
-        from core.views import get_admin_department
-
         try:
             perf_i = next(i for i, l in enumerate(links) if l.get('active_name') == 'admin_performance_students')
         except StopIteration:
@@ -396,7 +406,7 @@ def sidebar_links(request):
                 ),
             )
             insert_at += 1
-        dept_for_risk = get_admin_department(request)
+        dept_for_risk = _safe_admin_department(request)
         if dept_for_risk:
             links.insert(
                 insert_at,
@@ -423,7 +433,7 @@ def sidebar_links(request):
                 'admin_daily_risk_student_info',
             }
         )
-        _admin_dept_nav = get_admin_department(request)
+        _admin_dept_nav = _safe_admin_department(request)
         if _admin_dept_nav and not getattr(_admin_dept_nav, 'faculty_show_risk_student_info', True):
 
             def _keep_admin_nav_item(lk):

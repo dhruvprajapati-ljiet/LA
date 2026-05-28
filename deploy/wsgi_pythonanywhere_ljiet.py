@@ -13,8 +13,7 @@ if project_home not in sys.path:
 
 os.chdir(project_home)
 
-# Must be set BEFORE Django loads config.settings
-os.environ['SQLITE_PATH'] = str(Path(project_home) / 'db.sqlite3')
+_db = str(Path(project_home) / 'db.sqlite3')
 
 _env_file = Path(project_home) / '.env'
 if _env_file.is_file():
@@ -24,8 +23,10 @@ if _env_file.is_file():
         load_dotenv(dotenv_path=str(_env_file), override=True)
     except ImportError:
         pass
-# .env wins, but never leave SQLITE_PATH pointing at old Attendance copy
-os.environ['SQLITE_PATH'] = str(Path(project_home) / 'db.sqlite3')
+
+# Must be set AFTER .env so this path always wins over DATABASE_URL / old PA env vars
+os.environ['SQLITE_PATH'] = _db
+os.environ.pop('DATABASE_URL', None)
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 

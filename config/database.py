@@ -61,6 +61,13 @@ def sqlite_database(base_dir: Path) -> dict:
 
 
 def build_databases(base_dir: Path) -> dict:
+    # Explicit SQLITE_PATH wins over DATABASE_URL (PythonAnywhere web vs Bash mismatch).
+    sqlite_path = (os.environ.get('SQLITE_PATH') or '').strip()
+    if sqlite_path:
+        cfg = sqlite_database(base_dir)
+        cfg['NAME'] = Path(sqlite_path)
+        return {'default': cfg}
+
     url = (os.environ.get('DATABASE_URL') or '').strip()
     if url:
         if url.startswith('sqlite'):

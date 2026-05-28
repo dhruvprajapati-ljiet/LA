@@ -44,6 +44,10 @@ def repair(path: Path) -> bool:
             'ADD COLUMN faculty_show_daily_risky_student INTEGER NOT NULL DEFAULT 0'
         )
         conn.commit()
+        try:
+            cur.execute('PRAGMA wal_checkpoint(FULL)')
+        except sqlite3.Error:
+            pass
         print(f'FIXED (column added): {path}')
         return True
     finally:
