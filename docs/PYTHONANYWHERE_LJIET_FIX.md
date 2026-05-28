@@ -1,5 +1,24 @@
 # PythonAnywhere fix for LJIET (admin dashboard crash)
 
+## Site still errors after migrate? (web uses wrong SQLite)
+
+Run **both** in Bash:
+
+```bash
+cd /home/LJIET/attendance_portal
+source /home/LJIET/.virtualenvs/myenv/bin/activate
+git pull origin main
+python scripts/repair_sqlite_daily_risky_column.py
+```
+
+Then **replace your WSGI file** with `deploy/wsgi_pythonanywhere_ljiet.py` (it forces `SQLITE_PATH` to `attendance_portal/db.sqlite3`).
+
+**Web** → **Reload** → wait 60 seconds.
+
+Or one script: `bash scripts/pa_fix_site.sh`
+
+---
+
 ## One-command `.env` fix (after `git pull`)
 
 ```bash
