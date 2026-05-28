@@ -1,5 +1,17 @@
 # PythonAnywhere fix for LJIET (admin dashboard crash)
 
+## One-command `.env` fix (after `git pull`)
+
+```bash
+cd /home/LJIET/attendance_portal
+source /home/LJIET/.virtualenvs/myenv/bin/activate
+git pull origin main
+python scripts/ensure_pythonanywhere_env.py
+python manage.py show_database_path
+```
+
+Then **Web** → **Reload**. Template for a full `.env`: `deploy/pythonanywhere-ljiet.env.example`.
+
 Error: `no such column: core_department.faculty_show_daily_risky_student`
 
 **0086, 0087, 0088 are Django database migrations** — you check them in a **Bash console**, not on the Web tab.
