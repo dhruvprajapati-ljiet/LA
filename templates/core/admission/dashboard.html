@@ -65,7 +65,7 @@
                 <select id="adm-status" name="status" class="form-control adm-search-field__input" style="padding-left:1rem;">
                     <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>Pending</option>
                     <option value="approved" {% if status_filter == 'approved' %}selected{% endif %}>Approved</option>
-                    <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All</option>
+                    <option value="all" {% if status_filter == 'all' %}selected{% endif %}>Pending + approved</option>
                 </select>
             </div>
             <div class="col-12 col-sm-6 col-md-2">
@@ -94,6 +94,7 @@
             <table class="table adm-dashboard-table table-hover align-middle mb-0">
                 <thead>
                     <tr>
+                        <th scope="col" class="text-center" style="width:3.5rem;">Sr.</th>
                         <th scope="col">Merit</th>
                         <th scope="col">Name</th>
                         <th scope="col">Faculty</th>
@@ -104,6 +105,7 @@
                 <tbody>
                     {% for d in pending_drafts %}
                     <tr class="adm-row-data">
+                        <td class="text-center text-muted small fw-semibold">{{ forloop.counter }}</td>
                         <td><span class="adm-merit-pill">{{ d.merit_number }}</span></td>
                         <td class="fw-semibold text-slate-800" style="color:#1e293b;">
                             {{ d.student_name }}
@@ -132,6 +134,10 @@
                                     {% csrf_token %}
                                     <input type="hidden" name="action" value="approve_draft">
                                     <input type="hidden" name="draft_id" value="{{ d.pk }}">
+                                    <input type="hidden" name="redirect_q" value="{{ search_q }}">
+                                    <input type="hidden" name="redirect_status" value="{{ status_filter }}">
+                                    <input type="hidden" name="redirect_date_from" value="{{ date_from }}">
+                                    <input type="hidden" name="redirect_date_to" value="{{ date_to }}">
                                     <button type="submit" class="adm-action-btn adm-action-btn--edit" title="Approve and move to protected history">
                                         <i class="fas fa-check-circle"></i>Approve
                                     </button>
@@ -142,7 +148,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="5" class="text-center adm-empty-state">No pending drafts.</td>
+                        <td colspan="6" class="text-center adm-empty-state">No pending drafts.</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -178,7 +184,7 @@
 </div>
 {% else %}
 {% if show_approved_section %}
-<div class="card adm-card">
+<div class="card adm-card{% if show_pending_section %} mt-4{% endif %}">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span><i class="fas fa-archive me-2"></i>Approved history</span>
         {% if admission_can_manage_users %}

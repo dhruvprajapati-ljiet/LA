@@ -209,6 +209,63 @@
     border: 2px dashed #000;
     color: #000;
 }
+.sif-admission-ditto .sif-required-legend {
+    background: #eff6ff;
+    border: 1px solid #93c5fd;
+    border-radius: 6px;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.85rem;
+    color: #1e3a8a;
+    margin-bottom: 0.5rem;
+}
+.sif-admission-ditto .sif-field-required-badge {
+    display: inline-block;
+    background: #2563eb;
+    color: #fff;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 0.12rem 0.4rem;
+    border-radius: 4px;
+    margin-bottom: 0.25rem;
+}
+.sif-admission-ditto tr.sif-required-row .label-cell,
+.sif-admission-ditto tr.sif-required-row .plain-cell {
+    background: #dbeafe !important;
+    color: #1e3a8a !important;
+}
+.sif-admission-ditto .value-cell.important-field {
+    background: #eff6ff !important;
+    border-left: 4px solid #2563eb !important;
+}
+.sif-admission-ditto .value-cell.important-field input.form-control,
+.sif-admission-ditto .value-cell.important-field select.form-select {
+    border: 2px solid #2563eb !important;
+}
+.sif-admission-ditto tr.sif-most-important-row .label-cell,
+.sif-admission-ditto tr.sif-most-important-row .plain-cell {
+    background: #dcfce7 !important;
+    color: #14532d !important;
+}
+.sif-admission-ditto .value-cell.sif-most-important-field {
+    background: #dcfce7 !important;
+    border-left: 4px solid #16a34a !important;
+}
+.sif-admission-ditto .sif-field-most-important-badge {
+    display: inline-block;
+    background: #16a34a;
+    color: #fff;
+    font-size: 0.62rem;
+    font-weight: 800;
+    padding: 0.12rem 0.4rem;
+    border-radius: 4px;
+    margin-bottom: 0.25rem;
+}
+.sif-admission-ditto .value-cell input.sif-dob-display,
+.sif-admission-ditto .value-cell input.sif-dob-picker {
+    text-transform: none !important;
+}
 
 /* Phone-call merged view: when arriving with ?page=N, the matching 10-row
  * block is briefly highlighted and the wrapper auto-scrolls so the user can
@@ -1679,6 +1736,16 @@ tr.sif-phone-data-row--active td.value-cell {
                 </tr>
             </table>
             {% endif %}
+            {% if sif_admission_ditto_ui %}
+            {{ admission_required_field_keys|json_script:"admission-sif-required-keys" }}
+            {% if admission_required_field_keys %}
+            <div class="sif-required-legend" role="note">
+                <i class="fas fa-info-circle me-1" aria-hidden="true"></i>
+                <strong>{{ admission_required_field_keys|length }} compulsory field{{ admission_required_field_keys|length|pluralize }}</strong> on this page
+                (blue label + blue box). Same rules as Admission SIF.
+            </div>
+            {% endif %}
+            {% endif %}
             <div class="sif-table-wrap">
                 <table class="table table-bordered align-middle sif-table">
                     {% if sif_admission_ditto_ui and sif_layout_preset == 'personal' %}
@@ -1744,13 +1811,14 @@ tr.sif-phone-data-row--active td.value-cell {
                             <tr class="sif-phone-data-row{% if row|sif_row_has_any_key:important_field_keys %} important-row{% endif %}" data-phone-sr="{{ sr_text|striptags }}">
                             {% endwith %}
                         {% else %}
-                            <tr{% if row.row_kind %}{% if sif_layout_preset == 'project_seminar' or sif_layout_preset == 'internship_details' or sif_layout_preset == 'placement_details' or sif_layout_preset == 'fees_data' or sif_layout_preset == 'home_visit_form' or sif_is_form_fit %} class="sif-excel-row sif-excel-row--{{ row.row_kind }}{% if row|sif_row_has_any_key:important_field_keys %} important-row{% endif %}"{% elif row|sif_row_has_any_key:important_field_keys %} class="important-row"{% endif %}{% elif row|sif_row_has_any_key:important_field_keys %} class="important-row"{% endif %}>
+                            <tr{% if row.row_css_class %} class="{{ row.row_css_class }}"{% elif row.row_kind %}{% if sif_layout_preset == 'project_seminar' or sif_layout_preset == 'internship_details' or sif_layout_preset == 'placement_details' or sif_layout_preset == 'fees_data' or sif_layout_preset == 'home_visit_form' or sif_is_form_fit %} class="sif-excel-row sif-excel-row--{{ row.row_kind }}{% if row|sif_row_has_any_key:important_field_keys %} important-row{% endif %}"{% elif row|sif_row_has_any_key:important_field_keys %} class="important-row"{% endif %}{% elif row|sif_row_has_any_key:important_field_keys %} class="important-row"{% endif %}>
                         {% endif %}
                         {% for cell in row.cells %}
                             {% if cell.skip %}
                             {% else %}
                                 {% if cell.editable %}
-                                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}" class="value-cell{% if cell.c %} sif-excel-col-{{ cell.c }}{% endif %}{% if cell.c == 1 %} sif-excel-col-a{% endif %}{% if cell.key in important_field_keys %} important-field{% endif %}">
+                                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}" class="value-cell{% if cell.c %} sif-excel-col-{{ cell.c }}{% endif %}{% if cell.c == 1 %} sif-excel-col-a{% endif %}{% if cell.required %} important-field{% elif cell.most_important %} sif-most-important-field{% elif cell.key in important_field_keys %} important-field{% endif %}">
+                                    {% if sif_admission_ditto_ui and cell.required %}<span class="sif-field-required-badge" aria-hidden="true">Required</span>{% elif sif_admission_ditto_ui and cell.most_important %}<span class="sif-field-most-important-badge" aria-hidden="true">Important</span>{% endif %}
                                     {% if sif_layout_preset == 'mooc_family' and 'mooc' in selected_section.key and cell.c == 9 %}
                                     <input type="url" name="field_{% firstof cell.form_name cell.key %}" value="{{ cell.value }}"
                                            class="form-control" maxlength="2048" autocomplete="off" inputmode="url"
@@ -1763,11 +1831,15 @@ tr.sif-phone-data-row--active td.value-cell {
                                     {% endif %}
                                     {% endwith %}
                                     {% else %}
-                                    <input type="text" name="field_{% firstof cell.form_name cell.key %}" value="{{ cell.value }}"
-                                           class="form-control" maxlength="{% if cell.key in aadhar_field_keys %}12{% elif cell.key in mobile10_field_keys %}10{% else %}500{% endif %}" autocomplete="off"
+                                    <input type="text" name="field_{% firstof cell.form_name cell.key %}" id="id_field_{% firstof cell.form_name cell.key %}" value="{{ cell.value }}"
+                                           class="form-control{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}" maxlength="{% if cell.key in aadhar_field_keys or cell.key in abc_field_keys %}12{% elif cell.key in mobile10_field_keys %}10{% else %}500{% endif %}" autocomplete="off"
+                                           {% if cell.required %}required{% endif %}
                                            {% if is_page_locked and not is_page_unlocked %}readonly{% endif %}
-                                           {% if cell.key in aadhar_field_keys %}pattern="\d{12}" inputmode="numeric" title="Aadhar number must be exactly 12 digits." data-validate="aadhar"{% elif cell.key in mobile10_field_keys %}pattern="\d{10}" inputmode="numeric" title="Mobile number must be exactly 10 digits." data-validate="mobile10"{% endif %}
+                                           {% if cell.key in aadhar_field_keys %}pattern="\d{12}" inputmode="numeric" title="Aadhar number must be exactly 12 digits." data-validate="aadhar"{% elif cell.key in abc_field_keys %}pattern="\d{12}" inputmode="numeric" title="Student's ABC ID must be exactly 12 digits." data-validate="abc12"{% elif cell.key in mobile10_field_keys %}pattern="\d{10}" inputmode="numeric" title="Mobile number must be exactly 10 digits." data-validate="mobile10"{% endif %}
                                            aria-label="Field {% firstof cell.form_name cell.key %}">
+                                    {% if field_error_map and cell.key in field_error_map %}
+                                    <div class="sif-inline-error text-danger small mt-1" style="display:block;">{{ field_error_map|get_item:cell.key }}</div>
+                                    {% endif %}
                                     {% endif %}
                                 </td>
                                 {% elif cell.has_border or cell.text %}
@@ -1821,7 +1893,9 @@ tr.sif-phone-data-row--active td.value-cell {
 <script>
 (function () {
     var MSG_AADHAR = 'Aadhar number must be exactly 12 digits.';
+    var MSG_ABC = "Student's ABC ID must be exactly 12 digits.";
     var MSG_MOBILE = 'Mobile number must be exactly 10 digits.';
+    var MSG_DOB = 'Date of birth must be dd-Mon-yyyy (e.g. 09-Sept-1998).';
     var REQ_FIELD_MSG = 'This field is required.';
     var selectedSectionKey = '{{ selected_section.key|escapejs }}';
     var sifAdmissionDitto = {{ sif_admission_ditto_ui|yesno:"true,false" }};

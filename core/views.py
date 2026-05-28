@@ -19,6 +19,7 @@ import openpyxl
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.core.mail import send_mail
 from django.http import Http404, HttpResponse, JsonResponse
 
@@ -884,6 +885,117 @@ def admin_dashboard(request):
         'admission_years_dashboard': admission_years_dashboard,
     }
     return render(request, 'core/admin/dashboard.html', ctx)
+
+
+@login_required
+def admin_sif_hub(request):
+    """Single sidebar entry for SIF tools."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    return render(request, 'core/admin/sif_hub.html')
+
+
+@login_required
+def admin_academic_management_hub(request):
+    """Single sidebar entry for academic management tools (excluding SIF)."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    from core.semester_scope import is_full_institute_super_admin, is_semester_super_admin
+
+    super_admin = is_super_admin(request)
+    show_sem_super_admin = bool(super_admin and is_full_institute_super_admin(request))
+    show_faculty_profile_card = bool(
+        is_hod(request) or super_admin or is_semester_super_admin(request)
+    )
+    return render(
+        request,
+        'core/admin/academic_management_hub.html',
+        {
+            'show_super_admin_cards': super_admin,
+            'show_semester_super_admin_card': show_sem_super_admin,
+            'show_faculty_profile_card': show_faculty_profile_card,
+        },
+    )
+
+
+@login_required
+def admin_user_management_hub(request):
+    """Combined hub for super-admin user management areas."""
+    if not user_can_admin(request) or not is_super_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('core:admin_dashboard')
+    from core.semester_scope import is_full_institute_super_admin
+
+    return render(
+        request,
+        'core/admin/user_management_hub.html',
+        {
+            'show_semester_super_admin_card': bool(is_full_institute_super_admin(request)),
+        },
+    )
+
+
+@login_required
+def admin_dr_report_hub(request):
+    """Single sidebar entry for DR reports."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    from core.semester_scope import can_access_dr_weekly_load_report
+
+    show_daily_report = is_hod(request) or is_super_admin(request)
+    show_weekly_load = can_access_dr_weekly_load_report(request)
+    show_risky_dr = show_weekly_load
+    if not (show_daily_report or show_weekly_load or show_risky_dr):
+        messages.error(request, 'No DR reports are available for your role.')
+        return redirect('core:admin_dashboard')
+    return render(
+        request,
+        'core/admin/dr_report_hub.html',
+        {
+            'show_daily_report': show_daily_report,
+            'show_weekly_load': show_weekly_load,
+            'show_risky_dr': show_risky_dr,
+        },
+    )
+
+
+@login_required
+def admin_lecture_setting_hub(request):
+    """Single sidebar entry for lecture cancellation/extra/adjustment tools."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    return render(request, 'core/admin/lecture_setting_hub.html')
+
+
+@login_required
+def admin_attendance_reports_hub(request):
+    """Single sidebar entry for attendance report tools."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    return render(request, 'core/admin/attendance_reports_hub.html')
+
+
+@login_required
+def hod_solving_requests_hub(request):
+    """Single sidebar entry for HOD doubt/project/extra-lecture requests."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    if not is_hod(request):
+        messages.error(request, 'Access denied.')
+        return redirect('core:admin_dashboard')
+    dept = get_admin_department(request)
+    show_extra = bool(dept and getattr(dept, 'faculty_show_extra_lecture_requests', True))
+    return render(
+        request,
+        'core/admin/hod_solving_requests_hub.html',
+        {'show_extra_lecture_requests': show_extra},
+    )
 
 
 @login_required
@@ -2877,6 +2989,8 @@ def faculty_add(request):
                 date_of_joining = datetime.strptime(raw_doj, '%Y-%m-%d').date()
             except ValueError:
                 messages.warning(request, 'Date of joining was ignored (invalid date).')
+        designation = request.POST.get('designation', '').strip()[: Faculty._meta.get_field('designation').max_length]
+        qualification = request.POST.get('qualification', '').strip()[: Faculty._meta.get_field('qualification').max_length]
         if full_name and short_name:
             Faculty.objects.get_or_create(
                 department=dept, short_name=short_name,
@@ -2885,6 +2999,8 @@ def faculty_add(request):
                     'email': email,
                     'mobile_no': mobile_no,
                     'date_of_joining': date_of_joining,
+                    'designation': designation,
+                    'qualification': qualification,
                 },
             )
             messages.success(request, 'Faculty added.')
@@ -2936,6 +3052,8 @@ def faculty_edit(request, pk):
                 messages.warning(request, 'Date of joining was not updated (invalid date).')
         else:
             obj.date_of_joining = None
+        obj.designation = request.POST.get('designation', '').strip()[: Faculty._meta.get_field('designation').max_length]
+        obj.qualification = request.POST.get('qualification', '').strip()[: Faculty._meta.get_field('qualification').max_length]
         if is_super_admin(request):
             if obj.user_id:
                 obj.portal_canonical = None
@@ -7642,9 +7760,20 @@ def daily_absent_excel(request):
         return redirect('core:daily_absent')
     lectures_by_batch = _daily_absent_lectures_for_date(dept, selected_date)
     from core.daily_absent_export import build_daily_absent_workbook, workbook_to_xlsx_bytes
-
-    wb = build_daily_absent_workbook(dept, selected_date, lectures_by_batch)
-    bio_val = workbook_to_xlsx_bytes(wb)
+    latest_att = (
+        FacultyAttendance.objects.filter(faculty__department=dept, date=selected_date)
+        .aggregate(last=Max('updated_at'))
+        .get('last')
+    )
+    latest_att_ts = int(latest_att.timestamp()) if latest_att else 0
+    cache_key = f'daily_absent_excel:v1:dept:{dept.id}:date:{selected_date.isoformat()}:att:{latest_att_ts}'
+    bio_val = cache.get(cache_key)
+    if not isinstance(bio_val, (bytes, bytearray)):
+        wb = build_daily_absent_workbook(dept, selected_date, lectures_by_batch)
+        bio_val = workbook_to_xlsx_bytes(wb)
+        cache.set(cache_key, bytes(bio_val), timeout=300)
+    else:
+        bio_val = bytes(bio_val)
     resp = HttpResponse(bio_val, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     resp['Content-Disposition'] = f'attachment; filename=DailyAbsent_{selected_date:%Y-%m-%d}.xlsx'
     return resp
@@ -7678,9 +7807,23 @@ def daily_absent_pdf(request):
 
     try:
         from core.daily_absent_export import build_daily_absent_workbook, daily_absent_workbook_to_pdf_bytes
-
-        wb = build_daily_absent_workbook(dept, selected_date, lectures_by_batch)
-        pdf_bytes = daily_absent_workbook_to_pdf_bytes(wb)
+        latest_att = (
+            FacultyAttendance.objects.filter(faculty__department=dept, date=selected_date)
+            .aggregate(last=Max('updated_at'))
+            .get('last')
+        )
+        latest_att_ts = int(latest_att.timestamp()) if latest_att else 0
+        cache_key = (
+            f'daily_absent_pdf:v1:dept:{dept.id}:date:{selected_date.isoformat()}:att:{latest_att_ts}'
+        )
+        pdf_bytes = cache.get(cache_key)
+        if not isinstance(pdf_bytes, (bytes, bytearray)):
+            wb = build_daily_absent_workbook(dept, selected_date, lectures_by_batch)
+            pdf_bytes = daily_absent_workbook_to_pdf_bytes(wb)
+            if pdf_bytes:
+                cache.set(cache_key, bytes(pdf_bytes), timeout=300)
+        else:
+            pdf_bytes = bytes(pdf_bytes)
         pdf_err = None
     except Exception as exc:
         import logging
@@ -20251,6 +20394,10 @@ def _merged_sif_page_lock_for_student(dept, student, section_key: str):
 
 def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch_faculty, routes):
     """Shared SIF editor/reader for faculty and admin; routes maps detail/list/pdf URL names."""
+    sif_form_field_error_map: dict[str, str] = {}
+    sif_form_payload_override: dict[str, str] | None = None
+    sif_form_override_section_key: str | None = None
+
     workbook_sections = sif_template.load_sif_sections()
     if not workbook_sections:
         messages.error(request, 'SIF template workbook is missing or has no fillable sections.')
@@ -20436,11 +20583,14 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
             for sk in group_keys:
                 sec = sec_by_key[sk]
                 editable = sec.get('editable_keys') or []
+                label_map_grp = sif_template.sif_section_editable_label_map(sec)
                 out = {}
                 for ek in editable:
                     raw = (request.POST.get(f'field_{sk}|{ek}') or '').strip()
                     if raw:
-                        out[ek] = raw.upper()
+                        out[ek] = sif_template.sif_normalize_field_value_for_save(
+                            label_map_grp.get(ek, ''), raw
+                        )
                 val_errs = sif_template.sif_validate_payload_for_section(sec, out)
                 if val_errs:
                     messages.error(
@@ -20545,27 +20695,62 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
                 f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}'
             )
 
+        label_map_save = sif_template.sif_section_editable_label_map(selected_section)
         out = {}
         for key in selected_section.get('editable_keys', []):
             raw = (request.POST.get(f'field_{key}') or '').strip()
             if raw:
-                out[key] = raw.upper()
+                out[key] = sif_template.sif_normalize_field_value_for_save(
+                    label_map_save.get(key, ''), raw
+                )
+        field_error_map_save: dict[str, str] = {}
         val_errs = sif_template.sif_validate_payload_for_section(selected_section, out)
-        if val_errs:
-            messages.error(request, 'Please fix validation errors: ' + ' | '.join(val_errs))
+        rules = sif_template.sif_section_validation_rules(selected_section)
+        for key, rule in rules.items():
+            raw_val = (out.get(key) or '').strip()
+            if not raw_val:
+                continue
+            if rule.get('type') == 'digits':
+                need = int(rule.get('count') or 0)
+                if not (raw_val.isdigit() and len(raw_val) == need):
+                    field_error_map_save[key] = f'Must be exactly {need} digits.'
+            elif rule.get('type') == 'dob':
+                if not sif_template.sif_normalize_dob_value(raw_val):
+                    field_error_map_save[key] = 'Use dd-Mon-yyyy format (e.g. 09-Sept-1998).'
+        if selected_key in admission_views.ADMISSION_SIF_SECTION_KEYS:
+            ay_save = admission_views.admission_year_for_student_portal_sif(student, dept)
+            field_error_map_save.update(
+                admission_views._admission_validate_payload_required(
+                    selected_section, out, ay_save, label_map_save
+                )
+            )
+        if val_errs or field_error_map_save:
+            if val_errs:
+                messages.error(
+                    request, 'Please fix validation errors: ' + ' | '.join(val_errs)
+                )
+            else:
+                messages.error(
+                    request,
+                    'Please complete all required (blue) fields on this page. '
+                    'Each empty field shows a red message below it.',
+                )
+            sif_form_field_error_map = field_error_map_save
+            sif_form_payload_override = out
+            sif_form_override_section_key = selected_key
+        else:
+            student_sif_record_update_or_create_retry(
+                student=student,
+                section_key=selected_key,
+                defaults={
+                    'department': dept,
+                    'section_label': selected_section['label'],
+                    'payload': out,
+                    'updated_by': save_updated_by,
+                },
+            )
+            messages.success(request, f'SIF section "{selected_section["label"]}" saved.')
             return redirect(f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}')
-        student_sif_record_update_or_create_retry(
-            student=student,
-            section_key=selected_key,
-            defaults={
-                'department': dept,
-                'section_label': selected_section['label'],
-                'payload': out,
-                'updated_by': save_updated_by,
-            },
-        )
-        messages.success(request, f'SIF section "{selected_section["label"]}" saved.')
-        return redirect(f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}')
 
     detail_url_base = reverse(detail_base_pk, args=[student.id])
     q_strip = request.GET.copy()
@@ -20586,6 +20771,8 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
 
     if selected_key not in nav_key_set:
         selected_key = sif_nav_sections[0]['key']
+    if sif_form_override_section_key:
+        selected_key = sif_form_override_section_key
 
     selected_lock_page_no = None
     is_page_locked = False
@@ -20634,21 +20821,58 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
         sif_show_fetch_db = slug != 'other'
         important_field_keys = []
         aadhar_field_keys = []
+        abc_field_keys = []
         mobile10_field_keys = []
+        admission_required_field_keys = []
     else:
         selected_section = sec_by_key[selected_key]
         record = record_map.get(selected_key)
         payload = dict(record.payload) if record and isinstance(record.payload, dict) else {}
+        if (
+            sif_form_payload_override is not None
+            and sif_form_override_section_key == selected_key
+        ):
+            payload = dict(sif_form_payload_override)
         selected_rows = sif_template.build_sif_view_rows_for_section(selected_section, payload)
         if selected_key in admission_views.ADMISSION_SIF_SECTION_KEYS:
             admission_views._strip_admission_workbook_footer_row(selected_rows, selected_key)
             admission_views._apply_batch_year_in_rows(
                 selected_rows, _batch_year_guess_for_sif_student(student)
             )
-        important_field_keys = sif_template.sif_section_important_field_keys(selected_section)
+        admission_required_field_keys = []
+        ay_portal = None
+        if selected_key in admission_views.ADMISSION_SIF_SECTION_KEYS:
+            ay_portal = admission_views.admission_year_for_student_portal_sif(student, dept)
+            req_keys = admission_views._admission_required_field_keys_for_section(
+                selected_section, ay_portal
+            )
+            imp_keys = admission_views._admission_most_important_field_keys_for_section(
+                selected_section, ay_portal
+            )
+            admission_views._apply_admission_required_html_flags(selected_rows, req_keys)
+            admission_views._apply_admission_most_important_html_flags(selected_rows, imp_keys)
+            admission_views._admission_apply_row_highlight_classes(selected_rows)
+            important_field_keys = tuple(imp_keys)
+            admission_required_field_keys = sorted(req_keys)
+        else:
+            important_field_keys = sif_template.sif_section_important_field_keys(
+                selected_section
+            )
         field_rules = sif_template.sif_section_validation_rules(selected_section)
-        aadhar_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 12]
-        mobile10_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 10]
+        label_map_fm = sif_template.sif_section_editable_label_map(selected_section)
+        aadhar_field_keys = []
+        abc_field_keys = []
+        mobile10_field_keys = []
+        for fk, rule in field_rules.items():
+            if rule.get('type') != 'digits':
+                continue
+            nlab = sif_template._sif_norm_label(label_map_fm.get(fk, ''))
+            if 'aadhar' in nlab:
+                aadhar_field_keys.append(fk)
+            elif 'abc id' in nlab:
+                abc_field_keys.append(fk)
+            elif int(rule.get('count') or 0) == 10:
+                mobile10_field_keys.append(fk)
         _sif_grid_cap = sif_template.sif_fixed_grid_max_cols(selected_key)
         selected_record = record
         total_editable_keys = len(selected_section.get('editable_keys') or [])
@@ -20762,7 +20986,10 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
             'sif_is_form_fit': sif_is_form_fit,
             'important_field_keys': important_field_keys,
             'aadhar_field_keys': aadhar_field_keys,
+            'abc_field_keys': abc_field_keys,
             'mobile10_field_keys': mobile10_field_keys,
+            'admission_required_field_keys': admission_required_field_keys,
+            'field_error_map': sif_form_field_error_map,
             'selected_section_sem_no': selected_section_sem_no,
             'marksheet_semester_options': marksheet_semester_options,
             'selected_lock_page_no': selected_lock_page_no,

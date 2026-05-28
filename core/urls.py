@@ -4,6 +4,7 @@ from . import dr_facilities_views
 from . import exam_coordination_views
 from . import paper_duty_views
 from . import section_credit_views
+from . import faculty_profile_views
 from . import views
 
 app_name = 'core'
@@ -43,6 +44,10 @@ urlpatterns = [
 
     # Admin
     path('admin-dashboard/', views.admin_dashboard, name='admin_dashboard'),
+    path('admin/user-management/', views.admin_user_management_hub, name='admin_user_management_hub'),
+    path('admin/academic-management/', views.admin_academic_management_hub, name='admin_academic_management_hub'),
+    path('admin/sif/', views.admin_sif_hub, name='admin_sif_hub'),
+    path('admin/dr-report/', views.admin_dr_report_hub, name='admin_dr_report_hub'),
     path('admin/sif-bulk-import/', views.admin_sif_bulk_import, name='admin_sif_bulk_import'),
     path(
         'admin/sif-bulk-import/fetch-marksheet/',
@@ -113,6 +118,7 @@ urlpatterns = [
     path('admin/hod/project-requests/<int:pk>/review/', views.hod_project_request_review, name='hod_project_request_review'),
     path('admin/hod/project-requests/<int:pk>/delete/', views.hod_project_request_delete, name='hod_project_request_delete'),
     path('admin/hod/extra-lecture-requests/', views.hod_extra_lecture_requests, name='hod_extra_lecture_requests'),
+    path('admin/hod/solving-requests/', views.hod_solving_requests_hub, name='hod_solving_requests_hub'),
     path(
         'admin/hod/extra-lecture-requests/<int:pk>/review/',
         views.hod_extra_lecture_request_review,
@@ -152,6 +158,13 @@ urlpatterns = [
     ),
     path('admin/faculties/<int:pk>/edit/', views.faculty_edit, name='faculty_edit'),
     path('admin/faculties/<int:pk>/delete/', views.faculty_delete, name='faculty_delete'),
+    path('admin/faculty-profiles/', faculty_profile_views.faculty_profile, name='faculty_profile_browse'),
+    path('admin/faculty-profiles/<int:pk>/', faculty_profile_views.faculty_profile, name='faculty_profile_browse_detail'),
+    path(
+        'admin/faculty-profiles/excel/',
+        faculty_profile_views.faculty_profile_excel,
+        name='admin_faculty_profile_excel',
+    ),
     path('admin/generate-credentials/', views.generate_credentials_choice, name='generate_credentials_choice'),
     path('admin/faculties/generate-credentials/', views.faculty_generate_credentials, name='faculty_generate_credentials'),
     path('admin/students/generate-credentials/', views.student_generate_credentials, name='student_generate_credentials'),
@@ -174,6 +187,8 @@ urlpatterns = [
     path('admin/schedule/<int:pk>/delete/', views.schedule_delete, name='schedule_delete'),
     path('admin/schedule/clear-all/', views.schedule_clear_all, name='schedule_clear_all'),
     path('admin/lecture-adjustment/', views.lecture_adjustment, name='lecture_adjustment'),
+    path('admin/lecture-setting/', views.admin_lecture_setting_hub, name='admin_lecture_setting_hub'),
+    path('admin/attendance-reports/', views.admin_attendance_reports_hub, name='admin_attendance_reports_hub'),
     path('admin/upload-timetable/', views.upload_timetable, name='upload_timetable'),
     path('admin/term-phases/', views.term_phases, name='term_phases'),
     path('admin/attendance-lock/', views.attendance_lock_setting, name='attendance_lock_setting'),
@@ -547,6 +562,9 @@ urlpatterns = [
 
     # Faculty
     path('faculty-dashboard/', views.faculty_dashboard, name='faculty_dashboard'),
+    path('faculty/profile/', faculty_profile_views.faculty_profile, name='faculty_profile'),
+    path('faculty/profile/<int:pk>/', faculty_profile_views.faculty_profile, name='faculty_profile_detail'),
+    path('faculty/profile/excel/', faculty_profile_views.faculty_profile_excel, name='faculty_profile_excel'),
     path('faculty/select-department/', views.faculty_select_department, name='faculty_select_department'),
     path('faculty/attendance/', views.faculty_attendance_entry, name='faculty_attendance_entry'),
     path(

@@ -351,6 +351,16 @@ class Faculty(models.Model):
     email = models.EmailField(blank=True)
     mobile_no = models.CharField(max_length=20, blank=True)
     date_of_joining = models.DateField(null=True, blank=True)
+    designation = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text='e.g. Assistant Professor, HOD',
+    )
+    qualification = models.CharField(
+        max_length=300,
+        blank=True,
+        help_text='e.g. M.Tech, Ph.D.',
+    )
     user = models.OneToOneField(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name='faculty_profile'
     )

@@ -1,0 +1,543 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Faculty Profile · LJKU · LJIET{% endblock %}
+{% block body_class %}fp-page-scope{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+<style>
+/* Profile-only: colorful mesh background (other pages unchanged) */
+body.fp-page-scope .main-content {
+  position: relative;
+  isolation: isolate;
+  min-height: calc(100vh - 56px);
+  min-height: calc(100dvh - 56px);
+  overflow-x: hidden;
+  background-color: #eef2ff;
+  background-image:
+    radial-gradient(ellipse 85% 60% at 5% 10%, rgba(59, 130, 246, 0.45) 0%, transparent 55%),
+    radial-gradient(ellipse 70% 55% at 95% 8%, rgba(139, 92, 246, 0.38) 0%, transparent 52%),
+    radial-gradient(ellipse 75% 50% at 100% 85%, rgba(20, 184, 166, 0.4) 0%, transparent 50%),
+    radial-gradient(ellipse 60% 45% at 0% 92%, rgba(244, 114, 182, 0.28) 0%, transparent 48%),
+    radial-gradient(ellipse 50% 40% at 50% 50%, rgba(251, 191, 36, 0.12) 0%, transparent 55%),
+    linear-gradient(145deg, #dbeafe 0%, #e0e7ff 22%, #ede9fe 45%, #cffafe 72%, #ecfdf5 100%);
+}
+body.fp-page-scope .main-content::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.35;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60' viewBox='0 0 60 60'%3E%3Ccircle cx='30' cy='30' r='1.5' fill='%232563eb' fill-opacity='0.35'/%3E%3C/svg%3E");
+  background-size: 60px 60px;
+  animation: fpBgShift 24s ease-in-out infinite alternate;
+}
+body.fp-page-scope .main-content::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(125deg, transparent 40%, rgba(255, 255, 255, 0.15) 50%, transparent 60%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, transparent 18%, transparent 82%, rgba(255, 255, 255, 0.35) 100%);
+}
+@keyframes fpBgShift {
+  0%   { background-position: 0 0; }
+  100% { background-position: 30px 30px; }
+}
+body.fp-page-scope .main-content > * {
+  position: relative;
+  z-index: 1;
+}
+@keyframes fpRise {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.fp-wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0.25rem 0 2.5rem;
+}
+
+/* Top bar — same as faculty-att-filters */
+.fp-brand-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem;
+  padding: 1.15rem 1.35rem; margin-bottom: 1.25rem;
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  border: 1px solid #e2e8f0; border-radius: 14px;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+  animation: fpRise .45s ease both;
+}
+.fp-brand-logos { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.fp-brand-logos .fp-logo-lju {
+  height: 48px; width: auto; max-width: min(220px, 42vw); object-fit: contain;
+}
+.fp-brand-logos .fp-logo-ljiet {
+  height: 56px; width: auto; object-fit: contain;
+  padding: 4px 8px; border-radius: 10px; background: #f8fafc;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+.fp-brand-divider { width: 1px; height: 44px; background: linear-gradient(180deg, transparent, #cbd5e1, transparent); }
+.fp-brand-text h2 { margin: 0; font-size: 1.05rem; font-weight: 700; color: #1e293b; }
+.fp-brand-text p { margin: 0; font-size: .75rem; color: #64748b; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.fp-top-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.fp-btn-back {
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: .5rem 1rem; border-radius: 10px; font-size: .82rem; font-weight: 700;
+  border: 1.5px solid #e2e8f0; color: #475569; background: #fff; text-decoration: none;
+  transition: all .2s;
+}
+.fp-btn-back:hover { border-color: #2563eb; color: #2563eb; background: #eff6ff; }
+.fp-btn-excel {
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: .5rem 1rem; border-radius: 10px; font-size: .82rem; font-weight: 600;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); color: #fff; border: none;
+  text-decoration: none; box-shadow: 0 4px 12px rgba(59, 130, 246, 0.35);
+  transition: all .25s ease;
+}
+.fp-btn-excel:hover { color: #fff; transform: translateY(-1px); box-shadow: 0 6px 16px rgba(59, 130, 246, 0.45); }
+
+/* Browse — faculty-att-filters */
+.fp-browse {
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  border: 1px solid #e2e8f0; border-radius: 14px;
+  padding: 1.15rem 1.35rem; margin-bottom: 1.25rem;
+  animation: fpRise .5s ease .05s both;
+}
+.fp-browse-title {
+  font-size: .82rem; font-weight: 700; text-transform: uppercase; letter-spacing: .3px;
+  color: #1e40af; margin-bottom: .75rem; display: flex; align-items: center; gap: .45rem;
+}
+
+/* ── Grid layout ───────────────────────────────────────────── */
+.fp-grid {
+  display: grid; grid-template-columns: 340px 1fr; gap: 1.35rem; align-items: start;
+}
+@media (max-width: 991px) { .fp-grid { grid-template-columns: 1fr; } }
+
+/* ── Left profile card ─────────────────────────────────────── */
+.fp-id-card {
+  background: #fff; border-radius: 16px; overflow: hidden;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.04);
+  border: 1px solid #e2e8f0;
+  position: sticky; top: 1rem;
+  animation: fpRise .55s ease .08s both;
+}
+.fp-id-cover {
+  height: 100px; position: relative; overflow: hidden;
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.2);
+}
+.fp-id-cover-logo {
+  position: absolute; top: .5rem; right: .65rem;
+  height: 52px; width: auto; object-fit: contain;
+  padding: 4px 6px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+.fp-id-cover-logo-lju {
+  position: absolute; top: .5rem; left: .65rem;
+  height: 40px; width: auto; max-width: 140px; object-fit: contain;
+  padding: 4px 8px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+.fp-id-avatar-ring {
+  display: flex; justify-content: center; margin-top: -46px; position: relative; z-index: 2;
+}
+.fp-id-avatar {
+  width: 88px; height: 88px; border-radius: 50%;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  border: 4px solid #fff;
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.75rem; font-weight: 700; color: #fff;
+}
+.fp-id-body { padding: .5rem 1.35rem 1.5rem; text-align: center; }
+.fp-id-name { font-size: 1.15rem; font-weight: 700; color: #1e293b; margin: 0 0 .25rem; line-height: 1.25; }
+.fp-id-role { font-size: .85rem; color: #64748b; font-weight: 600; margin: 0 0 .85rem; }
+.fp-id-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; margin-bottom: 1rem; }
+.fp-chip {
+  display: inline-flex; align-items: center; gap: .3rem;
+  padding: .3rem .65rem; border-radius: 8px; font-size: .72rem; font-weight: 500;
+  background: rgba(59, 130, 246, 0.12); color: #1e40af; border: 1px solid #dbeafe;
+}
+
+.fp-complete { margin-bottom: 1.1rem; text-align: left; }
+.fp-complete-head { display: flex; justify-content: space-between; font-size: .82rem; font-weight: 700; color: #1e40af; margin-bottom: .4rem; text-transform: uppercase; letter-spacing: .3px; }
+.fp-complete-pct { color: #2563eb; }
+.fp-complete-track { height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+.fp-complete-fill {
+  height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, #3b82f6 0%, #2563eb 100%);
+  transition: width .5s ease;
+}
+
+.fp-meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; text-align: left; }
+.fp-meta-tile {
+  padding: .65rem .75rem; border-radius: 12px;
+  border: 1px solid #dbeafe; background: #f8fbff;
+  transition: background .2s, box-shadow .2s;
+}
+.fp-meta-tile:hover { background: #eff6ff; box-shadow: 0 2px 8px rgba(37, 99, 235, 0.08); }
+.fp-meta-tile--qual { grid-column: 1 / -1; }
+.fp-meta-ico { font-size: .75rem; margin-bottom: .2rem; color: #334155; }
+.fp-meta-lbl { font-size: .65rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
+.fp-meta-val { font-size: .8rem; font-weight: 600; color: #1e293b; word-break: break-word; }
+.fp-meta-val.muted { color: #94a3b8; font-weight: 500; font-style: italic; }
+.fp-meta-val a { color: #2563eb; text-decoration: none; }
+.fp-meta-val a:hover { text-decoration: underline; }
+
+.fp-edit-jump {
+  display: flex; align-items: center; justify-content: center; gap: .45rem;
+  margin-top: 1rem; padding: .6rem; border-radius: 10px; font-size: .82rem; font-weight: 600;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); color: #fff; text-decoration: none;
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.35); transition: all .25s ease;
+}
+.fp-edit-jump:hover { color: #fff; transform: translateY(-1px); box-shadow: 0 6px 16px rgba(59, 130, 246, 0.45); }
+
+/* ── Right form panels ─────────────────────────────────────── */
+.fp-main { display: flex; flex-direction: column; gap: 1.15rem; animation: fpRise .55s ease .12s both; }
+
+.fp-panel {
+  background: #fff; border-radius: 16px; overflow: hidden;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.04);
+  border: 1px solid #e2e8f0;
+  margin-bottom: 0;
+}
+.fp-panel-head {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+  padding: 1rem 1.25rem; color: #fff;
+  background: linear-gradient(90deg, #1e293b 0%, #334155 100%);
+  font-weight: 600; font-size: 1rem;
+}
+.fp-panel-head-title { display: flex; align-items: center; gap: .65rem; font-weight: 600; font-size: 1rem; }
+.fp-panel-head-ico {
+  width: 32px; height: 32px; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12); display: flex; align-items: center; justify-content: center;
+  font-size: .85rem;
+}
+.fp-view-badge {
+  font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em;
+  padding: .25rem .6rem; border-radius: 6px; background: rgba(255,255,255,.2); color: #fff;
+}
+.fp-panel-body { padding: 1.35rem 1.5rem; }
+
+.fp-field { margin-bottom: 0; }
+.fp-field label {
+  font-size: .85rem; font-weight: 600; color: #475569;
+  margin-bottom: .4rem; display: block;
+}
+.fp-field .fi-wrap {
+  display: flex; align-items: stretch; border-radius: 10px; overflow: hidden;
+  border: 1px solid #e2e8f0; background: #fff;
+  transition: border-color .2s, box-shadow .2s;
+}
+.fp-field .fi-wrap:focus-within {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+.fp-field .fi-ico {
+  width: 44px; display: flex; align-items: center; justify-content: center;
+  font-size: .85rem; flex-shrink: 0; color: #94a3b8;
+  background: #f1f5f9; border-right: 1px solid #e2e8f0;
+}
+.fp-field .fi-wrap input {
+  flex: 1; border: none; outline: none; padding: .65rem .9rem;
+  font-size: .95rem; color: #1e293b; background: #fff; min-width: 0;
+}
+.fp-field .fi-wrap input[readonly] { background: #f8fafc; color: #475569; }
+.fp-hint { font-size: .75rem; color: #64748b; margin-top: .35rem; }
+.fp-req { color: #dc2626; }
+
+.fp-save-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .85rem;
+  padding: 1rem 1.5rem;
+  background: #f8fafc; border-top: 1px solid #e2e8f0;
+}
+.fp-save-note { font-size: .78rem; color: #64748b; font-weight: 500; display: flex; align-items: center; gap: .4rem; }
+.fp-btn-save {
+  display: inline-flex; align-items: center; gap: .5rem;
+  padding: .45rem 1rem; border-radius: 10px; font-size: .88rem; font-weight: 600;
+  border: none; cursor: pointer; color: #fff;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%) !important;
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.35);
+  transition: all .25s ease;
+}
+.fp-btn-save:hover { transform: translateY(-1px); color: #fff; box-shadow: 0 6px 16px rgba(59, 130, 246, 0.45); }
+.fp-btn-cancel {
+  display: inline-flex; align-items: center; gap: .4rem;
+  padding: .45rem 1rem; border-radius: 10px; font-size: .88rem; font-weight: 600;
+  border: 2px solid #e2e8f0; color: #64748b; background: #fff; text-decoration: none;
+  transition: all .25s ease;
+}
+.fp-btn-cancel:hover { background: #f1f5f9 !important; border-color: #94a3b8 !important; color: #334155 !important; transform: translateY(-1px); }
+
+.fp-browse .form-label { font-weight: 600; color: #475569; font-size: .85rem; }
+.fp-browse .form-select {
+  border-radius: 10px; border: 1px solid #e2e8f0; min-width: 200px;
+}
+.fp-browse .form-select:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2); }
+
+/* Empty */
+.fp-empty {
+  text-align: center; padding: 4rem 2rem; background: #fff; border-radius: 20px;
+  box-shadow: 0 4px 24px rgba(0,0,0,.06);
+}
+.fp-empty img { height: 64px; opacity: .85; margin-bottom: 1.25rem; }
+.fp-empty p { color: #64748b; font-size: 1rem; max-width: 360px; margin: 0 auto; }
+
+@media (max-width: 575px) {
+  .fp-brand-logos img { height: 40px; }
+  .fp-meta-grid { grid-template-columns: 1fr; }
+  .fp-panel-body { padding: 1rem; }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="fp-wrap">
+
+  <!-- Brand bar with LJKU + LJIET logos -->
+  <header class="fp-brand-bar">
+    <div class="fp-brand-logos">
+      <img src="{% static 'images/lju-logo.png' %}" alt="LJ University" class="fp-logo-lju">
+      <div class="fp-brand-divider" aria-hidden="true"></div>
+      <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="fp-logo-ljiet">
+      <div class="fp-brand-text">
+        <h2>Faculty Profile</h2>
+        <p>LJKU · Attendance Portal</p>
+      </div>
+    </div>
+    <div class="fp-top-actions">
+      <a href="{{ back_url }}" class="fp-btn-back"><i class="fas fa-arrow-left"></i> Back</a>
+      {% if browse_mode and excel_url %}
+      <a href="{{ excel_url }}" class="fp-btn-excel"><i class="fas fa-file-excel"></i> Export Excel</a>
+      {% endif %}
+    </div>
+  </header>
+
+  {% if browse_mode and departments %}
+  <section class="fp-browse">
+    <div class="fp-browse-title"><i class="fas fa-search"></i> Browse faculty profiles</div>
+    <form method="get" class="row g-3 align-items-end">
+      {% if departments.count > 1 %}
+      <div class="col-12 col-md-4">
+        <label class="form-label small fw-bold text-secondary">Department</label>
+        <select name="department_id" class="form-select" onchange="this.form.submit()">
+          {% for d in departments %}
+          <option value="{{ d.pk }}" {% if department and department.pk == d.pk %}selected{% endif %}>{{ d.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% elif department %}
+      <input type="hidden" name="department_id" value="{{ department.pk }}">
+      {% endif %}
+      <div class="col-12 col-md-6">
+        <label class="form-label small fw-bold text-secondary">Faculty member</label>
+        <select name="faculty_id" class="form-select" onchange="this.form.submit()">
+          <option value="">— Select faculty —</option>
+          {% for f in faculty_choices %}
+          <option value="{{ f.pk }}" {% if target and target.pk == f.pk %}selected{% endif %}>{{ f.full_name }} ({{ f.short_name }})</option>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if target %}
+
+  <div class="fp-grid">
+
+    <!-- ── Left: identity card ── -->
+    <aside class="fp-id-card">
+      <div class="fp-id-cover">
+        <img src="{% static 'images/lju-logo.png' %}" alt="LJ University" class="fp-id-cover-logo-lju">
+        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="fp-id-cover-logo">
+      </div>
+      <div class="fp-id-avatar-ring">
+        <div class="fp-id-avatar">{{ detected_short_name|slice:":2"|upper|default:"?" }}</div>
+      </div>
+      <div class="fp-id-body">
+        <h1 class="fp-id-name">{{ target.full_name }}</h1>
+        <p class="fp-id-role">{{ target.designation|default:"Faculty Member" }}</p>
+        <div class="fp-id-chips">
+          <span class="fp-chip"><i class="fas fa-building"></i>
+            {% if department %}{{ department.name }}{% elif target.department %}{{ target.department.name }}{% endif %}
+          </span>
+          <span class="fp-chip"><i class="fas fa-id-badge"></i> {{ detected_short_name|default:"—" }}</span>
+          {% if login_username %}
+          <span class="fp-chip"><i class="fas fa-user"></i> {{ login_username }}</span>
+          {% endif %}
+        </div>
+
+        <div class="fp-complete">
+          <div class="fp-complete-head">
+            <span>Profile strength</span>
+            <span class="fp-complete-pct">{% if target.full_name and target.email and target.mobile_no and target.designation and target.qualification and target.date_of_joining %}100%{% elif target.full_name and target.email and target.mobile_no and target.designation and target.qualification %}83%{% elif target.full_name and target.email and target.mobile_no and target.designation %}67%{% elif target.full_name and target.email and target.mobile_no %}50%{% elif target.full_name and target.email %}33%{% elif target.full_name %}17%{% else %}0%{% endif %}</span>
+          </div>
+          <div class="fp-complete-track">
+            <div class="fp-complete-fill" style="width:{% if target.full_name and target.email and target.mobile_no and target.designation and target.qualification and target.date_of_joining %}100%{% elif target.full_name and target.email and target.mobile_no and target.designation and target.qualification %}83%{% elif target.full_name and target.email and target.mobile_no and target.designation %}67%{% elif target.full_name and target.email and target.mobile_no %}50%{% elif target.full_name and target.email %}33%{% elif target.full_name %}17%{% else %}0{% endif %};"></div>
+          </div>
+        </div>
+
+        <div class="fp-meta-grid">
+          <div class="fp-meta-tile fp-meta-tile--email">
+            <div class="fp-meta-ico"><i class="fas fa-envelope"></i></div>
+            <div class="fp-meta-lbl">Email</div>
+            <div class="fp-meta-val {% if not target.email %}muted{% endif %}">
+              {% if target.email %}<a href="mailto:{{ target.email }}">{{ target.email }}</a>{% else %}Not set{% endif %}
+            </div>
+          </div>
+          <div class="fp-meta-tile fp-meta-tile--phone">
+            <div class="fp-meta-ico"><i class="fas fa-phone"></i></div>
+            <div class="fp-meta-lbl">Phone</div>
+            <div class="fp-meta-val {% if not target.mobile_no %}muted{% endif %}">{{ target.mobile_no|default:"Not set" }}</div>
+          </div>
+          <div class="fp-meta-tile fp-meta-tile--doj">
+            <div class="fp-meta-ico"><i class="fas fa-calendar-check"></i></div>
+            <div class="fp-meta-lbl">Joined</div>
+            <div class="fp-meta-val {% if not target.date_of_joining %}muted{% endif %}">
+              {% if target.date_of_joining %}{{ target.date_of_joining|date:"d M Y" }}{% else %}Not set{% endif %}
+            </div>
+          </div>
+          <div class="fp-meta-tile fp-meta-tile--qual">
+            <div class="fp-meta-ico"><i class="fas fa-graduation-cap"></i></div>
+            <div class="fp-meta-lbl">Qualification</div>
+            <div class="fp-meta-val {% if not target.qualification %}muted{% endif %}">{{ target.qualification|default:"Not set" }}</div>
+          </div>
+        </div>
+
+        {% if can_edit %}
+        <a href="#fp-form" class="fp-edit-jump w-100"><i class="fas fa-pen"></i> Edit details below</a>
+        {% endif %}
+      </div>
+    </aside>
+
+    <!-- ── Right: form ── -->
+    <div class="fp-main" id="fp-form">
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="save_profile">
+
+        <div class="fp-panel">
+          <div class="fp-panel-head">
+            <div class="fp-panel-head-title">
+              <span class="fp-panel-head-ico"><i class="fas fa-user"></i></span>
+              Personal information
+            </div>
+            {% if not can_edit %}<span class="fp-view-badge"><i class="fas fa-eye"></i> View only</span>{% endif %}
+          </div>
+          <div class="fp-panel-body">
+            <div class="row g-4">
+              <div class="col-12 col-md-7 fp-field">
+                <label>Full name <span class="fp-req">*</span></label>
+                <div class="fi-wrap">
+                  <span class="fi-ico"><i class="fas fa-user"></i></span>
+                  <input type="text" name="full_name" required maxlength="200" value="{{ target.full_name }}"
+                         placeholder="Your full name" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-5 fp-field">
+                <label>Short name</label>
+                {% if short_name_readonly %}
+                <div class="fi-wrap">
+                  <span class="fi-ico"><i class="fas fa-id-card"></i></span>
+                  <input type="text" value="{{ detected_short_name }}" readonly>
+                </div>
+                <p class="fp-hint"><i class="fas fa-wand-magic-sparkles"></i> Auto from login{% if login_username %} ({{ login_username }}){% endif %}</p>
+                {% else %}
+                <div class="fi-wrap">
+                  <span class="fi-ico"><i class="fas fa-id-card"></i></span>
+                  <input type="text" name="short_name" maxlength="30" value="{{ target.short_name|default:detected_short_name }}"
+                         placeholder="e.g. DVP" {% if not can_edit %}readonly{% endif %}>
+                </div>
+                {% endif %}
+              </div>
+              <div class="col-12 col-md-6 fp-field">
+                <label>Email ID</label>
+                <div class="fi-wrap">
+                  <span class="fi-ico"><i class="fas fa-envelope"></i></span>
+                  <input type="email" name="email" value="{{ target.email }}" placeholder="name@ljku.edu.in"
+                         {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-6 fp-field">
+                <label>Phone number</label>
+                <div class="fi-wrap">
+                  <span class="fi-ico"><i class="fas fa-phone"></i></span>
+                  <input type="tel" name="mobile_no" maxlength="20" value="{{ target.mobile_no }}" inputmode="tel"
+                         placeholder="10-digit mobile" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fp-panel mt-3">
+          <div class="fp-panel-head">
+            <div class="fp-panel-head-title">
+              <span class="fp-panel-head-ico"><i class="fas fa-graduation-cap"></i></span>
+              Academic &amp; professional
+            </div>
+          </div>
+          <div class="fp-panel-body">
+            <div class="row g-4">
+              <div class="col-12 col-md-6 fp-field">
+                <label>Designation</label>
+                <div class="fi-wrap">
+                  <span class="fi-ico"><i class="fas fa-briefcase"></i></span>
+                  <input type="text" name="designation" maxlength="200" value="{{ target.designation }}"
+                         placeholder="Assistant Professor" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-6 fp-field">
+                <label>Date of joining</label>
+                <div class="fi-wrap">
+                  <span class="fi-ico"><i class="fas fa-calendar-alt"></i></span>
+                  <input type="date" name="date_of_joining"
+                         value="{% if target.date_of_joining %}{{ target.date_of_joining|date:'Y-m-d' }}{% endif %}"
+                         {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 fp-field">
+                <label>Qualification</label>
+                <div class="fi-wrap">
+                  <span class="fi-ico"><i class="fas fa-award"></i></span>
+                  <input type="text" name="qualification" maxlength="300" value="{{ target.qualification }}"
+                         placeholder="M.Tech (CSE), Ph.D." {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {% if can_edit %}
+          <div class="fp-save-bar">
+            <span class="fp-save-note"><i class="fas fa-shield-halved text-secondary"></i> Changes are saved to your faculty record</span>
+            <div class="d-flex flex-wrap gap-2">
+              <a href="{{ back_url }}" class="fp-btn-cancel">Cancel</a>
+              <button type="submit" class="fp-btn-save"><i class="fas fa-check-circle"></i> Save profile</button>
+            </div>
+          </div>
+          {% endif %}
+        </div>
+      </form>
+    </div>
+
+  </div><!-- /.fp-grid -->
+
+  {% else %}
+  <div class="fp-empty">
+    <div class="d-flex align-items-center justify-content-center gap-3 flex-wrap mb-3">
+      <img src="{% static 'images/lju-logo.png' %}" alt="LJ University" class="fp-logo-lju" style="max-height:56px;">
+      <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="fp-logo-ljiet">
+    </div>
+    <p>{% if browse_mode %}Select a department and faculty member above.{% else %}No faculty profile is linked to your login.{% endif %}</p>
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}

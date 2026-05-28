@@ -1,0 +1,146 @@
+{% extends 'base.html' %}
+{% block title %}SIF - LJIET_Attendance{% endblock %}
+
+{% block extra_head %}
+<style>
+    .sif-hub-hero {
+        border-radius: 16px;
+        padding: 1rem 1.25rem;
+        background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #334155 100%);
+        color: #fff;
+        box-shadow: 0 10px 26px rgba(15, 23, 42, 0.28);
+        margin-bottom: 1rem;
+    }
+    .sif-hub-title {
+        font-size: 1.55rem;
+        font-weight: 800;
+        margin-bottom: 0.2rem;
+        letter-spacing: 0.01em;
+    }
+    .sif-hub-sub {
+        color: rgba(255, 255, 255, 0.85);
+        margin-bottom: 0;
+        font-size: 0.93rem;
+    }
+    .sif-hub-card {
+        border: none;
+        border-radius: 16px;
+        overflow: hidden;
+        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        height: 100%;
+        background: #fff;
+    }
+    .sif-hub-card:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 16px 30px rgba(15, 23, 42, 0.2);
+    }
+    .sif-hub-card-top {
+        height: 6px;
+    }
+    .sif-hub-card-top.import { background: linear-gradient(90deg, #2563eb, #60a5fa); }
+    .sif-hub-card-top.lock { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+    .sif-hub-card-top.students { background: linear-gradient(90deg, #16a34a, #4ade80); }
+    .sif-hub-card-body {
+        padding: 1rem 1rem 1.1rem;
+    }
+    .sif-hub-card-icon {
+        width: 42px;
+        height: 42px;
+        border-radius: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-size: 1rem;
+        flex-shrink: 0;
+    }
+    .sif-hub-card-icon.import { background: linear-gradient(135deg, #2563eb, #60a5fa); }
+    .sif-hub-card-icon.lock { background: linear-gradient(135deg, #d97706, #fbbf24); }
+    .sif-hub-card-icon.students { background: linear-gradient(135deg, #15803d, #4ade80); }
+    .sif-hub-card-title {
+        font-size: 1.08rem;
+        font-weight: 700;
+        color: #0f172a;
+        margin-bottom: 0.2rem;
+    }
+    .sif-hub-card-text {
+        color: #475569;
+        font-size: 0.9rem;
+        margin-bottom: 0.8rem;
+        min-height: 2.7rem;
+    }
+    .sif-hub-card-cta {
+        font-weight: 700;
+        font-size: 0.87rem;
+        color: #1d4ed8;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="sif-hub-hero">
+    <div class="sif-hub-title">SIF Control Center</div>
+    <p class="sif-hub-sub">Manage all SIF operations from one place: import, lock/unlock configuration, and student records.</p>
+</div>
+
+<div class="row g-3 g-lg-4">
+    <div class="col-12 col-lg-4">
+        <a href="{% url 'core:admin_sif_bulk_import' %}" class="text-decoration-none">
+            <div class="sif-hub-card">
+                <div class="sif-hub-card-top import"></div>
+                <div class="sif-hub-card-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="sif-hub-card-icon import"><i class="fas fa-file-import"></i></span>
+                        <div>
+                            <h2 class="sif-hub-card-title">SIF Bulk Import</h2>
+                            <div class="small text-primary fw-semibold">Upload Excel data quickly</div>
+                        </div>
+                    </div>
+                    <p class="sif-hub-card-text">Upload personal, MOOC, marksheet, and semester-wise SIF data in bulk.</p>
+                    <div class="sif-hub-card-cta">Open Bulk Import <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+
+    <div class="col-12 col-lg-4">
+        <a href="{% url 'core:admin_sif_lock_settings' %}" class="text-decoration-none">
+            <div class="sif-hub-card">
+                <div class="sif-hub-card-top lock"></div>
+                <div class="sif-hub-card-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="sif-hub-card-icon lock"><i class="fas fa-lock"></i></span>
+                        <div>
+                            <h2 class="sif-hub-card-title">SIF Lock/Unlock</h2>
+                            <div class="small text-warning-emphasis fw-semibold">Secure first 5 SIF pages</div>
+                        </div>
+                    </div>
+                    <p class="sif-hub-card-text">Configure page locks and unlock password behavior by semester/department.</p>
+                    <div class="sif-hub-card-cta">Open Lock Settings <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+
+    <div class="col-12 col-lg-4">
+        <a href="{% url 'core:admin_sif_students' %}" class="text-decoration-none">
+            <div class="sif-hub-card">
+                <div class="sif-hub-card-top students"></div>
+                <div class="sif-hub-card-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="sif-hub-card-icon students"><i class="fas fa-id-card"></i></span>
+                        <div>
+                            <h2 class="sif-hub-card-title">SIF Students</h2>
+                            <div class="small text-success fw-semibold">Preview, print and export</div>
+                        </div>
+                    </div>
+                    <p class="sif-hub-card-text">Open student SIF details, preview, print, and export PDF from one place.</p>
+                    <div class="sif-hub-card-cta">Open SIF Students <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+</div>
+{% endblock %}
+

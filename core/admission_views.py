@@ -5,12 +5,13 @@ from __future__ import annotations
 import re
 from types import SimpleNamespace
 
+from django.core.cache import cache
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -105,6 +106,22 @@ def _admission_year_page_locked(ay: AdmissionYear | None, page_no: int) -> bool:
     if not ay or page_no < 1 or page_no > 5:
         return False
     return bool(getattr(ay, f'sif_page_{page_no}_locked', False))
+
+
+def admission_year_for_student_portal_sif(
+    student: Student | None,
+    dept: Department | None,
+) -> AdmissionYear | None:
+    """Admission intake used for required/most-important flags on institute SIF pages 1–5."""
+    if student and dept:
+        draft = find_admission_draft(dept, student.merit_number or '')
+        if draft and draft.admission_year_id:
+            return draft.admission_year
+    return (
+        AdmissionYear.objects.filter(is_active=True)
+        .order_by('-sort_order', '-id')
+        .first()
+    )
 
 
 def admission_merit_sif_lock_for_student_portal(
@@ -424,19 +441,21 @@ def _admission_drafts_queryset_for_excel_export(user):
     return _admission_drafts_queryset(user).exclude(is_approved=True, is_active=False)
 
 
-def _admission_dashboard_redirect_with_filters(request):
+def _admission_dashboard_redirect_with_filters(request, *, default_status: str = 'pending'):
     """Return to dashboard preserving GET filters after a POST action."""
     from urllib.parse import urlencode
 
     q = (request.POST.get('redirect_q') or request.GET.get('q') or '').strip()
-    status = (request.POST.get('redirect_status') or request.GET.get('status') or '').strip()
+    status = (
+        request.POST.get('redirect_status') or request.GET.get('status') or default_status
+    ).strip().lower()
+    if status not in {'pending', 'approved', 'all'}:
+        status = default_status if default_status in {'pending', 'approved', 'all'} else 'pending'
     date_from = (request.POST.get('redirect_date_from') or request.GET.get('date_from') or '').strip()
     date_to = (request.POST.get('redirect_date_to') or request.GET.get('date_to') or '').strip()
-    query = {}
+    query = {'status': status}
     if q:
         query['q'] = q
-    if status in {'pending', 'approved', 'all'}:
-        query['status'] = status
     if date_from:
         query['date_from'] = date_from
     if date_to:
@@ -763,6 +782,11 @@ def _draft_student_for_landscape_pdf(draft: AdmissionSifDraft):
 
 def admission_draft_download_pdf_bytes(draft: AdmissionSifDraft) -> tuple[bytes | None, str | None]:
     """Portrait pages 1–4 + landscape Mentor Details (same ``sif_full_pdf`` styling as faculty SIF page 5)."""
+    draft_ts = int(draft.updated_at.timestamp()) if getattr(draft, 'updated_at', None) else 0
+    pdf_cache_key = f'adm_draft_pdf:v1:{draft.id}:{draft_ts}'
+    cached = cache.get(pdf_cache_key)
+    if isinstance(cached, dict):
+        return cached.get('pdf'), cached.get('warning')
 
     portrait_ctx = admission_draft_portrait_pdf_context(draft)
     html_p = render_to_string('core/admission/admission_sif_student_pdf.html', portrait_ctx)
@@ -808,13 +832,20 @@ def admission_draft_download_pdf_bytes(draft: AdmissionSifDraft) -> tuple[bytes 
                 )
                 pdf_tail = None
 
+    result: tuple[bytes | None, str | None]
     if pdf_p and pdf_tail and not err_p and not err_t:
-        return merge_pdf_documents([pdf_p, pdf_tail]), warning
-    if pdf_p and not err_p:
-        return pdf_p, warning
-    if pdf_tail and not err_t:
-        return pdf_tail, warning
-    return None, None
+        result = (merge_pdf_documents([pdf_p, pdf_tail]), warning)
+    elif pdf_p and not err_p:
+        result = (pdf_p, warning)
+    elif pdf_tail and not err_t:
+        result = (pdf_tail, warning)
+    else:
+        result = (None, None)
+
+    # Cache only successful PDFs to reduce repeated xhtml2pdf load.
+    if result[0]:
+        cache.set(pdf_cache_key, {'pdf': result[0], 'warning': result[1]}, timeout=900)
+    return result
 
 
 def student_sif_admission_first_five_pdf_context(
@@ -929,7 +960,7 @@ def admission_dashboard(request):
                 if entered and check_password(entered, pwd_hash):
                     request.session[s_key] = True
                     messages.success(request, 'History unlocked for this session.')
-                    return redirect('core:admission_dashboard')
+                    return redirect(f"{reverse('core:admission_dashboard')}?status=approved")
                 messages.error(request, 'Invalid history password.')
                 unlocked = False
             history_locked = not unlocked
@@ -938,9 +969,9 @@ def admission_dashboard(request):
             needs_password_setup = True
 
     q = (request.GET.get('q') or '').strip()
-    status = (request.GET.get('status') or 'all').strip().lower()
+    status = (request.GET.get('status') or 'pending').strip().lower()
     if status not in {'pending', 'approved', 'all'}:
-        status = 'all'
+        status = 'pending'
     date_from = (request.GET.get('date_from') or '').strip()
     date_to = (request.GET.get('date_to') or '').strip()
     if request.method == 'POST' and (request.POST.get('action') or '').strip() == 'set_draft_active':
@@ -988,7 +1019,19 @@ def admission_dashboard(request):
                 sif_page_5_locked=True,
             )
         messages.success(request, 'Draft approved. It moved to protected history.')
-        return redirect('core:admission_dashboard')
+        from urllib.parse import urlencode
+
+        q_after = (request.POST.get('redirect_q') or request.GET.get('q') or '').strip()
+        date_from_after = (request.POST.get('redirect_date_from') or request.GET.get('date_from') or '').strip()
+        date_to_after = (request.POST.get('redirect_date_to') or request.GET.get('date_to') or '').strip()
+        query_after = {'status': 'approved'}
+        if q_after:
+            query_after['q'] = q_after
+        if date_from_after:
+            query_after['date_from'] = date_from_after
+        if date_to_after:
+            query_after['date_to'] = date_to_after
+        return redirect(f"{reverse('core:admission_dashboard')}?{urlencode(query_after)}")
 
     qs = _admission_drafts_queryset(request.user).select_related('approved_by').order_by('-updated_at')
     if q:
@@ -1174,11 +1217,23 @@ def admission_drafts_excel_export(request):
     qs = _admission_drafts_queryset_for_excel_export(request.user).order_by(
         'student_name', 'merit_number'
     )
+    qs = qs.only('id', 'merit_number', 'student_name', 'payloads')
     if q:
         qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
-    drafts = list(qs[:5000])
-    data = admission_drafts_to_excel_bytes(drafts)
     ay = _admission_year_for_user(request.user)
+    latest_updated = qs.aggregate(last=Max('updated_at')).get('last')
+    latest_ts = int(latest_updated.timestamp()) if latest_updated else 0
+    cache_key = (
+        f'adm_excel_sif:v1:ay:{getattr(ay, "id", 0)}:q:{q.lower()}'
+        f':ts:{latest_ts}'
+    )
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        drafts = list(qs[:5000])
+        data = admission_drafts_to_excel_bytes(drafts)
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
     base = slugify(ay.name) if ay else 'drafts'
     filename = f'Admission_SIF_{base}_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
     response = HttpResponse(
@@ -1203,11 +1258,23 @@ def admission_extra_information_excel_export(request):
     qs = _admission_drafts_queryset_for_excel_export(request.user).order_by(
         'student_name', 'merit_number'
     )
+    qs = qs.only('id', 'merit_number', 'student_name', 'payloads')
     if q:
         qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
-    drafts = list(qs[:5000])
-    data = admission_extra_information_excel_bytes(drafts)
     ay = _admission_year_for_user(request.user)
+    latest_updated = qs.aggregate(last=Max('updated_at')).get('last')
+    latest_ts = int(latest_updated.timestamp()) if latest_updated else 0
+    cache_key = (
+        f'adm_excel_extra:v1:ay:{getattr(ay, "id", 0)}:q:{q.lower()}'
+        f':ts:{latest_ts}'
+    )
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        drafts = list(qs[:5000])
+        data = admission_extra_information_excel_bytes(drafts)
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
     base = slugify(ay.name) if ay else 'drafts'
     filename = f'Admission_Extra_Information_{base}_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
     response = HttpResponse(
@@ -1429,11 +1496,14 @@ def admission_draft_edit(request, pk):
                 return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
         else:
             selected_section = sec_by_key[posted_key]
+            label_map_save = sif_template.sif_section_editable_label_map(selected_section)
             out = {}
             for key in selected_section.get('editable_keys', []):
                 raw = (request.POST.get(f'field_{key}') or '').strip()
                 if raw:
-                    out[key] = raw.upper()
+                    out[key] = sif_template.sif_normalize_field_value_for_save(
+                        label_map_save.get(key, ''), raw
+                    )
             val_errs = sif_template.sif_validate_payload_for_section(selected_section, out)
             rules = sif_template.sif_section_validation_rules(selected_section)
             label_map = sif_template.sif_section_editable_label_map(selected_section)
@@ -1445,6 +1515,9 @@ def admission_draft_edit(request, pk):
                     need = int(rule.get('count') or 0)
                     if not (raw.isdigit() and len(raw) == need):
                         field_error_map[key] = f'Must be exactly {need} digits.'
+                elif rule.get('type') == 'dob':
+                    if not sif_template.sif_normalize_dob_value(raw):
+                        field_error_map[key] = 'Use dd-Mon-yyyy format (e.g. 09-Sept-1998).'
             field_error_map.update(
                 _admission_validate_payload_required(
                     selected_section, out, draft.admission_year, label_map

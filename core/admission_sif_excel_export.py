@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 from io import BytesIO
 
 from openpyxl import Workbook
@@ -65,7 +66,8 @@ def _label_for_editable_in_row(cells: list, editable: dict) -> str:
     return ''
 
 
-def build_admission_personal_four_page_columns() -> list[AdmissionExportColumn]:
+@lru_cache(maxsize=1)
+def _cached_admission_personal_four_page_columns() -> tuple[AdmissionExportColumn, ...]:
     """
     One column per editable cell on pages 1–4, scan order matches template `editable_keys`.
     Headers use row label text; duplicates get a numeric suffix. Fallback: field key.
@@ -101,7 +103,15 @@ def build_admission_personal_four_page_columns() -> list[AdmissionExportColumn]:
         else:
             header_counts[h] = 1
         out.append(AdmissionExportColumn(section_key=sk, field_key=fk, header=h))
-    return out
+    return tuple(out)
+
+
+def build_admission_personal_four_page_columns() -> list[AdmissionExportColumn]:
+    """
+    Cached metadata scan of personal-page export columns.
+    Returns a fresh list per call so callers can safely mutate.
+    """
+    return list(_cached_admission_personal_four_page_columns())
 
 
 def _norm_header_for_match(s: str) -> str:

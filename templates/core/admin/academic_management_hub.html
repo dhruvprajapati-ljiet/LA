@@ -1,0 +1,197 @@
+{% extends 'base.html' %}
+{% block title %}Academic Management - LJIET_Attendance{% endblock %}
+
+{% block extra_head %}
+<style>
+    .am-hero {
+        border-radius: 18px;
+        padding: 1.1rem 1.3rem;
+        background:
+            radial-gradient(1200px 280px at -8% -50%, rgba(34, 197, 94, 0.35), transparent 60%),
+            radial-gradient(900px 260px at 108% -40%, rgba(59, 130, 246, 0.35), transparent 62%),
+            linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
+        color: #fff;
+        box-shadow: 0 14px 34px rgba(15, 23, 42, 0.28);
+        margin-bottom: 1rem;
+    }
+    .am-title { font-size: 1.55rem; font-weight: 800; margin-bottom: 0.2rem; letter-spacing: 0.01em; }
+    .am-sub { color: rgba(255,255,255,0.86); margin-bottom: 0; font-size: 0.93rem; }
+    .am-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 0.9rem;
+    }
+    .am-card {
+        border: none;
+        border-radius: 15px;
+        overflow: hidden;
+        background:
+            linear-gradient(160deg, rgba(255, 255, 255, 0.96), rgba(248, 250, 252, 0.93));
+        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.13);
+        transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+        height: 100%;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        position: relative;
+        backdrop-filter: blur(6px);
+        animation: amCardIn 0.45s ease both;
+    }
+    .am-card:hover {
+        transform: translateY(-5px) scale(1.008);
+        box-shadow: 0 18px 34px rgba(15, 23, 42, 0.22);
+        border-color: rgba(59, 130, 246, 0.45);
+    }
+    .am-top { height: 5px; background: linear-gradient(90deg, #2563eb, #22d3ee); }
+    .am-top.departments { background: linear-gradient(90deg, #2563eb, #06b6d4); }
+    .am-top.batches { background: linear-gradient(90deg, #7c3aed, #22d3ee); }
+    .am-top.subjects { background: linear-gradient(90deg, #0ea5e9, #14b8a6); }
+    .am-top.faculties { background: linear-gradient(90deg, #16a34a, #22c55e); }
+    .am-top.faculty-profiles { background: linear-gradient(90deg, #d946ef, #8b5cf6); }
+    .am-top.credentials { background: linear-gradient(90deg, #f59e0b, #f97316); }
+    .am-top.students { background: linear-gradient(90deg, #0ea5e9, #3b82f6); }
+    .am-top.schedule { background: linear-gradient(90deg, #10b981, #06b6d4); }
+    .am-top.upload { background: linear-gradient(90deg, #6366f1, #3b82f6); }
+    .am-top.term-phases { background: linear-gradient(90deg, #f43f5e, #f59e0b); }
+    .am-top.dept-admin { background: linear-gradient(90deg, #ef4444, #f97316); }
+    .am-top.dept-hod { background: linear-gradient(90deg, #a855f7, #ec4899); }
+    .am-top.sem-super { background: linear-gradient(90deg, #0284c7, #4f46e5); }
+    .am-body { padding: 0.95rem 1rem; }
+    .am-icon {
+        width: 40px; height: 40px; border-radius: 11px;
+        display: inline-flex; align-items: center; justify-content: center;
+        color: #fff; font-size: 0.95rem; flex-shrink: 0;
+        background: linear-gradient(135deg, #2563eb, #60a5fa);
+        box-shadow: 0 8px 16px rgba(37, 99, 235, 0.28);
+    }
+    .am-icon.departments { background: linear-gradient(135deg, #2563eb, #06b6d4); }
+    .am-icon.batches { background: linear-gradient(135deg, #7c3aed, #22d3ee); }
+    .am-icon.subjects { background: linear-gradient(135deg, #0ea5e9, #14b8a6); }
+    .am-icon.faculties { background: linear-gradient(135deg, #16a34a, #22c55e); }
+    .am-icon.faculty-profiles { background: linear-gradient(135deg, #d946ef, #8b5cf6); }
+    .am-icon.credentials { background: linear-gradient(135deg, #f59e0b, #f97316); }
+    .am-icon.students { background: linear-gradient(135deg, #0ea5e9, #3b82f6); }
+    .am-icon.schedule { background: linear-gradient(135deg, #10b981, #06b6d4); }
+    .am-icon.upload { background: linear-gradient(135deg, #6366f1, #3b82f6); }
+    .am-icon.term-phases { background: linear-gradient(135deg, #f43f5e, #f59e0b); }
+    .am-icon.dept-admin { background: linear-gradient(135deg, #ef4444, #f97316); }
+    .am-icon.dept-hod { background: linear-gradient(135deg, #a855f7, #ec4899); }
+    .am-icon.sem-super { background: linear-gradient(135deg, #0284c7, #4f46e5); }
+    .am-chip {
+        display: inline-block;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 0.14rem 0.5rem;
+        border-radius: 999px;
+        background: #e2e8f0;
+        color: #334155;
+        margin-bottom: 0.28rem;
+    }
+    .am-name { font-size: 1.02rem; font-weight: 750; color: #0f172a; margin-bottom: 0.2rem; }
+    .am-desc { color: #475569; font-size: 0.89rem; margin-bottom: 0; min-height: 2.45rem; }
+    .am-go {
+        margin-top: 0.55rem;
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: #2563eb;
+        letter-spacing: 0.01em;
+    }
+    .am-card:nth-child(1) { animation-delay: 0.02s; }
+    .am-card:nth-child(2) { animation-delay: 0.05s; }
+    .am-card:nth-child(3) { animation-delay: 0.08s; }
+    .am-card:nth-child(4) { animation-delay: 0.11s; }
+    .am-card:nth-child(5) { animation-delay: 0.14s; }
+    .am-card:nth-child(6) { animation-delay: 0.17s; }
+    .am-card:nth-child(7) { animation-delay: 0.2s; }
+    .am-card:nth-child(8) { animation-delay: 0.23s; }
+    .am-card:nth-child(9) { animation-delay: 0.26s; }
+    .am-card:nth-child(10) { animation-delay: 0.29s; }
+    .am-card:nth-child(11) { animation-delay: 0.32s; }
+    .am-card:nth-child(12) { animation-delay: 0.35s; }
+    .am-card:nth-child(13) { animation-delay: 0.38s; }
+    @keyframes amCardIn {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="am-hero">
+    <div class="am-title">Academic Management</div>
+    <p class="am-sub">Core academic setup and operations in one structured place (excluding SIF).</p>
+</div>
+
+<div class="am-grid">
+    <div>
+        <a href="{% url 'core:department_list' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top departments"></div><div class="am-body d-flex gap-3"><span class="am-icon departments"><i class="fas fa-building"></i></span><div><span class="am-chip">Structure</span><div class="am-name">Departments</div><p class="am-desc">Create and manage departments.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:batch_list' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top batches"></div><div class="am-body d-flex gap-3"><span class="am-icon batches"><i class="fas fa-layer-group"></i></span><div><span class="am-chip">Class Groups</span><div class="am-name">Batches</div><p class="am-desc">Manage batches and class groups.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:subject_list' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top subjects"></div><div class="am-body d-flex gap-3"><span class="am-icon subjects"><i class="fas fa-book"></i></span><div><span class="am-chip">Curriculum</span><div class="am-name">Subjects</div><p class="am-desc">Add/edit subjects and mappings.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:faculty_list' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top faculties"></div><div class="am-body d-flex gap-3"><span class="am-icon faculties"><i class="fas fa-chalkboard-teacher"></i></span><div><span class="am-chip">Faculty Data</span><div class="am-name">Faculties</div><p class="am-desc">Manage faculty records and uploads.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    {% if show_faculty_profile_card %}
+    <div>
+        <a href="{% url 'core:faculty_profile_browse' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top faculty-profiles"></div><div class="am-body d-flex gap-3"><span class="am-icon faculty-profiles"><i class="fas fa-id-card"></i></span><div><span class="am-chip">Profile Center</span><div class="am-name">Faculty Profiles</div><p class="am-desc">View and maintain faculty profile details.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    {% endif %}
+    <div>
+        <a href="{% url 'core:generate_credentials_choice' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top credentials"></div><div class="am-body d-flex gap-3"><span class="am-icon credentials"><i class="fas fa-key"></i></span><div><span class="am-chip">Access Setup</span><div class="am-name">Generate Credentials</div><p class="am-desc">Generate and share user login credentials.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:student_list' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top students"></div><div class="am-body d-flex gap-3"><span class="am-icon students"><i class="fas fa-user-graduate"></i></span><div><span class="am-chip">Student Data</span><div class="am-name">Students</div><p class="am-desc">Manage student master records.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:schedule_list' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top schedule"></div><div class="am-body d-flex gap-3"><span class="am-icon schedule"><i class="fas fa-calendar-alt"></i></span><div><span class="am-chip">Planning</span><div class="am-name">Schedule</div><p class="am-desc">Configure class schedules and timing.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:upload_timetable' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top upload"></div><div class="am-body d-flex gap-3"><span class="am-icon upload"><i class="fas fa-file-upload"></i></span><div><span class="am-chip">Import</span><div class="am-name">Upload Timetable</div><p class="am-desc">Upload timetable sheets in Excel format.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:term_phases' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top term-phases"></div><div class="am-body d-flex gap-3"><span class="am-icon term-phases"><i class="fas fa-calendar-week"></i></span><div><span class="am-chip">Academic Cycle</span><div class="am-name">Term Phases</div><p class="am-desc">Set active teaching phases and rules.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    {% if show_super_admin_cards %}
+    <div>
+        <a href="{% url 'core:departmental_admin_list' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top dept-admin"></div><div class="am-body d-flex gap-3"><span class="am-icon dept-admin"><i class="fas fa-user-shield"></i></span><div><span class="am-chip">Admin Roles</span><div class="am-name">Departmental Admins</div><p class="am-desc">Manage departmental admin accounts.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:departmental_hod_list' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top dept-hod"></div><div class="am-body d-flex gap-3"><span class="am-icon dept-hod"><i class="fas fa-user-tie"></i></span><div><span class="am-chip">Leadership</span><div class="am-name">Departmental HODs</div><p class="am-desc">Assign and maintain HOD accounts.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    {% endif %}
+    {% if show_semester_super_admin_card %}
+    <div>
+        <a href="{% url 'core:semester_super_admin_list' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top sem-super"></div><div class="am-body d-flex gap-3"><span class="am-icon sem-super"><i class="fas fa-user-astronaut"></i></span><div><span class="am-chip">Semester Roles</span><div class="am-name">Semester Super Admins</div><p class="am-desc">Manage semester-level super admin users.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+

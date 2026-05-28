@@ -32,10 +32,21 @@
                 <label class="form-label fw-semibold">Mobile no. (optional)</label>
                 <input type="text" name="mobile_no" maxlength="20" value="{% if obj %}{{ obj.mobile_no }}{% endif %}" class="form-control form-control-app" placeholder="e.g. 9876543210" inputmode="numeric" autocomplete="tel">
             </div>
-            <div class="mb-4">
+            <div class="mb-3">
                 <label class="form-label fw-semibold">Date of joining (optional)</label>
                 <input type="date" name="date_of_joining" value="{% if obj and obj.date_of_joining %}{{ obj.date_of_joining|date:'Y-m-d' }}{% endif %}" class="form-control form-control-app">
             </div>
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Designation (optional)</label>
+                <input type="text" name="designation" maxlength="200" value="{% if obj %}{{ obj.designation }}{% endif %}" class="form-control form-control-app" placeholder="e.g. Assistant Professor">
+            </div>
+            <div class="mb-4">
+                <label class="form-label fw-semibold">Qualification (optional)</label>
+                <input type="text" name="qualification" maxlength="300" value="{% if obj %}{{ obj.qualification }}{% endif %}" class="form-control form-control-app" placeholder="e.g. M.Tech, Ph.D.">
+            </div>
+            {% if obj %}
+            <p class="form-text small mb-4">Faculty can also complete these fields from <a href="{% url 'core:faculty_profile_browse_detail' obj.pk %}?department_id={{ obj.department_id }}&amp;faculty_id={{ obj.pk }}">Faculty profile</a>.</p>
+            {% endif %}
             {% if show_portal_merge %}
             <div class="mb-4">
                 <label class="form-label fw-semibold">Use portal account of (duplicate row)</label>

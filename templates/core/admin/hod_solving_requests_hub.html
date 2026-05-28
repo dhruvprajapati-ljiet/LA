@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+{% block title %}Solving Requests - LJIET_Attendance{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-4">
+    <div>
+        <h1 class="page-title mb-1">Doubt/Extra/Project Solving Requests</h1>
+        <p class="page-subtitle mb-0">Review all HOD-level request workflows from one place.</p>
+    </div>
+</div>
+
+<div class="row g-3 g-lg-4">
+    <div class="col-12 col-lg-4">
+        <a href="{% url 'core:hod_doubt_requests' %}" class="text-decoration-none">
+            <div class="card card-app h-100 border-0">
+                <div class="card-body">
+                    <div class="d-flex align-items-center gap-3 mb-2">
+                        <span class="badge rounded-pill text-bg-primary"><i class="fas fa-comments me-1"></i>Doubt</span>
+                        <h2 class="h5 mb-0 text-dark">Doubt Requests</h2>
+                    </div>
+                    <p class="text-muted mb-0">Review and resolve pending doubt-solving requests.</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div class="col-12 col-lg-4">
+        <a href="{% url 'core:hod_project_requests' %}" class="text-decoration-none">
+            <div class="card card-app h-100 border-0">
+                <div class="card-body">
+                    <div class="d-flex align-items-center gap-3 mb-2">
+                        <span class="badge rounded-pill text-bg-warning"><i class="fas fa-diagram-project me-1"></i>Project</span>
+                        <h2 class="h5 mb-0 text-dark">Project Requests</h2>
+                    </div>
+                    <p class="text-muted mb-0">Review project-solving requests and approve/reject actions.</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% if show_extra_lecture_requests %}
+    <div class="col-12 col-lg-4">
+        <a href="{% url 'core:hod_extra_lecture_requests' %}" class="text-decoration-none">
+            <div class="card card-app h-100 border-0">
+                <div class="card-body">
+                    <div class="d-flex align-items-center gap-3 mb-2">
+                        <span class="badge rounded-pill text-bg-success"><i class="fas fa-chalkboard me-1"></i>Extra</span>
+                        <h2 class="h5 mb-0 text-dark">Extra Lecture Requests</h2>
+                    </div>
+                    <p class="text-muted mb-0">Review extra lecture requests submitted by faculties.</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+

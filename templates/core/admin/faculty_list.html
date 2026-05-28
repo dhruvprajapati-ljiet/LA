@@ -16,6 +16,8 @@
         {% if department %}
         <a href="{% url 'core:faculty_upload_excel' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-file-excel me-1"></i> Upload Excel</a>
         {% endif %}
+        <a href="{% url 'core:faculty_profile_browse' %}{% if department %}?department_id={{ department.pk }}{% endif %}" class="btn btn-outline-light btn-sm"><i class="fas fa-id-card me-1"></i> Profiles</a>
+        <a href="{% url 'core:admin_faculty_profile_excel' %}{% if department %}?department_id={{ department.pk }}{% endif %}" class="btn btn-outline-light btn-sm"><i class="fas fa-file-excel me-1"></i> Profile Excel</a>
         <a href="{% url 'core:faculty_add' %}" class="btn btn-primary-app btn-sm"><i class="fas fa-plus me-1"></i> Add</a>
     </div>
 </div>
@@ -29,6 +31,8 @@
                     <th>Email</th>
                     <th>Mobile no.</th>
                     <th>DOJ</th>
+                    <th>Designation</th>
+                    <th>Qualification</th>
                     <th>Login</th>
                     <th class="text-end">Actions</th>
                 </tr>
@@ -41,14 +45,17 @@
                     <td class="text-secondary">{{ f.email|default:"—" }}</td>
                     <td class="text-secondary">{{ f.mobile_no|default:"—" }}</td>
                     <td class="text-secondary">{% if f.date_of_joining %}{{ f.date_of_joining|date:"d M Y" }}{% else %}—{% endif %}</td>
+                    <td class="text-secondary">{{ f.designation|default:"—" }}</td>
+                    <td class="text-secondary small">{{ f.qualification|default:"—" }}</td>
                     <td>{% if f.user %}<span class="badge bg-success">Yes</span>{% else %}<span class="badge bg-secondary">No</span>{% endif %}</td>
                     <td class="text-end">
+                        <a href="{% url 'core:faculty_profile_browse_detail' f.pk %}{% if department %}?department_id={{ department.pk }}&amp;faculty_id={{ f.pk }}{% endif %}" class="btn btn-sm btn-outline-info btn-edit-sm me-1">Profile</a>
                         <a href="{% url 'core:faculty_edit' f.pk %}" class="btn btn-sm btn-outline-primary btn-edit-sm me-1">Edit</a>
                         <a href="{% url 'core:faculty_delete' f.pk %}" class="btn btn-sm btn-outline-danger btn-delete-sm" onclick="return confirm('Delete faculty &quot;{{ f.full_name }}&quot;? Schedule slots using this faculty will be removed.');">Delete</a>
                     </td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="7" class="text-center text-secondary py-5">No faculties yet.</td></tr>
+                <tr><td colspan="9" class="text-center text-secondary py-5">No faculties yet.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

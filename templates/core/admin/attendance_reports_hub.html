@@ -1,0 +1,160 @@
+{% extends 'base.html' %}
+{% block title %}Attendance Reports - LJIET_Attendance{% endblock %}
+
+{% block extra_head %}
+<style>
+    .ar-hero {
+        border-radius: 18px;
+        padding: 1.1rem 1.3rem;
+        background:
+            radial-gradient(1200px 280px at -8% -50%, rgba(37, 99, 235, 0.4), transparent 60%),
+            radial-gradient(900px 260px at 108% -40%, rgba(16, 185, 129, 0.32), transparent 62%),
+            linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
+        color: #fff;
+        box-shadow: 0 14px 34px rgba(15, 23, 42, 0.28);
+        margin-bottom: 1rem;
+    }
+    .ar-title { font-size: 1.55rem; font-weight: 800; margin-bottom: 0.2rem; letter-spacing: 0.01em; }
+    .ar-sub { color: rgba(255,255,255,0.86); margin-bottom: 0; font-size: 0.93rem; }
+    .ar-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 0.9rem;
+    }
+    .ar-card {
+        border: none;
+        border-radius: 16px;
+        overflow: hidden;
+        background: linear-gradient(160deg, rgba(255,255,255,0.97), rgba(248,250,252,0.94));
+        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+        transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        height: 100%;
+        animation: arCardIn 0.45s ease both;
+    }
+    .ar-card:hover {
+        transform: translateY(-5px) scale(1.008);
+        box-shadow: 0 18px 34px rgba(15, 23, 42, 0.22);
+    }
+    .ar-top { height: 6px; }
+    .ar-top.sheet { background: linear-gradient(90deg, #2563eb, #06b6d4); }
+    .ar-top.compile { background: linear-gradient(90deg, #10b981, #22c55e); }
+    .ar-top.overall { background: linear-gradient(90deg, #0ea5e9, #3b82f6); }
+    .ar-top.batchwise { background: linear-gradient(90deg, #f59e0b, #f97316); }
+    .ar-body { padding: 1rem 1rem 1.05rem; }
+    .ar-icon {
+        width: 44px; height: 44px; border-radius: 12px;
+        display: inline-flex; align-items: center; justify-content: center;
+        color: #fff; font-size: 1rem; flex-shrink: 0;
+        box-shadow: 0 8px 16px rgba(15, 23, 42, 0.18);
+    }
+    .ar-icon.sheet { background: linear-gradient(135deg, #2563eb, #06b6d4); }
+    .ar-icon.compile { background: linear-gradient(135deg, #059669, #22c55e); }
+    .ar-icon.overall { background: linear-gradient(135deg, #0ea5e9, #3b82f6); }
+    .ar-icon.batchwise { background: linear-gradient(135deg, #d97706, #f97316); }
+    .ar-chip {
+        display: inline-block;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 0.14rem 0.5rem;
+        border-radius: 999px;
+        background: #e2e8f0;
+        color: #334155;
+        margin-bottom: 0.28rem;
+    }
+    .ar-name { font-size: 1.02rem; font-weight: 760; color: #0f172a; margin-bottom: 0.2rem; }
+    .ar-desc { color: #475569; font-size: 0.9rem; margin-bottom: 0.62rem; min-height: 2.65rem; }
+    .ar-go { font-size: 0.84rem; font-weight: 700; color: #2563eb; letter-spacing: 0.01em; }
+    .ar-card:nth-child(1) { animation-delay: 0.04s; }
+    .ar-card:nth-child(2) { animation-delay: 0.08s; }
+    .ar-card:nth-child(3) { animation-delay: 0.12s; }
+    .ar-card:nth-child(4) { animation-delay: 0.16s; }
+    @keyframes arCardIn {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ar-hero">
+    <div class="ar-title">Attendance Reports Center</div>
+    <p class="ar-sub">Attendance sheet, compile, overall and batchwise reporting from one colorful dashboard.</p>
+</div>
+
+<div class="ar-grid">
+    <div>
+        <a href="{% url 'core:attendance_sheet_manager' %}" class="text-decoration-none">
+            <div class="ar-card">
+                <div class="ar-top sheet"></div>
+                <div class="ar-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="ar-icon sheet"><i class="fas fa-table"></i></span>
+                        <div>
+                            <span class="ar-chip">Sheet View</span>
+                            <h2 class="ar-name mb-0">Attendance Sheet</h2>
+                        </div>
+                    </div>
+                    <p class="ar-desc">Generate attendance sheet reports quickly for classes and batches.</p>
+                    <div class="ar-go">Open Attendance Sheet <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:compile_attendance' %}" class="text-decoration-none">
+            <div class="ar-card">
+                <div class="ar-top compile"></div>
+                <div class="ar-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="ar-icon compile"><i class="fas fa-file-alt"></i></span>
+                        <div>
+                            <span class="ar-chip">Consolidation</span>
+                            <h2 class="ar-name mb-0">Compile Attendance</h2>
+                        </div>
+                    </div>
+                    <p class="ar-desc">Compile consolidated attendance export across sections and periods.</p>
+                    <div class="ar-go">Open Compile Attendance <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:overall_attendance' %}" class="text-decoration-none">
+            <div class="ar-card">
+                <div class="ar-top overall"></div>
+                <div class="ar-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="ar-icon overall"><i class="fas fa-file-excel"></i></span>
+                        <div>
+                            <span class="ar-chip">Institution View</span>
+                            <h2 class="ar-name mb-0">Overall Attendance</h2>
+                        </div>
+                    </div>
+                    <p class="ar-desc">View and export overall attendance reports with clean summaries.</p>
+                    <div class="ar-go">Open Overall Attendance <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:admin_batchwise_attendance_manager' %}" class="text-decoration-none">
+            <div class="ar-card">
+                <div class="ar-top batchwise"></div>
+                <div class="ar-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="ar-icon batchwise"><i class="fas fa-layer-group"></i></span>
+                        <div>
+                            <span class="ar-chip">Batch Analytics</span>
+                            <h2 class="ar-name mb-0">Batchwise Attendance</h2>
+                        </div>
+                    </div>
+                    <p class="ar-desc">Batch-level attendance analytics and export with easy comparisons.</p>
+                    <div class="ar-go">Open Batchwise Attendance <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+</div>
+{% endblock %}
+

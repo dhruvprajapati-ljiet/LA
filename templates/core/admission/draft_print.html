@@ -11,25 +11,132 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     {% endif %}
     <style>{% include "core/includes/admission_sif_pdf_common_styles.html" %}</style>
+    {% if pdf_url %}
+    <style>
+        html { scroll-padding-top: 72px; }
+        body.adm-print-preview {
+            margin: 0;
+            background: #cbd5e1;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+        }
+        .adm-preview-bar {
+            position: sticky;
+            top: 0;
+            z-index: 10000;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.65rem 1rem;
+            padding: 0.55rem 1rem;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #f8fafc;
+            border-bottom: 2px solid #020617;
+            box-shadow: 0 4px 18px rgba(15, 23, 42, 0.35);
+        }
+        .adm-preview-bar a,
+        .adm-preview-bar button {
+            color: #e2e8f0;
+            font-weight: 600;
+            text-decoration: none;
+            padding: 0.35rem 0.65rem;
+            border-radius: 6px;
+            border: 1px solid rgba(248, 250, 252, 0.25);
+            font-size: 0.85rem;
+            background: transparent;
+        }
+        .adm-preview-bar a:hover,
+        .adm-preview-bar button:hover { background: rgba(248, 250, 252, 0.12); color: #fff; }
+        .adm-preview-bar label {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #cbd5e1;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+        .adm-preview-bar select {
+            min-width: min(320px, 72vw);
+            max-width: 92vw;
+            padding: 0.35rem 0.5rem;
+            border-radius: 6px;
+            border: 1px solid #64748b;
+            font-size: 0.85rem;
+            background: #fff;
+            color: #0f172a;
+        }
+        .adm-preview-hint {
+            margin: 0;
+            padding: 0.4rem 1rem;
+            font-size: 0.8rem;
+            background: #fef3c7;
+            color: #78350f;
+            border-bottom: 1px solid #fcd34d;
+        }
+        .adm-preview-wrap {
+            max-width: 210mm;
+            margin: 0 auto;
+            padding: 1rem 0.5rem 2rem;
+            background: #f1f5f9;
+        }
+        .adm-preview-wrap .block {
+            background: #fff;
+            box-shadow: 0 8px 26px rgba(15, 23, 42, 0.16);
+            border: 1px solid #d1d5db;
+            margin: 0 auto 1.5rem;
+            width: 210mm;
+            min-height: 297mm;
+            padding: 8px 10px 12px;
+            box-sizing: border-box;
+        }
+        .adm-preview-wrap .block:last-child { margin-bottom: 0; }
+    </style>
+    {% endif %}
 </head>
-<body>
+<body{% if pdf_url %} class="adm-print-preview"{% endif %}>
 {% if pdf_url %}
-<div class="adm-print-toolbar no-print">
-    <span class="fw-bold me-2"><i class="fas fa-print me-1"></i>Admission SIF</span>
-    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.print()"><i class="fas fa-print me-1"></i>Print</button>
-    <a class="btn btn-sm btn-pdf report-export-busy" href="{{ pdf_url }}"
+<header class="adm-preview-bar no-print" aria-label="Admission print preview controls">
+    <a href="{% url 'core:admission_draft_edit' draft.pk %}"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Admission SIF</a>
+    <label for="admission-print-jump">Jump to section
+        <select id="admission-print-jump" aria-label="Jump to section">
+            <option value="">— Choose —</option>
+            {% for block in blocks %}
+            <option value="sif-view-p{{ forloop.counter }}">Page {{ forloop.counter }} — {{ block.display_heading }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <span style="flex:1"></span>
+    <button type="button" onclick="window.print()"><i class="fas fa-print me-1"></i>Print</button>
+    <a class="report-export-busy" href="{{ pdf_url }}"
        data-report-export-title="Generating PDF…"
        data-report-export-detail="Building the admission SIF PDF. Please keep this tab open until the download starts."><i class="fas fa-file-pdf me-1"></i>Download PDF</a>
-</div>
+</header>
+<p class="adm-preview-hint no-print">Read-only preview — same layout and ordering as print/download. Use the list above to jump; scroll for the full form.</p>
 {% endif %}
 
+{% if pdf_url %}<div class="adm-preview-wrap">{% endif %}
 {% include "core/includes/admission_sif_pdf_blocks_inner.html" %}
+{% if pdf_url %}</div>{% endif %}
 
 {% if pdf_url %}
 <p class="print-tip no-print mb-0 text-muted small mt-3">Download PDF matches the faculty SIF export: pages 1–4 portrait below; page 5 Mentor Details is landscape A4 like the main portal SIF PDF. Print preview here shows all five sheets in portrait for editing convenience.</p>
 {% endif %}
 {% if pdf_url %}
 {% include 'core/admin/includes/report_export_busy_overlay.html' %}
+<script>
+    (function () {
+        var sel = document.getElementById('admission-print-jump');
+        if (!sel) { return; }
+        sel.addEventListener('change', function () {
+            var id = (sel.value || '').trim();
+            if (!id) { return; }
+            var el = document.getElementById(id);
+            if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+            try { history.replaceState(null, '', '#' + id); } catch (e) {}
+        });
+    })();
+</script>
 {% endif %}
 </body>
 </html>

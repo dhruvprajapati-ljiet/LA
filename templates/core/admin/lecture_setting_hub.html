@@ -1,0 +1,141 @@
+{% extends 'base.html' %}
+{% block title %}Lecture Setting - LJIET_Attendance{% endblock %}
+
+{% block extra_head %}
+<style>
+    .ls-hero {
+        border-radius: 18px;
+        padding: 1.1rem 1.3rem;
+        background:
+            radial-gradient(1200px 280px at -8% -50%, rgba(239, 68, 68, 0.38), transparent 60%),
+            radial-gradient(900px 260px at 108% -40%, rgba(59, 130, 246, 0.35), transparent 62%),
+            linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
+        color: #fff;
+        box-shadow: 0 14px 34px rgba(15, 23, 42, 0.28);
+        margin-bottom: 1rem;
+    }
+    .ls-title { font-size: 1.55rem; font-weight: 800; margin-bottom: 0.2rem; letter-spacing: 0.01em; }
+    .ls-sub { color: rgba(255,255,255,0.86); margin-bottom: 0; font-size: 0.93rem; }
+    .ls-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 0.9rem;
+    }
+    .ls-card {
+        border: none;
+        border-radius: 16px;
+        overflow: hidden;
+        background: linear-gradient(160deg, rgba(255,255,255,0.97), rgba(248,250,252,0.94));
+        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+        transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+        height: 100%;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        animation: lsCardIn 0.45s ease both;
+    }
+    .ls-card:hover {
+        transform: translateY(-5px) scale(1.008);
+        box-shadow: 0 18px 34px rgba(15, 23, 42, 0.22);
+    }
+    .ls-top { height: 6px; }
+    .ls-top.cancel { background: linear-gradient(90deg, #ef4444, #f97316); }
+    .ls-top.extra { background: linear-gradient(90deg, #10b981, #22c55e); }
+    .ls-top.adjust { background: linear-gradient(90deg, #3b82f6, #6366f1); }
+    .ls-body { padding: 1rem 1rem 1.05rem; }
+    .ls-icon {
+        width: 44px; height: 44px; border-radius: 12px;
+        display: inline-flex; align-items: center; justify-content: center;
+        color: #fff; font-size: 1rem; flex-shrink: 0;
+        box-shadow: 0 8px 16px rgba(15, 23, 42, 0.18);
+    }
+    .ls-icon.cancel { background: linear-gradient(135deg, #dc2626, #f97316); }
+    .ls-icon.extra { background: linear-gradient(135deg, #059669, #22c55e); }
+    .ls-icon.adjust { background: linear-gradient(135deg, #2563eb, #6366f1); }
+    .ls-chip {
+        display: inline-block;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 0.14rem 0.5rem;
+        border-radius: 999px;
+        background: #e2e8f0;
+        color: #334155;
+        margin-bottom: 0.28rem;
+    }
+    .ls-name { font-size: 1.08rem; font-weight: 750; color: #0f172a; margin-bottom: 0.2rem; }
+    .ls-desc { color: #475569; font-size: 0.9rem; margin-bottom: 0.62rem; min-height: 2.7rem; }
+    .ls-go { font-size: 0.84rem; font-weight: 700; color: #2563eb; letter-spacing: 0.01em; }
+    .ls-card:nth-child(1) { animation-delay: 0.04s; }
+    .ls-card:nth-child(2) { animation-delay: 0.08s; }
+    .ls-card:nth-child(3) { animation-delay: 0.12s; }
+    @keyframes lsCardIn {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ls-hero">
+    <div class="ls-title">Lecture Setting Center</div>
+    <p class="ls-sub">Manage lecture cancellation, extra lectures, and adjustment workflow from one attractive control panel.</p>
+</div>
+
+<div class="ls-grid">
+    <div>
+        <a href="{% url 'core:lecture_cancellation' %}" class="text-decoration-none">
+            <div class="ls-card">
+                <div class="ls-top cancel"></div>
+                <div class="ls-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="ls-icon cancel"><i class="fas fa-times-circle"></i></span>
+                        <div>
+                            <span class="ls-chip">Cancel Plan</span>
+                            <h2 class="ls-name mb-0">Lecture Cancellation</h2>
+                        </div>
+                    </div>
+                    <p class="ls-desc">Cancel lectures and maintain clean cancellation records for each class.</p>
+                    <div class="ls-go">Open Cancellation <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+
+    <div>
+        <a href="{% url 'core:extra_lecture' %}" class="text-decoration-none">
+            <div class="ls-card">
+                <div class="ls-top extra"></div>
+                <div class="ls-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="ls-icon extra"><i class="fas fa-plus-circle"></i></span>
+                        <div>
+                            <span class="ls-chip">Expansion</span>
+                            <h2 class="ls-name mb-0">Add Extra Lecture</h2>
+                        </div>
+                    </div>
+                    <p class="ls-desc">Add additional lectures with date/time and batch details quickly.</p>
+                    <div class="ls-go">Open Extra Lecture <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+
+    <div>
+        <a href="{% url 'core:lecture_adjustment' %}" class="text-decoration-none">
+            <div class="ls-card">
+                <div class="ls-top adjust"></div>
+                <div class="ls-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="ls-icon adjust"><i class="fas fa-exchange-alt"></i></span>
+                        <div>
+                            <span class="ls-chip">Reschedule</span>
+                            <h2 class="ls-name mb-0">Lecture Adjustment</h2>
+                        </div>
+                    </div>
+                    <p class="ls-desc">Adjust lecture mapping when faculty or schedule changes are needed.</p>
+                    <div class="ls-go">Open Adjustment <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+</div>
+{% endblock %}
+

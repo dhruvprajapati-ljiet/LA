@@ -120,6 +120,12 @@
         'Unique Education Policy of LJ [ Syllabus & Examination System ]',
         'Unique Concept of STAR Batch'
     ];
+    var hscTrailOptions = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'];
+    var mediumOfStudyOptions = ['Eng', 'Guj', 'Hindi', 'Other'];
+    var boardInSchoolOptions = ['ICSE', 'CBSE', 'GSEB', 'NIOS', 'Other'];
+    var hostelHomeOptions = ['Hostel', 'Home'];
+    var modeOfTransportOptions = ['Personal', 'Public', 'College'];
+    var DOB_MONTH_DISPLAY = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
     var normalizeText = function (v) {
         return (v || '').replace(/\s+/g, ' ').trim().toLowerCase();
     };
@@ -295,6 +301,27 @@
         }
         if (rowTextNorm.indexOf('why you have selected l. j.') !== -1 || rowTextNorm.indexOf('why you have selected l j') !== -1) {
             swapInputWithMultiSelect(input, ljSelectionOptions, 'Select one or more reasons for choosing L. J.');
+            return;
+        }
+        if (rowTextNorm.indexOf('no. of trail') !== -1 && rowTextNorm.indexOf('hsc') !== -1) {
+            swapInputWithSelect(input, hscTrailOptions, 'Select number of trail(s)');
+            return;
+        }
+        if (rowTextNorm.indexOf('medium of study') !== -1) {
+            swapInputWithSelect(input, mediumOfStudyOptions, 'Select medium of study');
+            return;
+        }
+        if (rowTextNorm.indexOf('board in school') !== -1) {
+            swapInputWithSelect(input, boardInSchoolOptions, 'Select board');
+            return;
+        }
+        if (rowTextNorm.indexOf('hostel / home') !== -1 || rowTextNorm.indexOf('hostel/home') !== -1) {
+            swapInputWithSelect(input, hostelHomeOptions, 'Select Hostel or Home');
+            return;
+        }
+        if (rowTextNorm.indexOf('mode of transport') !== -1) {
+            swapInputWithSelect(input, modeOfTransportOptions, 'Select mode of transport');
+            return;
         }
     };
     var parseToIsoDate = function (raw) {
@@ -327,14 +354,92 @@
         if (!mm) { return ''; }
         return m2[3] + '-' + mm + '-' + m2[1].padStart(2, '0');
     };
+    var isoToDobDisplay = function (iso) {
+        if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) { return ''; }
+        var p = iso.split('-');
+        var mo = parseInt(p[1], 10);
+        var d = parseInt(p[2], 10);
+        if (mo < 1 || mo > 12) { return ''; }
+        return String(d).padStart(2, '0') + '-' + DOB_MONTH_DISPLAY[mo - 1] + '-' + p[0];
+    };
     var maybeUpgradeDateOfBirthInput = function (rowTextNorm, input) {
         if (!input) { return; }
         if (rowTextNorm.indexOf('date of birth') === -1) { return; }
-        var currentRaw = input.value || '';
-        var iso = parseToIsoDate(currentRaw);
-        input.setAttribute('type', 'date');
-        input.setAttribute('placeholder', 'YYYY-MM-DD');
-        if (iso) { input.value = iso; }
+
+        var wrap = document.createElement('div');
+        wrap.className = 'sif-dob-field-wrap';
+
+        var hint = document.createElement('div');
+        hint.className = 'small text-muted mb-1';
+        hint.textContent = 'Select date from calendar — shown as dd-Mon-yyyy (e.g. 09-Sept-1998)';
+
+        var picker = document.createElement('input');
+        picker.type = 'date';
+        picker.className = 'form-control form-control-sm sif-dob-picker';
+        picker.setAttribute('autocomplete', 'bday');
+        picker.setAttribute('title', 'Select date of birth from calendar');
+        if (input.required) { picker.required = true; }
+        if (input.disabled) { picker.disabled = true; }
+        if (input.readOnly) { picker.readOnly = true; }
+
+        var display = document.createElement('input');
+        display.type = 'text';
+        display.readOnly = true;
+        display.className = 'form-control form-control-sm sif-dob-display mt-1';
+        display.placeholder = 'dd-Mon-yyyy e.g. 09-Sept-1998';
+        display.tabIndex = -1;
+
+        var hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = input.name;
+        hidden.id = input.id;
+        hidden.className = 'sif-dob-hidden';
+        hidden.setAttribute('data-validate', 'dob');
+
+        var applyFromIso = function (iso) {
+            if (!iso) {
+                hidden.value = '';
+                display.value = '';
+                display.style.display = 'none';
+                picker.value = '';
+                return;
+            }
+            var fmt = isoToDobDisplay(iso);
+            hidden.value = fmt;
+            display.value = fmt;
+            display.style.display = '';
+            picker.value = iso;
+            hidden.setCustomValidity('');
+            picker.setCustomValidity('');
+        };
+
+        var initialIso = parseToIsoDate(input.value || '');
+        if (initialIso) {
+            applyFromIso(initialIso);
+        } else {
+            display.style.display = 'none';
+        }
+
+        picker.addEventListener('change', function () {
+            applyFromIso(picker.value || '');
+        });
+
+        wrap.appendChild(hint);
+        wrap.appendChild(picker);
+        wrap.appendChild(display);
+        wrap.appendChild(hidden);
+        input.replaceWith(wrap);
+    };
+    var digitValidationMessage = function (mode) {
+        if (mode === 'aadhar') { return MSG_AADHAR; }
+        if (mode === 'abc12') { return MSG_ABC; }
+        if (mode === 'mobile10') { return MSG_MOBILE; }
+        return '';
+    };
+    var digitValidationNeed = function (mode) {
+        if (mode === 'aadhar' || mode === 'abc12') { return 12; }
+        if (mode === 'mobile10') { return 10; }
+        return 0;
     };
     var rows = document.querySelectorAll('#sif-edit-form .sif-table tbody tr');
     rows.forEach(function (tr) {
@@ -357,13 +462,11 @@
             tr.querySelectorAll('td.label-cell').forEach(function (td) { td.classList.remove('important-label'); });
         }
         var input = tr.querySelector('td.value-cell input.form-control');
-        if (sifAdmissionDitto) {
-            if (input) {
-                maybeApplyCountryDefault(n, input);
-                maybeUpgradeDateOfBirthInput(n, input);
-                maybeUpgradeEngineeringBranchInput(n, input);
-                maybeUpgradeCommunicationAndPreferenceInputs(n, input, sr);
-            }
+        if (input) {
+            maybeApplyCountryDefault(n, input);
+            maybeUpgradeDateOfBirthInput(n, input);
+            maybeUpgradeEngineeringBranchInput(n, input);
+            maybeUpgradeCommunicationAndPreferenceInputs(n, input, sr);
         }
         input = tr.querySelector('td.value-cell input.form-control');
         if (!input) { return; }
@@ -373,7 +476,17 @@
             input.setAttribute('inputmode', 'numeric');
             input.setAttribute('maxlength', '12');
             input.setAttribute('title', MSG_AADHAR);
-        } else if (n.indexOf("student's mobile no") !== -1 || n.indexOf("father's mobile no") !== -1) {
+        } else if (n.indexOf("student's abc id") !== -1) {
+            input.setAttribute('data-validate', 'abc12');
+            input.setAttribute('pattern', '\\d{12}');
+            input.setAttribute('inputmode', 'numeric');
+            input.setAttribute('maxlength', '12');
+            input.setAttribute('title', MSG_ABC);
+        } else if (
+            n.indexOf("student's mobile no") !== -1 ||
+            n.indexOf("father's mobile no") !== -1 ||
+            (n.indexOf('mother') !== -1 && n.indexOf('mobile') !== -1)
+        ) {
             input.setAttribute('data-validate', 'mobile10');
             input.setAttribute('pattern', '\\d{10}');
             input.setAttribute('inputmode', 'numeric');
@@ -382,7 +495,10 @@
         }
     });
 
-    var inputs = document.querySelectorAll('#sif-edit-form input[data-validate="aadhar"], #sif-edit-form input[data-validate="mobile10"]');
+    var inputs = document.querySelectorAll(
+        '#sif-edit-form input[data-validate="aadhar"], #sif-edit-form input[data-validate="abc12"], #sif-edit-form input[data-validate="mobile10"]'
+    );
+    var dobInputs = document.querySelectorAll('#sif-edit-form .sif-dob-field-wrap input.sif-dob-hidden[data-validate="dob"]');
     var ensureInlineError = function (inp) {
         var td = inp.closest('td');
         if (!td) { return null; }
@@ -403,7 +519,7 @@
         };
         var showState = function () {
             var mode = inp.getAttribute('data-validate') || '';
-            var need = mode === 'aadhar' ? 12 : 10;
+            var need = digitValidationNeed(mode);
             var v = inp.value || '';
             v = v.replace(/\D/g, '').slice(0, need);
             if (v !== inp.value) { inp.value = v; }
@@ -414,13 +530,10 @@
                 return;
             }
             if (v.length !== need) {
-                inp.setCustomValidity(
-                    mode === 'aadhar'
-                        ? MSG_AADHAR
-                        : MSG_MOBILE
-                );
+                var msg = digitValidationMessage(mode);
+                inp.setCustomValidity(msg);
                 inp.classList.add('is-invalid');
-                showError(inp.validationMessage || (mode === 'aadhar' ? MSG_AADHAR : MSG_MOBILE));
+                showError(inp.validationMessage || msg);
             } else {
                 inp.setCustomValidity('');
                 inp.classList.remove('is-invalid');
@@ -429,17 +542,48 @@
         };
         inp.addEventListener('invalid', function () {
             var mode = inp.getAttribute('data-validate') || '';
-            var need = mode === 'aadhar' ? 12 : 10;
+            var need = digitValidationNeed(mode);
             var v = (inp.value || '').replace(/\D/g, '');
             if (v.length > 0 && v.length !== need) {
-                inp.setCustomValidity(mode === 'aadhar' ? MSG_AADHAR : MSG_MOBILE);
-                showError(inp.validationMessage || (mode === 'aadhar' ? MSG_AADHAR : MSG_MOBILE));
+                var msgInv = digitValidationMessage(mode);
+                inp.setCustomValidity(msgInv);
+                showError(inp.validationMessage || msgInv);
             } else {
                 showError('');
             }
         });
         inp.addEventListener('input', showState);
         inp.addEventListener('blur', showState);
+    });
+    dobInputs.forEach(function (hiddenInp) {
+        var wrap = hiddenInp.closest('.sif-dob-field-wrap');
+        var pickerEl = wrap ? wrap.querySelector('.sif-dob-picker') : null;
+        var errEl = pickerEl ? ensureInlineError(pickerEl) : ensureInlineError(hiddenInp);
+        var showDobState = function () {
+            var v = (hiddenInp.value || '').trim();
+            if (!v) {
+                hiddenInp.setCustomValidity('');
+                if (pickerEl) { pickerEl.setCustomValidity(''); pickerEl.classList.remove('is-invalid'); }
+                if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
+                return;
+            }
+            if (!parseToIsoDate(v)) {
+                hiddenInp.setCustomValidity(MSG_DOB);
+                if (pickerEl) {
+                    pickerEl.setCustomValidity(MSG_DOB);
+                    pickerEl.classList.add('is-invalid');
+                }
+                if (errEl) { errEl.textContent = MSG_DOB; errEl.style.display = ''; }
+            } else {
+                hiddenInp.setCustomValidity('');
+                if (pickerEl) { pickerEl.setCustomValidity(''); pickerEl.classList.remove('is-invalid'); }
+                if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
+            }
+        };
+        if (pickerEl) {
+            pickerEl.addEventListener('change', showDobState);
+            pickerEl.addEventListener('blur', showDobState);
+        }
     });
     var form = document.getElementById('sif-edit-form');
     if (form) {
@@ -460,22 +604,77 @@
             if (t && typeof t.setCustomValidity === 'function') { t.setCustomValidity(''); }
         }, true);
         form.addEventListener('submit', function (e) {
+            var actionEl = e.submitter;
+            var act = actionEl && actionEl.getAttribute('name') === 'action'
+                ? (actionEl.value || '').trim().toLowerCase()
+                : '';
+            if (act && act !== 'save') { return; }
+
             var bad = null;
             inputs.forEach(function (inp) {
+                if (inp.disabled || inp.readOnly) { return; }
                 var mode = inp.getAttribute('data-validate') || '';
-                var need = mode === 'aadhar' ? 12 : 10;
+                var need = digitValidationNeed(mode);
                 var v = (inp.value || '').replace(/\D/g, '');
                 if (v && v.length !== need && !bad) { bad = inp; }
             });
+            if (!bad) {
+                dobInputs.forEach(function (hiddenInp) {
+                    var wrap = hiddenInp.closest('.sif-dob-field-wrap');
+                    var pickerEl = wrap ? wrap.querySelector('.sif-dob-picker') : null;
+                    if (pickerEl && (pickerEl.disabled || pickerEl.readOnly)) { return; }
+                    var v = (hiddenInp.value || '').trim();
+                    if (v && !parseToIsoDate(v) && !bad) { bad = pickerEl || hiddenInp; }
+                });
+            }
+            if (!bad && typeof sifAdmissionDitto !== 'undefined' && sifAdmissionDitto) {
+                var reqKeys = [];
+                try {
+                    var rkEl = document.getElementById('admission-sif-required-keys');
+                    if (rkEl && rkEl.textContent) {
+                        reqKeys = JSON.parse(rkEl.textContent);
+                    }
+                } catch (reqErr) { reqKeys = []; }
+                var ri, key, ctrl, empty, pickerForDob;
+                for (ri = 0; ri < reqKeys.length; ri++) {
+                    key = reqKeys[ri];
+                    if (!key) { continue; }
+                    pickerForDob = form.querySelector(
+                        '.sif-dob-field-wrap input.sif-dob-hidden[name="field_' + String(key).replace(/"/g, '') + '"]'
+                    );
+                    if (pickerForDob) {
+                        ctrl = pickerForDob;
+                        empty = !(String(ctrl.value || '').trim());
+                        if (empty && !bad) {
+                            var wrapD = ctrl.closest('.sif-dob-field-wrap');
+                            bad = (wrapD && wrapD.querySelector('.sif-dob-picker')) || ctrl;
+                        }
+                        continue;
+                    }
+                    ctrl = form.querySelector('[name="field_' + String(key).replace(/"/g, '') + '"]');
+                    if (!ctrl || ctrl.disabled || ctrl.readOnly) { continue; }
+                    if (ctrl.type === 'hidden' && ctrl.closest('.sif-multi-select-wrap')) {
+                        empty = !(String(ctrl.value || '').trim());
+                    } else if (ctrl.tagName === 'SELECT') {
+                        empty = ctrl.value === '' || ctrl.value === null;
+                    } else {
+                        empty = !(String(ctrl.value || '').trim());
+                    }
+                    if (empty && !bad) { bad = ctrl; }
+                }
+            }
             if (bad) {
                 e.preventDefault();
-                bad.reportValidity();
-                bad.focus();
+                if (typeof bad.reportValidity === 'function') { bad.reportValidity(); }
+                try { bad.focus(); bad.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (focusErr) {}
                 var mode = bad.getAttribute('data-validate') || '';
+                if (!mode && bad.classList.contains('sif-dob-picker')) { mode = 'dob'; }
                 var td = bad.closest('td');
                 var el = td ? td.querySelector('.sif-inline-error') : null;
                 if (el) {
-                    el.textContent = mode === 'aadhar' ? MSG_AADHAR : MSG_MOBILE;
+                    el.textContent = mode === 'dob'
+                        ? MSG_DOB
+                        : (bad.validity && bad.validity.valueMissing ? REQ_FIELD_MSG : digitValidationMessage(mode));
                     el.style.display = '';
                 }
             }
@@ -484,10 +683,13 @@
 
     var textInputs = document.querySelectorAll('#sif-edit-form input.form-control[type="text"]');
     textInputs.forEach(function (inp) {
+        if (inp.classList.contains('sif-dob-display')) { return; }
         inp.addEventListener('input', function () {
+            if (inp.classList.contains('sif-dob-display')) { return; }
             if (inp.value) { inp.value = inp.value.toUpperCase(); }
         });
         inp.addEventListener('blur', function () {
+            if (inp.classList.contains('sif-dob-display')) { return; }
             if (inp.value) { inp.value = inp.value.toUpperCase(); }
         });
     });

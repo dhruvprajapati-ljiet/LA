@@ -88,6 +88,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'core.context_processors.sidebar_links',
+                'core.context_processors.faculty_profile_nav',
             ],
         },
     },

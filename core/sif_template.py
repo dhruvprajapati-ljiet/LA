@@ -41,6 +41,19 @@ def _workbook_path() -> Path:
     return Path(__file__).resolve().parent.parent / SIF_WORKBOOK_NAME
 
 
+def _workbook_cache_stamp(path: Path | None = None) -> str:
+    """
+    Lightweight workbook signature used by cache keys.
+    Auto-invalidates parsed sections when Excel file changes on disk.
+    """
+    wb_path = path or _workbook_path()
+    try:
+        st = wb_path.stat()
+        return f'{int(st.st_mtime_ns)}:{int(st.st_size)}'
+    except OSError:
+        return 'missing'
+
+
 def _sheet_key(sheet_name: str, idx: int) -> str:
     base = re.sub(r'[^a-z0-9]+', '_', (sheet_name or '').lower()).strip('_')
     return f'{idx + 1}_{base[:80]}' if base else f'{idx + 1}_sheet'
@@ -581,6 +594,65 @@ def sif_section_important_field_keys(section: dict) -> list[str]:
     return keys
 
 
+_SIF_DOB_MONTH_TO_NUM = {
+    'jan': 1, 'january': 1,
+    'feb': 2, 'february': 2,
+    'mar': 3, 'march': 3,
+    'apr': 4, 'april': 4,
+    'may': 5,
+    'jun': 6, 'june': 6,
+    'jul': 7, 'july': 7,
+    'aug': 8, 'august': 8,
+    'sep': 9, 'sept': 9, 'september': 9,
+    'oct': 10, 'october': 10,
+    'nov': 11, 'november': 11,
+    'dec': 12, 'december': 12,
+}
+_SIF_DOB_MONTH_DISPLAY = (
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec',
+)
+
+
+def sif_normalize_dob_value(raw: str) -> str:
+    """Normalize DOB to dd-Mon-yyyy (e.g. 09-Sept-1998). Empty string if invalid."""
+    v = (raw or '').strip()
+    if not v:
+        return ''
+    m_iso = re.match(r'^(\d{4})-(\d{2})-(\d{2})$', v)
+    if m_iso:
+        y, mo, d = int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))
+        if 1 <= mo <= 12 and 1 <= d <= 31:
+            mon = _SIF_DOB_MONTH_DISPLAY[mo - 1]
+            return f'{d:02d}-{mon}-{y}'
+        return ''
+    m_dmy = re.match(r'^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$', v)
+    if m_dmy:
+        d, mo, y = int(m_dmy.group(1)), int(m_dmy.group(2)), int(m_dmy.group(3))
+        if 1 <= mo <= 12 and 1 <= d <= 31:
+            mon = _SIF_DOB_MONTH_DISPLAY[mo - 1]
+            return f'{d:02d}-{mon}-{y}'
+        return ''
+    m_mon = re.match(r'^(\d{1,2})-([A-Za-z]{3,9})-(\d{4})$', v, re.IGNORECASE)
+    if m_mon:
+        d = int(m_mon.group(1))
+        y = int(m_mon.group(3))
+        mo_num = _SIF_DOB_MONTH_TO_NUM.get(m_mon.group(2).lower())
+        if mo_num and 1 <= d <= 31:
+            mon = _SIF_DOB_MONTH_DISPLAY[mo_num - 1]
+            return f'{d:02d}-{mon}-{y}'
+    return ''
+
+
+def sif_normalize_field_value_for_save(label: str, raw: str) -> str:
+    """Uppercase workbook answers except DOB, which is normalized to dd-Mon-yyyy."""
+    n = _sif_norm_label(label)
+    if 'date of birth' in n:
+        normalized = sif_normalize_dob_value(raw)
+        return normalized if normalized else raw.strip().upper()
+    return (raw or '').strip().upper()
+
+
 def sif_section_validation_rules(section: dict) -> dict[str, dict]:
     """
     Return key->rule for strict digit fields.
@@ -593,11 +665,20 @@ def sif_section_validation_rules(section: dict) -> dict[str, dict]:
         if 'aadhar' in n:
             rules[key] = {'type': 'digits', 'count': 12, 'label': label}
             continue
+        if 'abc id' in n:
+            rules[key] = {'type': 'digits', 'count': 12, 'label': label}
+            continue
         if "student's mobile no" in n:
             rules[key] = {'type': 'digits', 'count': 10, 'label': label}
             continue
         if "father's mobile no" in n:
             rules[key] = {'type': 'digits', 'count': 10, 'label': label}
+            continue
+        if 'mother' in n and 'mobile' in n:
+            rules[key] = {'type': 'digits', 'count': 10, 'label': label}
+            continue
+        if 'date of birth' in n:
+            rules[key] = {'type': 'dob', 'label': label}
             continue
     return rules
 
@@ -613,6 +694,12 @@ def sif_validate_payload_for_section(section: dict, payload: dict) -> list[str]:
             need = int(rule.get('count') or 0)
             if not (raw.isdigit() and len(raw) == need):
                 errs.append(f'{rule.get("label")}: must be exactly {need} digits.')
+            continue
+        if rule.get('type') == 'dob':
+            if not sif_normalize_dob_value(raw):
+                errs.append(
+                    f'{rule.get("label")}: use dd-Mon-yyyy format (e.g. 09-Sept-1998).'
+                )
     return errs
 
 
@@ -1087,8 +1174,8 @@ def build_sif_fees_data_section() -> dict:
     }
 
 
-@lru_cache(maxsize=1)
-def load_sif_sections(_cache_revision: int = SIF_SECTIONS_CACHE_REVISION):
+@lru_cache(maxsize=4)
+def _load_sif_sections_cached(_cache_revision: int, _workbook_stamp: str):
     path = _workbook_path()
     if not path.exists():
         return []
@@ -1146,6 +1233,10 @@ def load_sif_sections(_cache_revision: int = SIF_SECTIONS_CACHE_REVISION):
         if not any(s.get('key') == SIF_FEES_DATA_SECTION_KEY for s in out):
             out.append(build_sif_fees_data_section())
     return out
+
+
+def load_sif_sections(_cache_revision: int = SIF_SECTIONS_CACHE_REVISION):
+    return _load_sif_sections_cached(_cache_revision, _workbook_cache_stamp())
 
 
 # First five SIF workbook sheets: wide label + full-width inputs (not marksheet / phone / poor-result grids).

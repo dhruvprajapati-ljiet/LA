@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+{% block title %}User Management - LJIET_Attendance{% endblock %}
+
+{% block extra_head %}
+<style>
+    .um-hero {
+        border-radius: 18px;
+        padding: 1.1rem 1.3rem;
+        background:
+            radial-gradient(1200px 280px at -8% -50%, rgba(59, 130, 246, 0.4), transparent 60%),
+            radial-gradient(900px 260px at 108% -40%, rgba(217, 70, 239, 0.35), transparent 62%),
+            linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
+        color: #fff;
+        box-shadow: 0 14px 34px rgba(15, 23, 42, 0.28);
+        margin-bottom: 1rem;
+    }
+    .um-title { font-size: 1.55rem; font-weight: 800; margin-bottom: 0.2rem; }
+    .um-sub { color: rgba(255,255,255,0.86); margin-bottom: 0; font-size: 0.93rem; }
+    .um-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.9rem; }
+    .um-card {
+        border: 1px solid rgba(148,163,184,0.3);
+        border-radius: 16px;
+        overflow: hidden;
+        background: linear-gradient(160deg, rgba(255,255,255,0.97), rgba(248,250,252,0.94));
+        box-shadow: 0 10px 24px rgba(15,23,42,0.14);
+        transition: transform .22s ease, box-shadow .22s ease;
+        animation: umIn .45s ease both;
+    }
+    .um-card:hover { transform: translateY(-5px) scale(1.008); box-shadow: 0 18px 34px rgba(15,23,42,0.22); }
+    .um-top { height: 6px; }
+    .um-top.da { background: linear-gradient(90deg,#ef4444,#f97316); }
+    .um-top.dh { background: linear-gradient(90deg,#8b5cf6,#d946ef); }
+    .um-top.ss { background: linear-gradient(90deg,#0284c7,#4f46e5); }
+    .um-top.em { background: linear-gradient(90deg,#0ea5e9,#14b8a6); }
+    .um-top.ay { background: linear-gradient(90deg,#16a34a,#22c55e); }
+    .um-body { padding: 1rem; }
+    .um-icon {
+        width: 44px; height: 44px; border-radius: 12px; color: #fff;
+        display: inline-flex; align-items: center; justify-content: center;
+        box-shadow: 0 8px 16px rgba(15,23,42,.18);
+    }
+    .um-icon.da { background: linear-gradient(135deg,#ef4444,#f97316); }
+    .um-icon.dh { background: linear-gradient(135deg,#8b5cf6,#d946ef); }
+    .um-icon.ss { background: linear-gradient(135deg,#0284c7,#4f46e5); }
+    .um-icon.em { background: linear-gradient(135deg,#0ea5e9,#14b8a6); }
+    .um-icon.ay { background: linear-gradient(135deg,#16a34a,#22c55e); }
+    .um-name { font-size: 1.04rem; font-weight: 760; color: #0f172a; margin-bottom: .2rem; }
+    .um-desc { color: #475569; font-size: .9rem; margin-bottom: .6rem; min-height: 2.6rem; }
+    .um-go { font-size: .84rem; font-weight: 700; color: #2563eb; }
+    @keyframes umIn { from {opacity:0; transform: translateY(10px);} to {opacity:1; transform: translateY(0);} }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="um-hero">
+    <div class="um-title">User Management</div>
+    <p class="um-sub">Manage departmental admins, HODs, semester super admins, exam management, and admission years.</p>
+</div>
+
+<div class="um-grid">
+    <a href="{% url 'core:departmental_admin_list' %}" class="text-decoration-none">
+        <div class="um-card"><div class="um-top da"></div><div class="um-body d-flex gap-3"><span class="um-icon da"><i class="fas fa-user-shield"></i></span><div><div class="um-name">Departmental Admins</div><p class="um-desc">Create and manage departmental admin accounts.</p><div class="um-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+    </a>
+    <a href="{% url 'core:departmental_hod_list' %}" class="text-decoration-none">
+        <div class="um-card"><div class="um-top dh"></div><div class="um-body d-flex gap-3"><span class="um-icon dh"><i class="fas fa-user-tie"></i></span><div><div class="um-name">Departmental HODs</div><p class="um-desc">Assign and manage HOD accounts.</p><div class="um-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+    </a>
+    {% if show_semester_super_admin_card %}
+    <a href="{% url 'core:semester_super_admin_list' %}" class="text-decoration-none">
+        <div class="um-card"><div class="um-top ss"></div><div class="um-body d-flex gap-3"><span class="um-icon ss"><i class="fas fa-user-astronaut"></i></span><div><div class="um-name">Semester Super Admins</div><p class="um-desc">Manage semester-level super admin users.</p><div class="um-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+    </a>
+    {% endif %}
+    <a href="{% url 'core:admin_exam_management' %}" class="text-decoration-none">
+        <div class="um-card"><div class="um-top em"></div><div class="um-body d-flex gap-3"><span class="um-icon em"><i class="fas fa-layer-group"></i></span><div><div class="um-name">Exam Management</div><p class="um-desc">Manage exam section, roles and workflows.</p><div class="um-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+    </a>
+    <a href="{% url 'core:admin_admission_years' %}" class="text-decoration-none">
+        <div class="um-card"><div class="um-top ay"></div><div class="um-body d-flex gap-3"><span class="um-icon ay"><i class="fas fa-clipboard-list"></i></span><div><div class="um-name">Admission years</div><p class="um-desc">Manage admission intakes and portal user mapping.</p><div class="um-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+    </a>
+</div>
+{% endblock %}
+

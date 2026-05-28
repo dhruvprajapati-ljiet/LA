@@ -520,6 +520,9 @@
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end shadow border-0 rounded-3 py-2" style="min-width: 220px;">
                     <li><h6 class="dropdown-header text-truncate px-3">{{ user.get_full_name|default:user.username }}</h6></li>
+                    {% if navbar_faculty_profile_url %}
+                    <li><a class="dropdown-item rounded-2 mx-1" href="{{ navbar_faculty_profile_url }}"><i class="fas fa-id-card me-2 text-primary"></i>Faculty profile</a></li>
+                    {% endif %}
                     <li><a class="dropdown-item rounded-2 mx-1" href="{% url 'accounts:change_password' %}"><i class="fas fa-key me-2 text-secondary"></i>Change password</a></li>
                     <li><hr class="dropdown-divider my-1"></li>
                     <li><a class="dropdown-item rounded-2 mx-1 text-danger" href="{% url 'accounts:logout' %}"><i class="fas fa-sign-out-alt me-2"></i>Logout</a></li>
@@ -535,10 +538,17 @@
                     {% endfor %}
                 </div>
                 {% endif %}
+                {% if navbar_faculty_profile_url %}
+                <a href="{{ navbar_faculty_profile_url }}" class="user-badge text-decoration-none" title="Faculty profile — {{ user.get_full_name|default:user.username }}">
+                    <span class="user-icon"><i class="fas fa-user"></i></span>
+                    <span class="user-name text-truncate">{{ user.get_full_name|default:user.username }}</span>
+                </a>
+                {% else %}
                 <span class="user-badge" title="{{ user.get_full_name|default:user.username }}">
                     <span class="user-icon"><i class="fas fa-user"></i></span>
                     <span class="user-name text-truncate">{{ user.get_full_name|default:user.username }}</span>
                 </span>
+                {% endif %}
                 <a href="{% url 'accounts:change_password' %}" class="btn btn-logout btn-sm text-nowrap" title="Change password">
                     <i class="fas fa-key me-1"></i> Change Password
                 </a>
