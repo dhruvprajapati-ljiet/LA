@@ -106,13 +106,20 @@ path = '/home/YOUR_USERNAME/attendance_portal'
 if path not in sys.path:
     sys.path.insert(0, path)
 
-os.environ['DJANGO_SETTINGS_MODULE'] = 'config.settings'
+os.chdir(path)
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 
 from django.core.wsgi import get_wsgi_application
 application = get_wsgi_application()
 ```
 
 Replace `YOUR_USERNAME` with your actual PythonAnywhere username in all three places.
+
+Do **not** set `SQLITE_PATH` or `DATABASE_URL` on the Web tab to an old folder (e.g. `Attendance`) unless you migrate that database too. Prefer pinning in project `.env`:
+
+```text
+SQLITE_PATH=/home/YOUR_USERNAME/attendance_portal/db.sqlite3
+```
 
 5. **Virtualenv**: Set to `/home/YOUR_USERNAME/attendance_portal/venv`
 

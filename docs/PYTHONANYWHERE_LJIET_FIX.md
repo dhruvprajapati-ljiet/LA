@@ -92,3 +92,67 @@ If you still have `/home/LJIET/Attendance/`:
 - `db.sqlite3` for the live site is `/home/LJIET/attendance_portal/db.sqlite3` (unless `.env` sets `DATABASE_URL`)
 
 Do not point static files at `Attendance` while the code runs from `attendance_portal`.
+
+---
+
+## Shell says `column ok: True` but the website still errors
+
+That means **Bash** and the **web workers** are using **different SQLite files**.
+
+### A) Check PythonAnywhere Web → Environment variables
+
+On the **Web** tab, scroll to **Environment variables**. If you see:
+
+- `DATABASE_URL=...Attendance...`
+- `SQLITE_PATH=/home/LJIET/Attendance/db.sqlite3`
+
+either **delete** those entries or change them to:
+
+```text
+SQLITE_PATH=/home/LJIET/attendance_portal/db.sqlite3
+```
+
+Save, then **Reload** the web app.
+
+### B) Pin the database in `.env`
+
+```bash
+nano /home/LJIET/attendance_portal/.env
+```
+
+Add or update (one line):
+
+```text
+SQLITE_PATH=/home/LJIET/attendance_portal/db.sqlite3
+```
+
+Save, **Reload** web app.
+
+### C) Migrate the *other* database (if you still use `Attendance`)
+
+```bash
+cd /home/LJIET/attendance_portal
+source /home/LJIET/.virtualenvs/myenv/bin/activate
+SQLITE_PATH=/home/LJIET/Attendance/db.sqlite3 python manage.py migrate
+```
+
+(Only if that file exists and the site was using it before.)
+
+### D) Force web workers to restart
+
+1. Web tab → green **Reload**
+2. Edit WSGI file → add a blank line at the end → Save (forces new workers)
+3. Wait 30 seconds, then open the site again
+
+### E) Confirm paths
+
+```bash
+cd /home/LJIET/attendance_portal
+source /home/LJIET/.virtualenvs/myenv/bin/activate
+python manage.py show_database_path
+ls -la /home/LJIET/attendance_portal/db.sqlite3
+ls -la /home/LJIET/Attendance/db.sqlite3 2>/dev/null || echo "No Attendance db"
+grep -E 'DATABASE|SQLITE' .env 2>/dev/null || echo "No DATABASE/SQLITE in .env"
+```
+
+The path printed by `show_database_path` must be the file you migrated.
