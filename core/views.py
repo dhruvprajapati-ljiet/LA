@@ -23184,6 +23184,132 @@ def student_attendance_summary(request):
     return redirect('core:student_dashboard')
 
 
+def _student_attendance_pct(attended, held):
+    return round(attended / held * 100, 2) if held else 0
+
+
+def _student_lecture_rows_cached(batch_scheduled, slot_subj_cache, batch_att_map, str_roll):
+    """Pre-resolved scheduled lectures: (date, slot, subject_name, attended|None)."""
+    rows = []
+    for d, slot in batch_scheduled:
+        subj_name = slot_subj_cache.get((d, slot), 'N/A')
+        if (d, slot) not in batch_att_map:
+            attended = None
+        else:
+            attended = str_roll not in batch_att_map[(d, slot)]
+        rows.append((d, slot, subj_name, attended))
+    return rows
+
+
+def _student_attendance_stats_from_rows(lecture_rows, dates_set):
+    """Per-subject and overall held/attended for lectures on dates in ``dates_set``."""
+    subject_stats = defaultdict(lambda: {'held': 0, 'attended': 0})
+    overall_held = 0
+    overall_attended = 0
+    for d, _slot, subj_name, attended in lecture_rows:
+        if d not in dates_set:
+            continue
+        subject_stats[subj_name]['held'] += 1
+        overall_held += 1
+        if attended:
+            subject_stats[subj_name]['attended'] += 1
+            overall_attended += 1
+    return subject_stats, overall_held, overall_attended
+
+
+def _student_build_subject_week_matrix(
+    lecture_rows,
+    week_dates_sets,
+    weeks_summary,
+    phase_week_offsets,
+    phase,
+    subj_stats_period,
+    period_overall_held,
+    period_overall_attended,
+):
+    """One pass over lecture rows — subject × week matrix + totals row."""
+    phase_dates = set()
+    for wset in week_dates_sets:
+        phase_dates.update(wset)
+    date_to_week = {}
+    for i, wset in enumerate(week_dates_sets):
+        for d in wset:
+            date_to_week[d] = i
+
+    grid = defaultdict(lambda: defaultdict(lambda: {'held': 0, 'attended': 0}))
+    overall_by_week = defaultdict(lambda: {'held': 0, 'attended': 0})
+
+    for d, _slot, subj_name, attended in lecture_rows:
+        if d not in phase_dates:
+            continue
+        wi = date_to_week.get(d)
+        if wi is None:
+            continue
+        grid[subj_name][wi]['held'] += 1
+        overall_by_week[wi]['held'] += 1
+        if attended:
+            grid[subj_name][wi]['attended'] += 1
+            overall_by_week[wi]['attended'] += 1
+
+    all_subjects = set(subj_stats_period.keys()) | set(grid.keys())
+    matrix = []
+    n_weeks = len(week_dates_sets)
+
+    for subj_name in sorted(all_subjects):
+        row_weeks = []
+        cum_h = cum_a = 0
+        for i in range(n_weeks):
+            cell = grid[subj_name].get(i, {'held': 0, 'attended': 0})
+            cum_h += cell['held']
+            cum_a += cell['attended']
+            w_info = weeks_summary[i] if i < len(weeks_summary) else {}
+            row_weeks.append({
+                'week_num': w_info.get('week_num', phase_week_offsets.get(phase, 0) + i + 1),
+                'week_idx': i,
+                'held': cell['held'],
+                'attended': cell['attended'],
+                'pct': _student_attendance_pct(cell['attended'], cell['held']),
+                'cum_held': cum_h,
+                'cum_attended': cum_a,
+                'cum_pct': _student_attendance_pct(cum_a, cum_h),
+            })
+        phase_s = subj_stats_period.get(subj_name, {'held': 0, 'attended': 0})
+        matrix.append({
+            'name': subj_name,
+            'weeks': row_weeks,
+            'phase_held': phase_s['held'],
+            'phase_attended': phase_s['attended'],
+            'phase_pct': _student_attendance_pct(phase_s['attended'], phase_s['held']),
+        })
+
+    overall_weeks = []
+    o_cum_h = o_cum_a = 0
+    for i in range(n_weeks):
+        cell = overall_by_week.get(i, {'held': 0, 'attended': 0})
+        o_cum_h += cell['held']
+        o_cum_a += cell['attended']
+        w_info = weeks_summary[i] if i < len(weeks_summary) else {}
+        overall_weeks.append({
+            'week_num': w_info.get('week_num', phase_week_offsets.get(phase, 0) + i + 1),
+            'week_idx': i,
+            'held': cell['held'],
+            'attended': cell['attended'],
+            'pct': _student_attendance_pct(cell['attended'], cell['held']),
+            'cum_held': o_cum_h,
+            'cum_attended': o_cum_a,
+            'cum_pct': _student_attendance_pct(o_cum_a, o_cum_h),
+        })
+    matrix.append({
+        'name': 'ALL SUBJECTS (TOTAL)',
+        'is_total_row': True,
+        'weeks': overall_weeks,
+        'phase_held': period_overall_held,
+        'phase_attended': period_overall_attended,
+        'phase_pct': _student_attendance_pct(period_overall_attended, period_overall_held),
+    })
+    return matrix
+
+
 @login_required
 def student_attendance_analytics(request):
     """Full analytics: held = scheduled (timetable, excluding holidays), attended = where taken and present.
@@ -23209,8 +23335,16 @@ def student_attendance_analytics(request):
     _add_batch_schedule_pairs_for_attendance(dept, batch, phase_dates_all, batch_scheduled, cancelled_set)
     batch_scheduled_upto_today = batch_scheduled  # Use all scheduled (include future for demo/test data)
     batch_att_map = {}
-    for att in FacultyAttendance.objects.filter(batch=batch, date__in=phase_dates_all):
-        batch_att_map[(att.date, att.lecture_slot)] = set(x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip())
+    for att in FacultyAttendance.objects.filter(batch=batch, date__in=phase_dates_all).only(
+        'date', 'lecture_slot', 'absent_roll_numbers'
+    ):
+        batch_att_map[(att.date, att.lecture_slot)] = set(
+            x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()
+        )
+    slot_subj_cache = _build_slot_subject_cache(batch, phase_dates_all, batch_scheduled_upto_today)
+    lecture_rows = _student_lecture_rows_cached(
+        batch_scheduled_upto_today, slot_subj_cache, batch_att_map, str_roll
+    )
 
     period_type = request.GET.get('period_type', 'date')
     date_str = request.GET.get('date')
@@ -23291,52 +23425,103 @@ def student_attendance_analytics(request):
             selected_week_summary = weeks_summary[-1] if weeks_summary else None
             selected_week_idx = len(weeks_summary) - 1 if weeks_summary else None
 
-    # --- Subject-wise: use batch_scheduled + batch_att_map, group by subject
-    subject_stats = defaultdict(lambda: {'held': 0, 'attended': 0})
+    # --- Period date sets for subject / summary blocks
     period_dates_set = set()
+    cumulative_dates_set = set()
+    week_only_dates_set = set()
     if period_type == 'date' and selected_date:
         period_dates_set = {selected_date}
+        cumulative_dates_set = period_dates_set
     elif period_type == 'week' and selected_week_idx is not None and week_map.get(phase):
         weeks_list = week_map[phase]
         for i in range(min(selected_week_idx + 1, len(weeks_list))):
-            period_dates_set.update(weeks_list[i])
+            cumulative_dates_set.update(weeks_list[i])
+        if 0 <= selected_week_idx < len(weeks_list):
+            week_only_dates_set = set(weeks_list[selected_week_idx])
+        period_dates_set = cumulative_dates_set
     elif period_type == 'phase' and phase_dates.get(phase):
         period_dates_set = set(phase_dates[phase])
+        cumulative_dates_set = period_dates_set
     else:
         period_dates_set = set(phase_dates.get(phase, []) or phase_dates_all)
-    for (d, slot) in batch_scheduled_upto_today:
-        if d not in period_dates_set:
-            continue
-        fac, subj = get_faculty_subject_for_slot(d, batch, slot)
-        subj_name = subj.name if subj else 'N/A'
-        subject_stats[subj_name]['held'] += 1
-        if (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)]:
-            subject_stats[subj_name]['attended'] += 1
+        cumulative_dates_set = period_dates_set
+
+    subj_stats_period, period_overall_held, period_overall_attended = _student_attendance_stats_from_rows(
+        lecture_rows, period_dates_set
+    )
     subject_wise = []
-    for name in sorted(subject_stats.keys()):
-        s = subject_stats[name]
-        pct = round(s['attended'] / s['held'] * 100, 2) if s['held'] else 0
-        subject_wise.append({'name': name, 'held': s['held'], 'attended': s['attended'], 'pct': pct})
+    for name in sorted(subj_stats_period.keys()):
+        s = subj_stats_period[name]
+        subject_wise.append({
+            'name': name,
+            'held': s['held'],
+            'attended': s['attended'],
+            'pct': _student_attendance_pct(s['attended'], s['held']),
+        })
+
+    # Subject × week matrix (phase / week views) — single pass over pre-built rows
+    subject_week_matrix = []
+    weeks_list_for_matrix = week_map.get(phase, []) if period_type in ('week', 'phase') else []
+    if weeks_list_for_matrix and weeks_summary:
+        week_dates_sets = [set(w) for w in weeks_list_for_matrix]
+        subject_week_matrix = _student_build_subject_week_matrix(
+            lecture_rows,
+            week_dates_sets,
+            weeks_summary,
+            phase_week_offsets,
+            phase,
+            subj_stats_period,
+            period_overall_held,
+            period_overall_attended,
+        )
+
+    # Selected week only — subject breakdown
+    subject_wise_week = []
+    week_only_held = week_only_attended = 0
+    week_only_pct = 0
+    if week_only_dates_set:
+        wk_stats, week_only_held, week_only_attended = _student_attendance_stats_from_rows(
+            lecture_rows, week_only_dates_set
+        )
+        week_only_pct = _student_attendance_pct(week_only_attended, week_only_held)
+        for name in sorted(wk_stats.keys()):
+            s = wk_stats[name]
+            subject_wise_week.append({
+                'name': name,
+                'held': s['held'],
+                'attended': s['attended'],
+                'pct': _student_attendance_pct(s['attended'], s['held']),
+            })
 
     # Summary cards: respect filters
+    summary_scope_label = ''
     if period_type == 'date' and selected_date:
         total_held = day_held
         total_attended = day_attended
         overall_pct = day_pct if day_pct is not None else 0
-    elif period_type in ('week', 'phase') and selected_week_summary is not None:
+        summary_scope_label = selected_date.strftime('%d %b %Y')
+    elif period_type == 'week' and selected_week_summary is not None:
         total_held = selected_week_summary['cum_held']
         total_attended = selected_week_summary['cum_attended']
         overall_pct = selected_week_summary['cum_pct']
+        summary_scope_label = f'{phase} · cumulative through Week {selected_week_summary["week_num"]}'
+    elif period_type == 'phase' and selected_week_summary is not None:
+        total_held = selected_week_summary['cum_held']
+        total_attended = selected_week_summary['cum_attended']
+        overall_pct = selected_week_summary['cum_pct']
+        summary_scope_label = f'{phase} · full phase cumulative'
     else:
-        # No selection: show selected phase (or all phases)
         phase_dates_set = set(phase_dates.get(phase, []) or phase_dates_all)
-        scheduled_in_period = {(d, slot) for (d, slot) in batch_scheduled_upto_today if d in phase_dates_set}
-        total_held = len(scheduled_in_period)
-        total_attended = sum(1 for (d, slot) in scheduled_in_period if (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)])
-        overall_pct = round(total_attended / total_held * 100, 2) if total_held else 0
+        total_held = period_overall_held
+        total_attended = period_overall_attended
+        overall_pct = _student_attendance_pct(period_overall_attended, period_overall_held)
+        summary_scope_label = f'{phase} · phase overall'
 
     phase_weeks = week_map.get(phase, [])
     week_options = [(i, phase_week_offsets.get(phase, 0) + i + 1) for i in range(len(phase_weeks))]
+    selected_week_num = None
+    if selected_week_summary:
+        selected_week_num = selected_week_summary.get('week_num')
 
     ctx = {
         'student': student,
@@ -23345,6 +23530,7 @@ def student_attendance_analytics(request):
         'phase': phase,
         'phases': ['T1', 'T2', 'T3', 'T4'],
         'selected_week_idx': selected_week_idx,
+        'selected_week_num': selected_week_num,
         'week_map': week_map,
         'phase_weeks': phase_weeks,
         'week_options': week_options,
@@ -23358,6 +23544,12 @@ def student_attendance_analytics(request):
         'phase_start_date': phase_start_date,
         'phase_end_date': phase_end_date,
         'subject_wise': subject_wise,
+        'subject_wise_week': subject_wise_week,
+        'subject_week_matrix': subject_week_matrix,
+        'week_only_held': week_only_held,
+        'week_only_attended': week_only_attended,
+        'week_only_pct': week_only_pct,
+        'summary_scope_label': summary_scope_label,
         'total_held': total_held,
         'total_attended': total_attended,
         'overall_pct': overall_pct,

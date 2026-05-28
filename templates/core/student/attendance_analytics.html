@@ -3,76 +3,396 @@
 {% block title %}Attendance Analytics - LJIET_Attendance{% endblock %}
 {% block content %}
 <style>
-/* Student Analytics: clear, colorful design */
 .analytics-hero {
     background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
     border-radius: 16px;
     padding: 1.25rem 1.5rem;
-    margin-bottom: 1.5rem;
+    margin-bottom: 1.25rem;
     color: #fff;
     box-shadow: 0 10px 40px rgba(15, 23, 42, 0.25);
 }
-.analytics-hero .page-title { color: #fff !important; font-size: 1.5rem; margin-bottom: 0.35rem !important; }
+.analytics-hero .page-title { color: #fff !important; font-size: clamp(1.2rem, 4vw, 1.5rem); }
 .analytics-hero .page-subtitle { color: #94a3b8 !important; font-size: 0.9rem; }
-.analytics-hero .hero-logo { height: 44px; width: auto; max-width: 90px; object-fit: contain; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.4)); }
-.analytics-hero .student-badges .badge { font-weight: 500; padding: 0.35rem 0.65rem; border-radius: 8px; }
+.analytics-hero .hero-logo { height: 44px; width: auto; max-width: 90px; object-fit: contain; }
 .analytics-hero .btn-outline-app { border-color: rgba(255,255,255,0.4); color: #e2e8f0; }
-.analytics-hero .btn-outline-app:hover { background: rgba(255,255,255,0.15); color: #fff; border-color: rgba(255,255,255,0.5); }
 
-.analytics-card { border: none; border-radius: 14px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); overflow: hidden; height: 100%; transition: transform 0.2s ease, box-shadow 0.2s ease; }
-.analytics-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(0,0,0,0.1); }
-.analytics-card .card-body { padding: 1.25rem 1.25rem; }
-.analytics-card .stat-icon { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.35rem; margin-bottom: 0.75rem; }
-.analytics-card .stat-label { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.25rem; }
-.analytics-card .stat-value { font-size: 1.75rem; font-weight: 700; line-height: 1.2; }
-.analytics-card-total .stat-icon { background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); color: #fff; }
-.analytics-card-total .stat-label { color: #1e40af; }
-.analytics-card-total .stat-value { color: #1e3a8a; }
-.analytics-card-attended .stat-icon { background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; }
-.analytics-card-attended .stat-label { color: #047857; }
-.analytics-card-attended .stat-value { color: #065f46; }
-.analytics-card-pct .stat-icon { background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%); color: #fff; }
-.analytics-card-pct .stat-label { color: #5b21b6; }
+.scope-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.35rem 0.85rem;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 600;
+    margin-bottom: 1rem;
+}
+
+.analytics-card {
+    border: none;
+    border-radius: 14px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.07);
+    height: 100%;
+    transition: transform 0.2s ease;
+}
+.analytics-card:hover { transform: translateY(-2px); }
+.analytics-card .card-body { padding: 1.15rem 1.25rem; }
+.analytics-card .stat-icon {
+    width: 46px; height: 46px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.25rem; margin-bottom: 0.65rem;
+}
+.analytics-card .stat-label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.analytics-card .stat-value { font-size: 1.65rem; font-weight: 800; }
+.analytics-card-total .stat-icon { background: linear-gradient(135deg, #3b82f6, #2563eb); color: #fff; }
+.analytics-card-total .stat-value { color: #1e40af; }
+.analytics-card-attended .stat-icon { background: linear-gradient(135deg, #10b981, #059669); color: #fff; }
+.analytics-card-attended .stat-value { color: #047857; }
+.analytics-card-pct .stat-icon { background: linear-gradient(135deg, #8b5cf6, #7c3aed); color: #fff; }
 .analytics-card-pct .stat-value.good { color: #047857; }
 .analytics-card-pct .stat-value.warn { color: #b45309; }
 .analytics-card-pct .stat-value.low { color: #dc2626; }
 
-.analytics-filters { background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%); border: 1px solid #e2e8f0; border-radius: 14px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; }
-.analytics-filters .form-label { font-weight: 600; color: #475569; font-size: 0.85rem; }
-.analytics-filters .form-select { min-width: 160px; }
+.analytics-card-week {
+    border-left: 4px solid #f59e0b;
+    background: linear-gradient(180deg, #fffbeb 0%, #fff 100%);
+}
+.analytics-card-week .stat-icon { background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff; }
 
-.table-analytics thead th { background: linear-gradient(180deg, #1e293b 0%, #334155 100%); color: #fff !important; font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; padding: 0.9rem 1rem; border: none; }
-.table-analytics tbody td { padding: 0.85rem 1rem; vertical-align: middle; }
+/* —— View options panel —— */
+.analytics-filter-panel {
+    background: #fff;
+    border-radius: 16px;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 8px 32px rgba(15, 23, 42, 0.08);
+    margin-bottom: 1.35rem;
+    overflow: hidden;
+}
+.analytics-filter-panel .filter-panel-head {
+    background: linear-gradient(135deg, #1e3a8a 0%, #4f46e5 55%, #6366f1 100%);
+    color: #fff;
+    padding: 0.9rem 1.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.analytics-filter-panel .filter-panel-head h2 {
+    font-size: 1rem;
+    font-weight: 700;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.analytics-filter-panel .filter-panel-head .hint {
+    font-size: 0.75rem;
+    opacity: 0.9;
+    font-weight: 500;
+}
+.analytics-filter-panel .filter-panel-body {
+    padding: 1.15rem 1.25rem 1.25rem;
+    background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+}
+
+.filter-mode-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1.15rem;
+    padding: 0.35rem;
+    background: #e2e8f0;
+    border-radius: 12px;
+    width: 100%;
+    max-width: 420px;
+}
+.filter-mode-group input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+.filter-mode-group label {
+    flex: 1 1 0;
+    min-width: 0;
+    text-align: center;
+    padding: 0.55rem 0.75rem;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #475569;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+}
+.filter-mode-group label i { font-size: 0.85rem; opacity: 0.85; }
+.filter-mode-group input:checked + label {
+    background: linear-gradient(135deg, #4f46e5, #6366f1);
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(79, 70, 229, 0.35);
+}
+.filter-mode-group label:hover { color: #1e293b; }
+.filter-mode-group input:checked + label:hover { color: #fff; }
+
+.filter-fields-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+}
+@media (min-width: 576px) {
+    .filter-fields-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 992px) {
+    .filter-fields-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
+.filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+.filter-field .field-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #64748b;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+.filter-field .field-label i { color: #6366f1; font-size: 0.8rem; }
+
+.analytics-select-wrap {
+    position: relative;
+    display: block;
+}
+.analytics-select-wrap::after {
+    content: "\f078";
+    font-family: "Font Awesome 6 Free";
+    font-weight: 900;
+    position: absolute;
+    right: 1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #6366f1;
+    font-size: 0.7rem;
+    pointer-events: none;
+}
+.analytics-select-wrap select {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.55rem 2.25rem 0.55rem 1rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #0f172a;
+    background: #fff;
+    border: 2px solid #e2e8f0;
+    border-radius: 12px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    cursor: pointer;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.analytics-select-wrap select:hover {
+    border-color: #c7d2fe;
+    background: #fafbff;
+}
+.analytics-select-wrap select:focus {
+    outline: none;
+    border-color: #6366f1;
+    box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15);
+}
+.filter-field.is-hidden { display: none !important; }
+
+.filter-active-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 1rem;
+    padding: 0.45rem 0.85rem;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #ecfdf5, #d1fae5);
+    border: 1px solid #86efac;
+    color: #047857;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+#studentAnalyticsBusy {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 25000;
+    align-items: center;
+    justify-content: center;
+    padding: 1.25rem;
+    background: rgba(15, 23, 42, 0.82);
+    backdrop-filter: blur(6px);
+}
+#studentAnalyticsBusy.student-analytics-busy--active { display: flex; }
+#studentAnalyticsBusy .busy-panel {
+    max-width: 22rem;
+    width: 100%;
+    padding: 1.5rem 1.25rem;
+    border-radius: 16px;
+    background: #fff;
+    text-align: center;
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.35);
+}
+#studentAnalyticsBusy .busy-panel .fa-spinner { color: #4f46e5; }
+
+.student-analytics-page .table-scroll-x {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 0 -0.25rem;
+    padding: 0 0.25rem;
+}
+.student-analytics-page .table-matrix { min-width: 36rem; }
+.student-analytics-page .table-matrix .subject-col {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    min-width: 7.5rem;
+    max-width: 9rem;
+    background: #f8fafc;
+    box-shadow: 4px 0 8px rgba(15, 23, 42, 0.06);
+}
+.student-analytics-page .table-matrix thead .subject-col { background: #334155; }
+.student-analytics-page .table-matrix tr.total-row .subject-col {
+    background: #dbeafe;
+}
+
+@media (max-width: 575.98px) {
+    .student-analytics-page { padding-bottom: 1.5rem; }
+    .analytics-hero { padding: 1rem; border-radius: 12px; }
+    .analytics-hero .hero-logo { height: 36px; }
+    .analytics-hero .btn-outline-app { width: 100%; justify-content: center; }
+    .scope-pill { font-size: 0.72rem; max-width: 100%; }
+    .filter-mode-group { max-width: 100%; }
+    .filter-mode-group label {
+        font-size: 0.72rem;
+        padding: 0.5rem 0.25rem;
+        flex-direction: column;
+        gap: 0.15rem;
+    }
+    .filter-mode-group label i { font-size: 0.95rem; }
+    .filter-panel-head { flex-direction: column; align-items: flex-start; }
+    .filter-panel-head .hint { font-size: 0.7rem; }
+    .analytics-card .stat-value { font-size: 1.4rem; }
+    .analytics-card .stat-icon { width: 40px; height: 40px; font-size: 1.1rem; }
+    .card-section .card-header { font-size: 0.85rem; padding: 0.75rem 0.85rem; }
+    .table-analytics thead th,
+    .table-analytics tbody td { padding: 0.55rem 0.45rem; font-size: 0.78rem; }
+    .filter-active-badge { width: 100%; justify-content: center; }
+}
+
+.table-analytics thead th {
+    background: linear-gradient(180deg, #1e293b, #334155);
+    color: #fff !important;
+    font-weight: 600;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.75rem 0.65rem;
+    border: none;
+    white-space: nowrap;
+}
+.table-analytics tbody td { padding: 0.7rem 0.65rem; vertical-align: middle; font-size: 0.88rem; }
 .table-analytics tbody tr:nth-child(even) { background: #f8fafc; }
-.table-analytics tbody tr:hover { background: #eff6ff !important; }
 .table-analytics tbody tr.highlight-row { background: #dbeafe !important; }
+.table-analytics tbody tr.total-row { background: linear-gradient(90deg, #eff6ff, #dbeafe) !important; font-weight: 700; }
 .table-analytics .pct-good { color: #047857; font-weight: 700; }
 .table-analytics .pct-warn { color: #b45309; font-weight: 700; }
 .table-analytics .pct-low { color: #dc2626; font-weight: 700; }
+.table-analytics .cell-mini { font-size: 0.75rem; line-height: 1.35; }
+.table-analytics .cell-mini .sub { color: #64748b; }
 
-.card-section .card-header { background: linear-gradient(90deg, #1e293b 0%, #334155 100%); color: #fff; font-weight: 600; padding: 0.9rem 1.25rem; border: none; border-radius: 14px 14px 0 0; }
-.card-section .card-header .text-secondary { color: #94a3b8 !important; }
-.card-section .card { border: none; border-radius: 14px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); overflow: hidden; }
+.card-section .card {
+    border: none;
+    border-radius: 14px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.07);
+    overflow: hidden;
+    margin-bottom: 1.25rem;
+}
+.card-section .card-header {
+    background: linear-gradient(90deg, #1e293b, #334155);
+    color: #fff;
+    font-weight: 700;
+    padding: 0.85rem 1.15rem;
+    border: none;
+}
+.card-section.card-week .card-header { background: linear-gradient(90deg, #7c3aed, #6d28d9); }
+.card-section.card-subject .card-header { background: linear-gradient(90deg, #059669, #047857); }
+.card-section.card-matrix .card-header { background: linear-gradient(90deg, #2563eb, #1d4ed8); }
+
+.progress-att {
+    height: 8px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    overflow: hidden;
+    min-width: 60px;
+}
+.progress-att .bar {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.3s ease;
+}
+.progress-att .bar.good { background: linear-gradient(90deg, #34d399, #10b981); }
+.progress-att .bar.warn { background: linear-gradient(90deg, #fbbf24, #f59e0b); }
+.progress-att .bar.low { background: linear-gradient(90deg, #f87171, #ef4444); }
+
+.insight-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 0.65rem;
+}
+.insight-chip {
+    border-radius: 12px;
+    padding: 0.65rem 0.75rem;
+    text-align: center;
+    border: 1px solid #e2e8f0;
+    background: #fff;
+}
+.insight-chip .lbl { font-size: 0.68rem; text-transform: uppercase; color: #64748b; font-weight: 600; }
+.insight-chip .val { font-size: 1.1rem; font-weight: 800; color: #0f172a; }
 </style>
 
-<div class="d-flex flex-wrap justify-content-between align-items-center analytics-hero gap-3">
-    <div class="d-flex align-items-center gap-3">
-        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="hero-logo">
-        <div>
+<div id="studentAnalyticsBusy" aria-hidden="true" role="status" aria-live="assertive">
+    <div class="busy-panel">
+        <div class="mb-3"><i class="fas fa-spinner fa-spin fa-3x" aria-hidden="true"></i></div>
+        <h2 class="h6 fw-bold text-dark mb-2">Loading attendance…</h2>
+        <p class="text-secondary small mb-0">Calculating your {{ phase|default:"" }} report. Please wait.</p>
+    </div>
+</div>
+
+<div class="student-analytics-page">
+<div class="d-flex flex-wrap justify-content-between align-items-center analytics-hero gap-3 mb-3">
+    <div class="d-flex align-items-center gap-3 min-w-0">
+        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="hero-logo flex-shrink-0">
+        <div class="min-w-0">
             <h1 class="page-title mb-1">Attendance Analytics</h1>
-        <p class="page-subtitle mb-2">{{ student.name }}</p>
-        <div class="student-badges d-flex flex-wrap gap-2">
-            <span class="badge bg-primary bg-opacity-25 text-white">Roll No {{ student.roll_no }}</span>
-            <span class="badge bg-info bg-opacity-25 text-white">{{ student.batch.name }}</span>
-            <span class="badge bg-secondary bg-opacity-25 text-white">{{ student.department.name }}</span>
+            <p class="page-subtitle mb-2">{{ student.name }}</p>
+            <div class="d-flex flex-wrap gap-2">
+                <span class="badge bg-primary bg-opacity-25 text-white">Roll {{ student.roll_no }}</span>
+                <span class="badge bg-info bg-opacity-25 text-white">{{ student.batch.name }}</span>
+                <span class="badge bg-secondary bg-opacity-25 text-white">{{ student.department.name }}</span>
             </div>
         </div>
     </div>
-    <a href="{% url 'core:student_dashboard' %}" class="btn btn-outline-app"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>
+    <a href="{% url 'core:student_dashboard' %}" class="btn btn-outline-app flex-shrink-0"><i class="fas fa-arrow-left me-1"></i> Dashboard</a>
 </div>
 
-<p class="small text-muted mb-2"><i class="fas fa-info-circle me-1"></i>Holidays are excluded from lectures held.</p>
-<div class="row g-3 mb-4">
+{% if summary_scope_label %}
+<span class="scope-pill"><i class="fas fa-chart-line"></i> Showing: {{ summary_scope_label }}</span>
+{% endif %}
+
+<p class="small text-muted mb-3"><i class="fas fa-info-circle me-1"></i>Holidays excluded. Cumulative = running total through selected phase/week.</p>
+
+<div class="row g-3 mb-3">
     <div class="col-6 col-md-4">
         <div class="card analytics-card analytics-card-total">
             <div class="card-body">
@@ -86,7 +406,7 @@
         <div class="card analytics-card analytics-card-attended">
             <div class="card-body">
                 <div class="stat-icon"><i class="fas fa-check-double"></i></div>
-                <p class="stat-label">Attended</p>
+                <p class="stat-label">Attended (cumulative)</p>
                 <p class="stat-value">{{ total_attended }}</p>
             </div>
         </div>
@@ -95,108 +415,193 @@
         <div class="card analytics-card analytics-card-pct">
             <div class="card-body">
                 <div class="stat-icon"><i class="fas fa-percentage"></i></div>
-                <p class="stat-label">Overall attendance</p>
+                <p class="stat-label">Overall % (cumulative)</p>
                 <p class="stat-value {% if overall_pct >= 75 %}good{% elif overall_pct >= 50 %}warn{% else %}low{% endif %}">{{ overall_pct|floatformat:2 }}%</p>
             </div>
         </div>
     </div>
 </div>
 
-<div class="card analytics-filters">
-    <p class="small fw-bold text-dark mb-3"><i class="fas fa-filter text-primary me-1"></i> View options</p>
-    <form method="get" action="{% url 'core:student_attendance_analytics' %}" class="row g-3 align-items-end">
-        <div class="col-12 col-sm-6 col-md-auto">
-            <label class="form-label mb-1">View by</label>
-            <select name="period_type" id="period_type" class="form-select form-select-app" onchange="this.form.submit()">
-                <option value="date" {% if period_type == 'date' %}selected{% endif %}>Date-wise</option>
-                <option value="week" {% if period_type == 'week' %}selected{% endif %}>Week-wise</option>
-                <option value="phase" {% if period_type == 'phase' %}selected{% endif %}>Phase-wise</option>
-            </select>
+{% if period_type == 'week' and selected_week_num and week_only_held %}
+<div class="row g-3 mb-4">
+    <div class="col-12">
+        <p class="small fw-bold text-warning mb-2"><i class="fas fa-calendar-week me-1"></i> Week {{ selected_week_num }} only (not cumulative)</p>
+    </div>
+    <div class="col-4">
+        <div class="card analytics-card analytics-card-week">
+            <div class="card-body text-center py-3">
+                <p class="stat-label mb-1">Week held</p>
+                <p class="stat-value mb-0" style="font-size:1.4rem;color:#b45309;">{{ week_only_held }}</p>
+            </div>
         </div>
-        <div class="col-12 col-sm-6 col-md-auto" id="dateGroup" style="display:{% if period_type == 'date' %}block{% else %}none{% endif %};">
-            <label class="form-label mb-1">Select date</label>
-            <select name="date" class="form-select form-select-app" onchange="this.form.submit()">
-                <option value="">— Select date —</option>
-                {% for d in available_dates %}
-                <option value="{{ d|date:'Y-m-d' }}" {% if selected_date and selected_date == d %}selected{% endif %}>{{ d|date:"D, d M Y" }}</option>
-                {% endfor %}
-            </select>
+    </div>
+    <div class="col-4">
+        <div class="card analytics-card analytics-card-week">
+            <div class="card-body text-center py-3">
+                <p class="stat-label mb-1">Week attended</p>
+                <p class="stat-value mb-0" style="font-size:1.4rem;color:#047857;">{{ week_only_attended }}</p>
+            </div>
         </div>
-        <div class="col-12 col-sm-6 col-md-auto" id="phaseGroup" style="display:{% if period_type == 'week' or period_type == 'phase' %}block{% else %}none{% endif %};">
-            <label class="form-label mb-1">Phase</label>
-            <select name="phase" id="phaseSelect" class="form-select form-select-app" onchange="this.form.submit()">
-                {% for p in phases %}
-                <option value="{{ p }}" {% if phase == p %}selected{% endif %}>{{ p }}</option>
-                {% endfor %}
-            </select>
+    </div>
+    <div class="col-4">
+        <div class="card analytics-card analytics-card-week">
+            <div class="card-body text-center py-3">
+                <p class="stat-label mb-1">Week %</p>
+                <p class="stat-value mb-0 {% if week_only_pct >= 75 %}good{% elif week_only_pct >= 50 %}warn{% else %}low{% endif %}" style="font-size:1.4rem;">{{ week_only_pct|floatformat:2 }}%</p>
+            </div>
         </div>
-        <div class="col-12 col-sm-6 col-md-auto" id="weekGroup" style="display:{% if period_type == 'week' %}block{% else %}none{% endif %};">
-            <label class="form-label mb-1">Week</label>
-            <select name="week" class="form-select form-select-app" onchange="this.form.submit()">
-                <option value="">— Select week —</option>
-                {% for idx, num in week_options %}
-                <option value="{{ idx }}" {% if selected_week_idx == idx %}selected{% endif %}>Week {{ num }}</option>
-                {% endfor %}
-            </select>
-        </div>
-    </form>
+    </div>
+</div>
+{% endif %}
+
+<div class="analytics-filter-panel">
+    <div class="filter-panel-head">
+        <h2><i class="fas fa-sliders-h"></i> View options</h2>
+        <span class="hint">Choose how you want to see your attendance</span>
+    </div>
+    <div class="filter-panel-body">
+        <form method="get" action="{% url 'core:student_attendance_analytics' %}" id="analyticsFilterForm">
+            <p class="field-label mb-2" style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;">View by</p>
+            <div class="filter-mode-group" role="group" aria-label="View by">
+                <input type="radio" name="period_type" id="ptDate" value="date" {% if period_type == 'date' %}checked{% endif %}>
+                <label for="ptDate"><i class="fas fa-calendar-day"></i> Date</label>
+                <input type="radio" name="period_type" id="ptWeek" value="week" {% if period_type == 'week' %}checked{% endif %}>
+                <label for="ptWeek"><i class="fas fa-calendar-week"></i> Week</label>
+                <input type="radio" name="period_type" id="ptPhase" value="phase" {% if period_type == 'phase' %}checked{% endif %}>
+                <label for="ptPhase"><i class="fas fa-layer-group"></i> Phase</label>
+            </div>
+
+            <div class="filter-fields-grid">
+                <div class="filter-field {% if period_type != 'date' %}is-hidden{% endif %}" id="dateGroup">
+                    <span class="field-label"><i class="fas fa-calendar-alt"></i> Select date</span>
+                    <span class="analytics-select-wrap">
+                        <select name="date" aria-label="Select date">
+                            <option value="">— Choose a date —</option>
+                            {% for d in available_dates %}
+                            <option value="{{ d|date:'Y-m-d' }}" {% if selected_date and selected_date == d %}selected{% endif %}>{{ d|date:"D, d M Y" }}</option>
+                            {% endfor %}
+                        </select>
+                    </span>
+                </div>
+                <div class="filter-field {% if period_type != 'week' and period_type != 'phase' %}is-hidden{% endif %}" id="phaseGroup">
+                    <span class="field-label"><i class="fas fa-flag"></i> Phase</span>
+                    <span class="analytics-select-wrap">
+                        <select name="phase" aria-label="Select phase">
+                            {% for p in phases %}
+                            <option value="{{ p }}" {% if phase == p %}selected{% endif %}>{{ p }}</option>
+                            {% endfor %}
+                        </select>
+                    </span>
+                </div>
+                <div class="filter-field {% if period_type != 'week' %}is-hidden{% endif %}" id="weekGroup">
+                    <span class="field-label"><i class="fas fa-list-ol"></i> Week</span>
+                    <span class="analytics-select-wrap">
+                        <select name="week" aria-label="Select week">
+                            <option value="">All weeks (phase cumulative)</option>
+                            {% for idx, num in week_options %}
+                            <option value="{{ idx }}" {% if selected_week_idx == idx %}selected{% endif %}>Week {{ num }}</option>
+                            {% endfor %}
+                        </select>
+                    </span>
+                </div>
+            </div>
+
+            {% if summary_scope_label %}
+            <div class="filter-active-badge">
+                <i class="fas fa-check-circle"></i> Active: {{ summary_scope_label }}
+            </div>
+            {% endif %}
+        </form>
+    </div>
 </div>
 
 <script>
 (function(){
-    var pt = document.getElementById('period_type');
+    var form = document.getElementById('analyticsFilterForm');
+    var busy = document.getElementById('studentAnalyticsBusy');
+    if (!form) return;
+
+    function showBusy() {
+        if (busy) {
+            busy.classList.add('student-analytics-busy--active');
+            busy.setAttribute('aria-hidden', 'false');
+        }
+        form.querySelectorAll('select, input[type="radio"]').forEach(function(el) {
+            el.disabled = true;
+        });
+    }
+    function hideBusy() {
+        if (busy) {
+            busy.classList.remove('student-analytics-busy--active');
+            busy.setAttribute('aria-hidden', 'true');
+        }
+    }
+
     var dateG = document.getElementById('dateGroup');
     var phaseG = document.getElementById('phaseGroup');
     var weekG = document.getElementById('weekGroup');
-    function toggle(){
-        var v = pt.value;
-        dateG.style.display = v === 'date' ? 'block' : 'none';
-        phaseG.style.display = (v === 'week' || v === 'phase') ? 'block' : 'none';
-        weekG.style.display = v === 'week' ? 'block' : 'none';
+    function syncVisibility() {
+        var checked = form.querySelector('input[name="period_type"]:checked');
+        var v = checked ? checked.value : 'date';
+        dateG.classList.toggle('is-hidden', v !== 'date');
+        phaseG.classList.toggle('is-hidden', v !== 'week' && v !== 'phase');
+        weekG.classList.toggle('is-hidden', v !== 'week');
     }
-    pt.addEventListener('change', toggle);
+
+    form.addEventListener('submit', showBusy);
+    form.querySelectorAll('select').forEach(function(sel) {
+        sel.addEventListener('change', function() {
+            showBusy();
+            form.submit();
+        });
+    });
+    form.querySelectorAll('input[name="period_type"]').forEach(function(r) {
+        r.addEventListener('change', function() {
+            syncVisibility();
+            showBusy();
+            form.submit();
+        });
+    });
+    syncVisibility();
+    window.addEventListener('pageshow', hideBusy);
 })();
 </script>
 
-
 {% if period_type == 'date' and selected_date %}
-<div class="card card-section overflow-hidden mb-4">
-    <div class="card-header d-flex flex-wrap align-items-center gap-2">
-        <span>{{ selected_date|date:"l, d M Y" }} — Day attendance</span>
-        {% if day_pct is not None %}<span class="badge bg-light text-dark ms-2">{{ day_attended }}/{{ day_held }} ({{ day_pct|floatformat:2 }}%)</span>{% endif %}
-    </div>
+<div class="card card-section overflow-hidden">
+    <div class="card-header">{{ selected_date|date:"l, d M Y" }} — Day attendance</div>
     {% if day_slots %}
     <div class="table-responsive">
         <table class="table table-analytics table-hover mb-0">
-            <thead>
-                <tr><th>Time</th><th>Subject</th><th>Faculty</th><th>Status</th></tr>
-            </thead>
+            <thead><tr><th>Time</th><th>Subject</th><th>Faculty</th><th>Status</th></tr></thead>
             <tbody>
                 {% for row in day_slots %}
                 <tr>
-                    <td class="fw-medium">{{ row.time_slot }}</td>
+                    <td>{{ row.time_slot }}</td>
                     <td>{{ row.subject }}</td>
                     <td class="text-secondary">{{ row.faculty }}</td>
-                    <td>{% if row.attended == True %}<span class="badge bg-success">Present</span>{% elif row.attended == False %}<span class="badge bg-danger">Absent</span>{% else %}<span class="text-secondary">—</span>{% endif %}</td>
+                    <td>{% if row.attended %}<span class="badge bg-success">Present</span>{% elif row.attended == False %}<span class="badge bg-danger">Absent</span>{% else %}—{% endif %}</td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
     {% else %}
-    <p class="text-center text-secondary py-5 mb-0">No lectures recorded for this date.</p>
+    <p class="text-center text-secondary py-4 mb-0">No lectures for this date.</p>
     {% endif %}
 </div>
 {% endif %}
 
 {% if period_type == 'week' or period_type == 'phase' %}
-<div class="card card-section overflow-hidden mb-4">
+<div class="card card-section card-week overflow-hidden">
     <div class="card-header">
-        {% if period_type == 'week' %}Week-wise attendance{% else %}Phase-wise attendance{% endif %}
-        {% if phase_start_date and phase_end_date %}<span class="fw-normal opacity-90 small ms-2">({{ phase_start_date|date:"d M" }} – {{ phase_end_date|date:"d M Y" }})</span>{% endif %}
+        <i class="fas fa-calendar-week me-2"></i>{{ phase }} — Week-wise &amp; cumulative (all subjects)
+        {% if phase_start_date and phase_end_date %}
+        <span class="fw-normal opacity-90 small ms-1">({{ phase_start_date|date:"d M" }} – {{ phase_end_date|date:"d M Y" }})</span>
+        {% endif %}
     </div>
     {% if weeks_summary %}
-    <div class="table-responsive">
+    <div class="table-scroll-x table-responsive">
         <table class="table table-analytics table-hover mb-0">
             <thead>
                 <tr>
@@ -204,43 +609,112 @@
                     <th class="text-end">Held</th>
                     <th class="text-end">Attended</th>
                     <th class="text-end">Week %</th>
-                    <th class="text-end">Cum. Held</th>
-                    <th class="text-end">Cum. Attended</th>
+                    <th class="text-end">Cum. held</th>
+                    <th class="text-end">Cum. attended</th>
                     <th class="text-end">Cum. %</th>
                 </tr>
             </thead>
             <tbody>
                 {% for w in weeks_summary %}
                 <tr class="{% if selected_week_idx == forloop.counter0 %}highlight-row{% endif %}">
-                    <td class="fw-medium">Week {{ w.week_num }}</td>
+                    <td class="fw-bold">Week {{ w.week_num }}</td>
                     <td class="text-end">{{ w.held }}</td>
                     <td class="text-end">{{ w.attended }}</td>
                     <td class="text-end {% if w.pct >= 75 %}pct-good{% elif w.pct >= 50 %}pct-warn{% else %}pct-low{% endif %}">{{ w.pct|floatformat:2 }}%</td>
-                    <td class="text-end">{{ w.cum_held }}</td>
-                    <td class="text-end">{{ w.cum_attended }}</td>
-                    <td class="text-end {% if w.cum_pct >= 75 %}pct-good{% elif w.cum_pct >= 50 %}pct-warn{% else %}pct-low{% endif %}">{{ w.cum_pct|floatformat:2 }}%</td>
+                    <td class="text-end fw-semibold">{{ w.cum_held }}</td>
+                    <td class="text-end fw-semibold">{{ w.cum_attended }}</td>
+                    <td class="text-end fw-bold {% if w.cum_pct >= 75 %}pct-good{% elif w.cum_pct >= 50 %}pct-warn{% else %}pct-low{% endif %}">{{ w.cum_pct|floatformat:2 }}%</td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
-    {% if selected_week_summary %}
-    <div class="card-footer border-0 py-3" style="background: linear-gradient(90deg, #dbeafe 0%, #eff6ff 100%);">
-        <p class="small mb-0"><strong>Current cumulative:</strong> <strong>{{ selected_week_summary.cum_held }}</strong> held, <strong>{{ selected_week_summary.cum_attended }}</strong> attended — <span class="fw-bold {% if selected_week_summary.cum_pct >= 75 %}pct-good{% elif selected_week_summary.cum_pct >= 50 %}pct-warn{% else %}pct-low{% endif %}">{{ selected_week_summary.cum_pct|floatformat:2 }}%</span></p>
-    </div>
-    {% endif %}
     {% else %}
-    <p class="text-center text-secondary py-5 mb-0">No week data for this phase. Set term phases and ensure attendance is marked.</p>
+    <p class="text-center text-secondary py-4 mb-0">No week data for {{ phase }}.</p>
     {% endif %}
 </div>
 {% endif %}
-<div class="card card-section overflow-hidden">
-    <div class="card-header">Subject-wise attendance</div>
+
+{% if subject_week_matrix %}
+<div class="card card-section card-matrix overflow-hidden">
+    <div class="card-header">
+        <i class="fas fa-th me-2"></i>{{ phase }} — Subject-wise: each week + cumulative per subject
+    </div>
+    <div class="table-scroll-x table-responsive">
+        <table class="table table-analytics table-matrix mb-0">
+            <thead>
+                <tr>
+                    <th rowspan="2" class="align-middle subject-col">Subject</th>
+                    {% for w in subject_week_matrix.0.weeks %}
+                    <th colspan="3" class="text-center {% if selected_week_idx == w.week_idx %}bg-primary bg-opacity-25{% endif %}">Week {{ w.week_num }}</th>
+                    {% endfor %}
+                    <th colspan="3" class="text-center bg-success bg-opacity-25">{{ phase }} total</th>
+                </tr>
+                <tr>
+                    {% for w in subject_week_matrix.0.weeks %}
+                    <th class="text-end">H</th><th class="text-end">A</th><th class="text-end">%</th>
+                    {% endfor %}
+                    <th class="text-end">H</th><th class="text-end">A</th><th class="text-end">%</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in subject_week_matrix %}
+                <tr class="{% if row.is_total_row %}total-row{% endif %}">
+                    <td class="fw-semibold subject-col {% if row.is_total_row %}text-primary{% endif %}">{{ row.name }}</td>
+                    {% for w in row.weeks %}
+                    <td class="text-end cell-mini {% if selected_week_idx == w.week_idx %}bg-primary bg-opacity-10{% endif %}">{{ w.held }}</td>
+                    <td class="text-end cell-mini {% if selected_week_idx == w.week_idx %}bg-primary bg-opacity-10{% endif %}">{{ w.attended }}</td>
+                    <td class="text-end cell-mini {% if selected_week_idx == w.week_idx %}bg-primary bg-opacity-10{% endif %} {% if w.pct >= 75 %}pct-good{% elif w.pct >= 50 %}pct-warn{% else %}pct-low{% endif %}">{{ w.pct|floatformat:0 }}%</td>
+                    {% endfor %}
+                    <td class="text-end fw-semibold">{{ row.phase_held }}</td>
+                    <td class="text-end fw-semibold">{{ row.phase_attended }}</td>
+                    <td class="text-end fw-bold {% if row.phase_pct >= 75 %}pct-good{% elif row.phase_pct >= 50 %}pct-warn{% else %}pct-low{% endif %}">{{ row.phase_pct|floatformat:2 }}%</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="card-footer small text-muted py-2" style="background:#f8fafc;">
+        <strong>H</strong> = held, <strong>A</strong> = attended. Week columns = that week only. {{ phase }} total = full phase cumulative per subject.
+    </div>
+</div>
+{% endif %}
+
+{% if period_type == 'week' and subject_wise_week %}
+<div class="card card-section card-subject overflow-hidden">
+    <div class="card-header"><i class="fas fa-book me-2"></i>Week {{ selected_week_num }} — Subject-wise (this week only)</div>
+    <div class="table-responsive">
+        <table class="table table-analytics table-hover mb-0">
+            <thead><tr><th>Subject</th><th class="text-end">Held</th><th class="text-end">Attended</th><th class="text-end">%</th><th style="width:28%;">Progress</th></tr></thead>
+            <tbody>
+                {% for s in subject_wise_week %}
+                <tr>
+                    <td class="fw-medium">{{ s.name }}</td>
+                    <td class="text-end">{{ s.held }}</td>
+                    <td class="text-end">{{ s.attended }}</td>
+                    <td class="text-end {% if s.pct >= 75 %}pct-good{% elif s.pct >= 50 %}pct-warn{% else %}pct-low{% endif %}">{{ s.pct|floatformat:2 }}%</td>
+                    <td><div class="progress-att"><div class="bar {% if s.pct >= 75 %}good{% elif s.pct >= 50 %}warn{% else %}low{% endif %}" style="width:{{ s.pct }}%;"></div></div></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+<div class="card card-section card-subject overflow-hidden">
+    <div class="card-header">
+        <i class="fas fa-layer-group me-2"></i>
+        {% if period_type == 'date' and selected_date %}Day summary — subject-wise
+        {% elif period_type == 'week' and selected_week_summary %}Cumulative through Week {{ selected_week_num }} — subject-wise
+        {% elif period_type == 'phase' %}{{ phase }} phase cumulative — subject-wise
+        {% else %}{{ phase }} — subject-wise cumulative{% endif %}
+    </div>
     {% if subject_wise %}
     <div class="table-responsive">
         <table class="table table-analytics table-hover mb-0">
             <thead>
-                <tr><th>Subject</th><th class="text-end">Lectures held</th><th class="text-end">Attended</th><th class="text-end">%</th></tr>
+                <tr><th>Subject</th><th class="text-end">Lectures held</th><th class="text-end">Attended</th><th class="text-end">%</th><th style="width:30%;">Insight</th></tr>
             </thead>
             <tbody>
                 {% for s in subject_wise %}
@@ -249,13 +723,29 @@
                     <td class="text-end">{{ s.held }}</td>
                     <td class="text-end">{{ s.attended }}</td>
                     <td class="text-end {% if s.pct >= 75 %}pct-good{% elif s.pct >= 50 %}pct-warn{% else %}pct-low{% endif %}">{{ s.pct|floatformat:2 }}%</td>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="progress-att flex-grow-1"><div class="bar {% if s.pct >= 75 %}good{% elif s.pct >= 50 %}warn{% else %}low{% endif %}" style="width:{{ s.pct }}%;"></div></div>
+                            <span class="small fw-semibold {% if s.pct >= 75 %}pct-good{% elif s.pct >= 50 %}pct-warn{% else %}pct-low{% endif %}">{{ s.attended }}/{{ s.held }}</span>
+                        </div>
+                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
+            <tfoot>
+                <tr class="total-row">
+                    <td>ALL SUBJECTS</td>
+                    <td class="text-end">{{ total_held }}</td>
+                    <td class="text-end">{{ total_attended }}</td>
+                    <td class="text-end {% if overall_pct >= 75 %}pct-good{% elif overall_pct >= 50 %}pct-warn{% else %}pct-low{% endif %}">{{ overall_pct|floatformat:2 }}%</td>
+                    <td><div class="progress-att"><div class="bar {% if overall_pct >= 75 %}good{% elif overall_pct >= 50 %}warn{% else %}low{% endif %}" style="width:{{ overall_pct }}%;"></div></div></td>
+                </tr>
+            </tfoot>
         </table>
     </div>
     {% else %}
-    <p class="text-center text-secondary py-5 mb-0">No subject-wise data yet.</p>
+    <p class="text-center text-secondary py-4 mb-0">No subject data for this selection.</p>
     {% endif %}
+</div>
 </div>
 {% endblock %}
