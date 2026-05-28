@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 source /home/LJIET/.virtualenvs/myenv/bin/activate
 git pull origin main
 python scripts/ensure_pythonanywhere_env.py
-python scripts/repair_sqlite_daily_risky_column.py
+python scripts/repair_sqlite_schema.py
 python manage.py migrate
 python manage.py show_database_path
 echo ""

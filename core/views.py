@@ -676,7 +676,14 @@ def get_faculty_user(request):
     """Current user's Faculty or None."""
     if not request.user.is_authenticated:
         return None
-    return getattr(request.user, 'faculty_profile', None)
+    try:
+        return getattr(request.user, 'faculty_profile', None)
+    except Exception as exc:
+        from django.db.utils import OperationalError
+
+        if isinstance(exc, OperationalError):
+            return None
+        raise
 
 
 def get_student_user(request):
