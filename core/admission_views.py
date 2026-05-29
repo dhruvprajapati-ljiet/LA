@@ -450,7 +450,7 @@ def _admission_drafts_queryset_for_excel_export(user):
     return qs.exclude(is_approved=True, is_active=False)
 
 
-def _admission_dashboard_redirect_with_filters(request, *, default_status: str = 'pending'):
+def _admission_dashboard_redirect_with_filters(request, *, default_status: str = 'all'):
     """Return to dashboard preserving GET filters after a POST action."""
     from urllib.parse import urlencode
 
@@ -459,7 +459,7 @@ def _admission_dashboard_redirect_with_filters(request, *, default_status: str =
         request.POST.get('redirect_status') or request.GET.get('status') or default_status
     ).strip().lower()
     if status not in {'pending', 'approved', 'all'}:
-        status = default_status if default_status in {'pending', 'approved', 'all'} else 'pending'
+        status = default_status if default_status in {'pending', 'approved', 'all'} else 'all'
     date_from = (request.POST.get('redirect_date_from') or request.GET.get('date_from') or '').strip()
     date_to = (request.POST.get('redirect_date_to') or request.GET.get('date_to') or '').strip()
     query = {'status': status}
@@ -978,9 +978,9 @@ def admission_dashboard(request):
             needs_password_setup = True
 
     q = (request.GET.get('q') or '').strip()
-    status = (request.GET.get('status') or 'pending').strip().lower()
+    status = (request.GET.get('status') or 'all').strip().lower()
     if status not in {'pending', 'approved', 'all'}:
-        status = 'pending'
+        status = 'all'
     date_from = (request.GET.get('date_from') or '').strip()
     date_to = (request.GET.get('date_to') or '').strip()
     if request.method == 'POST' and (request.POST.get('action') or '').strip() == 'set_draft_active':
@@ -1788,6 +1788,9 @@ def admission_required_fields_settings(request):
     """Admission portal: configure which SIF fields are mandatory (blue + validation)."""
     if err := _admission_guard(request):
         return err
+    if not _admission_can_manage_users(request.user):
+        messages.error(request, 'Only the main intake login can change required field settings.')
+        return redirect('core:admission_dashboard')
     ay = _admission_year_for_user(request.user)
     if not ay:
         messages.error(request, 'Your login is not linked to an admission intake.')
