@@ -1,8 +1,8 @@
 {# Expects: d, status_filter, search_q, date_from, date_to, admission_can_manage_users, is_pending (bool) #}
 {% if is_pending %}
 <td class="text-center">
-    <span class="badge bg-warning text-dark adm-status-badge">Pending</span>
-    <div class="adm-active-label adm-active-label--off mt-1">After approve</div>
+    {% include 'core/admission/includes/dashboard_approve_form.html' %}
+    <div class="small text-muted mt-1" style="font-size:0.65rem;line-height:1.2;">Active / Inactive after approve</div>
 </td>
 {% elif admission_can_manage_users %}
 <td class="text-center">

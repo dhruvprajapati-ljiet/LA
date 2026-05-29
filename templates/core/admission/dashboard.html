@@ -11,6 +11,8 @@
 .adm-active-label--on { color: #15803d; }
 .adm-active-label--off { color: #94a3b8; }
 .adm-status-badge { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
+.adm-approve-btn { font-weight: 700; min-height: 2.35rem; white-space: nowrap; }
+.adm-approve-form { min-width: 5.5rem; }
 </style>
 {% endblock %}
 {% block content %}
@@ -104,7 +106,7 @@
                         <th scope="col">Faculty</th>
                         <th scope="col">Date</th>
                         <th scope="col" class="text-center" style="width:6.5rem;">Status</th>
-                        <th scope="col" class="text-center" style="width:7rem;">Active</th>
+                        <th scope="col" class="text-center" style="width:8rem;">Approve / Active</th>
                         <th scope="col" class="text-end">Actions</th>
                     </tr>
                 </thead>
@@ -144,16 +146,6 @@
                                 <a href="{% url 'core:admission_draft_print' d.pk %}" class="adm-action-btn adm-action-btn--print" target="_blank" rel="noopener"><i class="fas fa-print"></i>Print</a>
                                 <a href="{% url 'core:admission_draft_pdf' d.pk %}" class="adm-action-btn adm-action-btn--pdf report-export-busy" title="Download PDF" data-report-export-title="Generating PDF…" data-report-export-detail="Building this student’s SIF PDF. Please keep this tab open until the download starts."><i class="fas fa-file-pdf"></i></a>
                                 {% if item.approval_state == 'pending' %}
-                                <form method="post" class="d-inline">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="action" value="approve_draft">
-                                    <input type="hidden" name="draft_id" value="{{ d.pk }}">
-                                    <input type="hidden" name="redirect_q" value="{{ search_q }}">
-                                    <input type="hidden" name="redirect_status" value="{{ status_filter }}">
-                                    <input type="hidden" name="redirect_date_from" value="{{ date_from }}">
-                                    <input type="hidden" name="redirect_date_to" value="{{ date_to }}">
-                                    <button type="submit" class="adm-action-btn adm-action-btn--edit" title="Approve and move to protected history"><i class="fas fa-check-circle"></i>Approve</button>
-                                </form>
                                 <a href="{% url 'core:admission_draft_delete' d.pk %}" class="adm-action-btn adm-action-btn--delete"><i class="fas fa-trash-alt"></i>Delete</a>
                                 {% else %}
                                 <a href="{% url 'core:admission_draft_delete' d.pk %}" class="adm-action-btn adm-action-btn--delete" title="Delete this approved record"><i class="fas fa-trash-alt"></i>Delete</a>
@@ -176,7 +168,7 @@
 <div class="card adm-card mb-4">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span><i class="fas fa-list me-2"></i>Recent drafts (no password)</span>
-        <span class="small text-muted">Active / Inactive appears after <strong>Approve</strong> — filter <strong>Approved</strong> to toggle</span>
+        <span class="small text-muted">Use green <strong>Approve</strong> — then Active / Inactive toggle appears (or filter <strong>Approved</strong>)</span>
     </div>
     <div class="card-body p-0 adm-table-wrap">
         <div class="table-responsive">
@@ -188,7 +180,7 @@
                         <th scope="col">Name</th>
                         <th scope="col">Faculty</th>
                         <th scope="col">Date</th>
-                        <th scope="col" class="text-center" style="width:7rem;">Active</th>
+                        <th scope="col" class="text-center" style="width:8rem;">Approve</th>
                         <th scope="col" class="text-end">Actions</th>
                     </tr>
                 </thead>
@@ -211,7 +203,9 @@
                         </td>
                         <td class="small text-muted">{{ d.faculty_name|default:"—" }}</td>
                         <td class="small text-muted" style="color:#64748b;">{{ d.updated_at|date:"d M Y, H:i" }}</td>
-                        {% include 'core/admission/includes/dashboard_active_cell.html' with is_pending=True %}
+                        <td class="text-center">
+                            {% include 'core/admission/includes/dashboard_approve_form.html' %}
+                        </td>
                         <td class="text-end">
                             <div class="adm-actions">
                                 <a href="{% url 'core:admission_draft_edit' d.pk %}" class="adm-action-btn adm-action-btn--edit"><i class="fas fa-pen"></i>Edit</a>
@@ -221,18 +215,6 @@
                                    title="Download PDF"
                                    data-report-export-title="Generating PDF…"
                                    data-report-export-detail="Building this student’s SIF PDF. Please keep this tab open until the download starts."><i class="fas fa-file-pdf"></i></a>
-                                <form method="post" class="d-inline">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="action" value="approve_draft">
-                                    <input type="hidden" name="draft_id" value="{{ d.pk }}">
-                                    <input type="hidden" name="redirect_q" value="{{ search_q }}">
-                                    <input type="hidden" name="redirect_status" value="{{ status_filter }}">
-                                    <input type="hidden" name="redirect_date_from" value="{{ date_from }}">
-                                    <input type="hidden" name="redirect_date_to" value="{{ date_to }}">
-                                    <button type="submit" class="adm-action-btn adm-action-btn--edit" title="Approve and move to protected history">
-                                        <i class="fas fa-check-circle"></i>Approve
-                                    </button>
-                                </form>
                                 <a href="{% url 'core:admission_draft_delete' d.pk %}" class="adm-action-btn adm-action-btn--delete"><i class="fas fa-trash-alt"></i>Delete</a>
                             </div>
                         </td>

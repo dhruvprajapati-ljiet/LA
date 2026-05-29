@@ -1033,7 +1033,7 @@ def admission_dashboard(request):
         q_after = (request.POST.get('redirect_q') or request.GET.get('q') or '').strip()
         date_from_after = (request.POST.get('redirect_date_from') or request.GET.get('date_from') or '').strip()
         date_to_after = (request.POST.get('redirect_date_to') or request.GET.get('date_to') or '').strip()
-        query_after = {'status': 'approved'}
+        query_after = {'status': 'all'}
         if q_after:
             query_after['q'] = q_after
         if date_from_after:
