@@ -21916,6 +21916,115 @@ def _risk_daily_rows_for_students_upto(dept, mentorship_students, selected_date)
     return rows
 
 
+def _risk_format_saved_at(dt):
+    """Local date/time string for daily risky save stamp (UI + Excel)."""
+    if not dt:
+        return ''
+    return timezone.localtime(dt).strftime('%d-%b-%Y %H:%M')
+
+
+def _daily_export_scope_from_request(request):
+    """Admin/faculty daily Excel: overall = up to selected date; individual = that date only."""
+    raw = (request.GET.get('date_scope') or 'overall').strip().lower()
+    return 'individual' if raw == 'individual' else 'overall'
+
+
+def _parse_combined_call_duration(raw):
+    """
+    Parse one duration string into (minutes, seconds).
+    Accepts: 5:30, 5:3, 5m 30s, 5 min 30 sec, or 5 (minutes only).
+    """
+    text = (raw or '').strip().lower()
+    if not text:
+        return None, None
+    m = re.match(r'^(\d+)\s*:\s*(\d+)\s*$', text)
+    if m:
+        mins = max(0, min(int(m.group(1)), 32767))
+        secs = max(0, min(int(m.group(2)), 59))
+        return mins, secs
+    m = re.match(
+        r'^(\d+)\s*m(?:in(?:ute)?s?)?\s+(\d+)\s*s(?:ec(?:ond)?s?)?\s*$',
+        text,
+    )
+    if m:
+        mins = max(0, min(int(m.group(1)), 32767))
+        secs = max(0, min(int(m.group(2)), 59))
+        return mins, secs
+    if re.match(r'^\d+$', text):
+        return max(0, min(int(text), 32767)), 0
+    return None, None
+
+
+def _format_call_duration_display(lg):
+    """Show stored duration as mm:ss for the form (e.g. 5:30)."""
+    if not lg:
+        return ''
+    mins = lg.duration_minutes
+    secs = lg.duration_seconds
+    if mins is None and secs is None:
+        return ''
+    mins = 0 if mins is None else mins
+    secs = 0 if secs is None else secs
+    if secs or mins:
+        return f'{mins}:{secs:02d}'
+    return ''
+
+
+def _risk_daily_log_duration_display(lg):
+    """Excel: single call duration column (same mm:ss style)."""
+    return _format_call_duration_display(lg)
+
+
+def _parse_risk_call_duration(request):
+    """Parse call duration from one combined field (daily) or minutes-only (intro)."""
+    combined = (request.POST.get('call_duration') or '').strip()
+    if combined:
+        return _parse_combined_call_duration(combined)
+    duration_minutes = None
+    duration_seconds = None
+    dm_raw = (request.POST.get('duration_minutes') or '').strip()
+    if dm_raw:
+        try:
+            duration_minutes = max(0, min(int(float(dm_raw)), 32767))
+        except ValueError:
+            duration_minutes = None
+    return duration_minutes, duration_seconds
+
+
+def _risk_daily_log_remarks_cells(lg):
+    if not lg:
+        return '', ''
+    fac = (lg.faculty_remarks or '').strip()
+    par = (lg.parent_remarks or '').strip()
+    if not fac and (lg.remarks or '').strip():
+        fac = (lg.remarks or '').strip()
+    return fac, par
+
+
+def _risk_daily_rows_for_export(dept, mentorship_students, selected_date, date_scope):
+    if date_scope == 'individual':
+        return _risk_daily_rows_for_students(dept, mentorship_students, selected_date)
+    return _risk_daily_rows_for_students_upto(dept, mentorship_students, selected_date)
+
+
+def _risk_student_info_list_url(kind, *, is_admin=False):
+    """List-page route after save (daily risky has its own sidebar URL)."""
+    if kind == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
+        if is_admin:
+            return 'core:admin_daily_risk_student_info'
+        return 'core:faculty_daily_risk_student_info'
+    if is_admin:
+        return 'core:admin_risk_student_info'
+    return 'core:faculty_risk_student_info'
+
+
+def _redirect_risk_student_info_after_save(kind, next_qs='', *, is_admin=False):
+    base = reverse(_risk_student_info_list_url(kind, is_admin=is_admin))
+    if next_qs:
+        return redirect(f'{base}?{next_qs}')
+    return redirect(base)
+
+
 def _risk_student_info_build_context(
     request,
     dept,
@@ -22100,6 +22209,7 @@ def _risk_student_info_build_context(
         'risk_session_key': risk_session_key,
         'att_risk_min_pct': float(attendance_risk_min_percent(dept)),
         'selected_risk_date': selected_risk_date,
+        'daily_export_scope': _daily_export_scope_from_request(request),
     }
 
 
@@ -22145,18 +22255,14 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
             except ValueError:
                 pass
 
-    remarks = (request.POST.get('remarks') or '').strip()
     mentor_f = student.mentor
     if not mentor_f:
         return False, q_fallback, False
 
-    duration_minutes = None
-    dm_raw = (request.POST.get('duration_minutes') or '').strip()
-    if dm_raw:
-        try:
-            duration_minutes = max(0, min(int(float(dm_raw)), 32767))
-        except ValueError:
-            duration_minutes = None
+    duration_minutes, duration_seconds = _parse_risk_call_duration(request)
+    remarks = (request.POST.get('remarks') or '').strip()
+    faculty_remarks = (request.POST.get('faculty_remarks') or '').strip()
+    parent_remarks = (request.POST.get('parent_remarks') or '').strip()
 
     if kind == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
         intro_ph = RiskStudentMentorLog.PHASE_INTRODUCTION_CALL
@@ -22173,7 +22279,10 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
                 'call_date': call_date,
                 'call_time': call_time,
                 'duration_minutes': duration_minutes,
+                'duration_seconds': None,
                 'remarks': remarks,
+                'faculty_remarks': '',
+                'parent_remarks': '',
             },
         )
         return True, q_fallback, False
@@ -22255,11 +22364,14 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
                 'department': dept,
                 'faculty': mentor_f,
                 'week_index': None,
-                'duration_minutes': None,
+                'duration_minutes': duration_minutes,
+                'duration_seconds': duration_seconds,
                 'contact_person': contact_person,
                 'call_date': call_date,
                 'call_time': call_time,
-                'remarks': remarks,
+                'remarks': '',
+                'faculty_remarks': faculty_remarks,
+                'parent_remarks': parent_remarks,
             },
         )
     else:
@@ -22290,7 +22402,7 @@ def _risk_student_info_daily_fill_sheet(
     line1 = f'{dept.name} · Daily risky student information · upto {selected_date:%d-%b-%Y}'
     if mentor_label:
         line1 = f'{line1} · {mentor_label}'
-    ws.merge_cells('A1:M1')
+    ws.merge_cells('A1:P1')
     c1 = ws.cell(row=1, column=1, value=line1)
     c1.font = Font(bold=True, size=13)
     c1.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
@@ -22298,7 +22410,8 @@ def _risk_student_info_daily_fill_sheet(
 
     headers = [
         'Student name', 'Roll', 'Div', 'Mentor', 'Lecture date', 'Week No.', 'Lecture time',
-        'Subject', 'Contact person', 'Date of call', 'Time', 'Remarks', 'Status',
+        'Subject', 'Contact person', 'Date of call', 'Time', 'Call duration (min:sec)',
+        'Faculty remarks', 'Parent remarks', 'Status', 'Saved at',
     ]
     thin_side = Side(style='thin', color='A8A8A8')
     thin = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
@@ -22312,6 +22425,7 @@ def _risk_student_info_daily_fill_sheet(
     rr = 3
     for r in rows:
         lg = log_map.get((r['student_id'], r['daily_key']))
+        fac_rem, par_rem = _risk_daily_log_remarks_cells(lg)
         vals = [
             r['name'],
             r['roll'],
@@ -22324,14 +22438,17 @@ def _risk_student_info_daily_fill_sheet(
             lg.contact_person if lg else '',
             lg.call_date.strftime('%d-%b-%Y') if lg and lg.call_date else '',
             lg.call_time.strftime('%H:%M') if lg and lg.call_time else '',
-            (lg.remarks or '') if lg else '',
+            _risk_daily_log_duration_display(lg),
+            fac_rem,
+            par_rem,
             'Saved' if lg else 'Not saved',
+            _risk_format_saved_at(lg.updated_at) if lg else '',
         ]
         for ci, val in enumerate(vals, start=1):
             cc = ws.cell(row=rr, column=ci, value=val)
             cc.border = thin
             cc.alignment = Alignment(
-                horizontal='left' if ci in (1, 4, 7, 8, 12) else 'center',
+                horizontal='left' if ci in (1, 4, 7, 8, 13, 14) else 'center',
                 vertical='center',
                 wrap_text=True,
             )
@@ -22340,19 +22457,26 @@ def _risk_student_info_daily_fill_sheet(
     if rr == 3:
         ws.cell(row=3, column=1, value='No daily risky rows found up to selected date.')
 
-    widths = [24, 10, 8, 14, 14, 10, 16, 24, 14, 14, 10, 28, 10]
+    widths = [24, 10, 8, 14, 14, 10, 16, 24, 14, 14, 10, 14, 26, 26, 10, 18]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
 
     ws.freeze_panes = 'A3'
 
 
-def _risk_student_info_daily_workbook_bytes(dept, mentorship_students, selected_date, mentor_label='') -> bytes:
+def _risk_student_info_daily_workbook_bytes(
+    dept,
+    mentorship_students,
+    selected_date,
+    mentor_label='',
+    *,
+    date_scope='overall',
+) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = 'Daily_risk'
     week_no_by_date = _risk_daily_week_no_map_upto_date(dept, selected_date)
-    rows = _risk_daily_rows_for_students_upto(dept, mentorship_students, selected_date)
+    rows = _risk_daily_rows_for_export(dept, mentorship_students, selected_date, date_scope)
     _risk_student_info_daily_fill_sheet_rows(
         ws,
         dept,
@@ -22360,6 +22484,7 @@ def _risk_student_info_daily_workbook_bytes(dept, mentorship_students, selected_
         selected_date,
         mentor_label=mentor_label,
         week_no_by_date=week_no_by_date,
+        date_scope=date_scope,
     )
     bio = BytesIO()
     wb.save(bio)
@@ -22372,14 +22497,20 @@ def _risk_student_info_daily_datewise_workbook_bytes(
     selected_date,
     *,
     mentor_label='',
+    date_scope='overall',
 ) -> bytes:
-    rows = _risk_daily_rows_for_students_upto(dept, mentorship_students, selected_date)
+    rows = _risk_daily_rows_for_export(dept, mentorship_students, selected_date, date_scope)
     week_no_by_date = _risk_daily_week_no_map_upto_date(dept, selected_date)
     wb = Workbook()
     ws0 = wb.active
     if not rows:
         ws0.title = 'Date_wise'
-        ws0.cell(row=1, column=1, value='No daily risky rows found up to selected date.')
+        empty_msg = (
+            f'No daily risky rows found for {selected_date:%d-%b-%Y}.'
+            if date_scope == 'individual'
+            else 'No daily risky rows found up to selected date.'
+        )
+        ws0.cell(row=1, column=1, value=empty_msg)
     else:
         grouped = defaultdict(list)
         for r in rows:
@@ -22394,6 +22525,7 @@ def _risk_student_info_daily_datewise_workbook_bytes(
             first,
             mentor_label=mentor_label,
             week_no_by_date=week_no_by_date,
+            date_scope=date_scope,
         )
         for d in dates[1:]:
             nm = d.strftime('%d-%b-%y')[:31]
@@ -22407,6 +22539,7 @@ def _risk_student_info_daily_datewise_workbook_bytes(
                 d,
                 mentor_label=mentor_label,
                 week_no_by_date=week_no_by_date,
+                date_scope=date_scope,
             )
     bio = BytesIO()
     wb.save(bio)
@@ -22421,6 +22554,7 @@ def _risk_student_info_daily_fill_sheet_rows(
     *,
     mentor_label='',
     week_no_by_date=None,
+    date_scope='overall',
 ):
     log_qs = RiskStudentMentorLog.objects.filter(
         department=dept,
@@ -22429,10 +22563,13 @@ def _risk_student_info_daily_fill_sheet_rows(
         subject_name__in=[r['daily_key'] for r in rows] if rows else [],
     )
     log_map = {(lg.student_id, lg.subject_name or ''): lg for lg in log_qs}
-    line1 = f'{dept.name} · Daily risky student information · {for_date:%d-%b-%Y}'
+    if date_scope == 'individual':
+        line1 = f'{dept.name} · Daily risky student information · {for_date:%d-%b-%Y} (this date only)'
+    else:
+        line1 = f'{dept.name} · Daily risky student information · upto {for_date:%d-%b-%Y}'
     if mentor_label:
         line1 = f'{line1} · {mentor_label}'
-    ws.merge_cells('A1:M1')
+    ws.merge_cells('A1:P1')
     c1 = ws.cell(row=1, column=1, value=line1)
     c1.font = Font(bold=True, size=13)
     c1.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
@@ -22440,7 +22577,8 @@ def _risk_student_info_daily_fill_sheet_rows(
 
     headers = [
         'Student name', 'Roll', 'Div', 'Mentor', 'Lecture date', 'Week No.', 'Lecture time',
-        'Subject', 'Contact person', 'Date of call', 'Time', 'Remarks', 'Status',
+        'Subject', 'Contact person', 'Date of call', 'Time', 'Call duration (min:sec)',
+        'Faculty remarks', 'Parent remarks', 'Status', 'Saved at',
     ]
     thin_side = Side(style='thin', color='A8A8A8')
     thin = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
@@ -22453,6 +22591,7 @@ def _risk_student_info_daily_fill_sheet_rows(
     rr = 3
     for r in rows:
         lg = log_map.get((r['student_id'], r['daily_key']))
+        fac_rem, par_rem = _risk_daily_log_remarks_cells(lg)
         vals = [
             r['name'],
             r['roll'],
@@ -22465,19 +22604,22 @@ def _risk_student_info_daily_fill_sheet_rows(
             lg.contact_person if lg else '',
             lg.call_date.strftime('%d-%b-%Y') if lg and lg.call_date else '',
             lg.call_time.strftime('%H:%M') if lg and lg.call_time else '',
-            (lg.remarks or '') if lg else '',
+            _risk_daily_log_duration_display(lg),
+            fac_rem,
+            par_rem,
             'Saved' if lg else 'Not saved',
+            _risk_format_saved_at(lg.updated_at) if lg else '',
         ]
         for ci, val in enumerate(vals, start=1):
             cc = ws.cell(row=rr, column=ci, value=val)
             cc.border = thin
             cc.alignment = Alignment(
-                horizontal='left' if ci in (1, 4, 7, 8, 12) else 'center',
+                horizontal='left' if ci in (1, 4, 7, 8, 13, 14) else 'center',
                 vertical='center',
                 wrap_text=True,
             )
         rr += 1
-    widths = [24, 10, 8, 14, 14, 10, 16, 24, 14, 14, 10, 28, 10]
+    widths = [24, 10, 8, 14, 14, 10, 16, 24, 14, 14, 10, 14, 26, 26, 10, 18]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
     ws.freeze_panes = 'A3'
@@ -22608,7 +22750,7 @@ def faculty_risk_student_info_excel(request):
         att_ts = int(latest_att.timestamp()) if latest_att else 0
         log_ts = int(latest_log.timestamp()) if latest_log else 0
         cache_key = (
-            f'risk_daily_excel:faculty:v1:dept:{dept.id}:f:{faculty.id}:d:{selected_risk_date.isoformat()}'
+            f'risk_daily_excel:faculty:v5:dept:{dept.id}:f:{faculty.id}:d:{selected_risk_date.isoformat()}'
             f':a:{att_ts}:l:{log_ts}'
         )
         cached = cache.get(cache_key)
@@ -22743,6 +22885,7 @@ def admin_risk_student_info_excel(request):
         export_kind = (request.GET.get('export_kind') or 'facultywise').strip().lower()
         if export_kind not in {'facultywise', 'datewise'}:
             export_kind = 'facultywise'
+        date_scope = _daily_export_scope_from_request(request)
         risk_date_raw = (request.GET.get('risk_date') or '').strip()
         try:
             selected_risk_date = datetime.strptime(risk_date_raw, '%Y-%m-%d').date()
@@ -22767,10 +22910,11 @@ def admin_risk_student_info_excel(request):
             )
             suffix = 'combined'
             mentor_lbl = 'All mentors (combined)'
+        att_filter = {'date': selected_risk_date} if date_scope == 'individual' else {'date__lte': selected_risk_date}
         latest_att = (
             FacultyAttendance.objects.filter(
-                date__lte=selected_risk_date,
                 faculty__department=dept,
+                **att_filter,
             ).aggregate(last=Max('updated_at')).get('last')
         )
         latest_log = (
@@ -22782,22 +22926,28 @@ def admin_risk_student_info_excel(request):
         att_ts = int(latest_att.timestamp()) if latest_att else 0
         log_ts = int(latest_log.timestamp()) if latest_log else 0
         cache_key = (
-            f'risk_daily_excel:admin:v3:dept:{dept.id}:scope:{getattr(scope, "id", 0)}:kind:{export_kind}:'
-            f'd:{selected_risk_date.isoformat()}:a:{att_ts}:l:{log_ts}'
+            f'risk_daily_excel:admin:v8:dept:{dept.id}:scope:{getattr(scope, "id", 0)}:kind:{export_kind}:'
+            f'scope:{date_scope}:d:{selected_risk_date.isoformat()}:a:{att_ts}:l:{log_ts}'
         )
         cached = cache.get(cache_key)
         if isinstance(cached, (bytes, bytearray)):
             data = bytes(cached)
             safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
+            scope_tag = 'day' if date_scope == 'individual' else 'upto'
             fname = (
-                f'Daily_Risk_Student_Info_{safe_dept}_{selected_risk_date:%Y-%m-%d}_{suffix}_{export_kind}.xlsx'
+                f'Daily_Risk_Student_Info_{safe_dept}_{selected_risk_date:%Y-%m-%d}_{suffix}_'
+                f'{export_kind}_{scope_tag}.xlsx'
             )
             resp = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
             resp['Content-Disposition'] = f'attachment; filename="{fname}"'
             return resp
         if scope:
             data = _risk_student_info_daily_workbook_bytes(
-                dept, mentee_students, selected_risk_date, mentor_label=mentor_lbl
+                dept,
+                mentee_students,
+                selected_risk_date,
+                mentor_label=mentor_lbl,
+                date_scope=date_scope,
             )
         else:
             if export_kind == 'datewise':
@@ -22806,12 +22956,15 @@ def admin_risk_student_info_excel(request):
                     mentee_students,
                     selected_risk_date,
                     mentor_label=mentor_lbl,
+                    date_scope=date_scope,
                 )
             else:
                 wb = Workbook()
                 default_ws = wb.active
                 wb.remove(default_ws)
-                rows_all = _risk_daily_rows_for_students_upto(dept, mentee_students, selected_risk_date)
+                rows_all = _risk_daily_rows_for_export(
+                    dept, mentee_students, selected_risk_date, date_scope
+                )
                 student_by_id = {s.id: s for s in mentee_students}
                 rows_by_mentor = defaultdict(list)
                 for r in rows_all:
@@ -22840,6 +22993,7 @@ def admin_risk_student_info_excel(request):
                         selected_risk_date,
                         mentor_label=f'Mentor: {mentor_sheet_label}',
                         week_no_by_date=week_no_by_date,
+                        date_scope=date_scope,
                     )
                 if not wb.sheetnames:
                     ws = wb.create_sheet('Daily_risk')
@@ -22849,8 +23003,10 @@ def admin_risk_student_info_excel(request):
                 data = bio.getvalue()
         cache.set(cache_key, bytes(data), timeout=900)
         safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
+        scope_tag = 'day' if date_scope == 'individual' else 'upto'
         fname = (
-            f'Daily_Risk_Student_Info_{safe_dept}_{selected_risk_date:%Y-%m-%d}_{suffix}_{export_kind}.xlsx'
+            f'Daily_Risk_Student_Info_{safe_dept}_{selected_risk_date:%Y-%m-%d}_{suffix}_'
+            f'{export_kind}_{scope_tag}.xlsx'
         )
         resp = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         resp['Content-Disposition'] = f'attachment; filename="{fname}"'
@@ -22955,10 +23111,10 @@ def faculty_risk_student_info_save(request):
     if not faculty:
         return redirect('accounts:logout')
     dept = get_faculty_working_department(request)
+    k = request.POST.get('kind', '')
     if not dept:
         messages.error(request, 'No department context.')
-        return redirect(reverse('core:faculty_risk_student_info'))
-    k = request.POST.get('kind', '')
+        return _redirect_risk_student_info_after_save(k)
     if k == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
         blocked = _faculty_portal_guard_redirect(request, 'faculty_daily_risk_student_info')
     else:
@@ -22970,14 +23126,12 @@ def faculty_risk_student_info_save(request):
     ok, q, sif_synced = _risk_student_info_save_commit(request, dept, m_ids)
     if not ok:
         err = 'Invalid student, mentee, or subject/week for this save.'
-        k = request.POST.get('kind', '')
         if k == RiskStudentMentorLog.KIND_MARKS_SUBJECT:
             err = 'Invalid student or not an at-risk marks row for this student in the selected phase.'
         elif k == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
             err = 'Invalid student or this mentee is not assigned to you.'
         messages.error(request, err)
-        url = f'{reverse("core:faculty_risk_student_info")}?{q}' if q else reverse('core:faculty_risk_student_info')
-        return redirect(url)
+        return _redirect_risk_student_info_after_save(k, q)
 
     messages.success(request, 'Saved contact log.')
     if sif_synced:
@@ -22986,9 +23140,7 @@ def faculty_risk_student_info_save(request):
             'The same contact details were also written to this student’s SIF phone-call pages (less attendance / poor marks), in order across the relevant sheets.',
         )
     q = request.POST.get('next_qs') or ''
-    if q:
-        return redirect(f'{reverse("core:faculty_risk_student_info")}?{q}')
-    return redirect(reverse('core:faculty_risk_student_info'))
+    return _redirect_risk_student_info_after_save(k, q)
 
 
 @login_required
@@ -22997,10 +23149,10 @@ def admin_risk_student_info_save(request):
     if not user_can_admin(request):
         return redirect('accounts:role_redirect')
     dept = get_admin_department(request)
+    k = (request.POST.get('kind') or '').strip()
     if not dept:
         messages.error(request, 'No department selected.')
-        return redirect(reverse('core:admin_risk_student_info'))
-    k = (request.POST.get('kind') or '').strip()
+        return _redirect_risk_student_info_after_save(k, is_admin=True)
     if k == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
         blocked = _admin_daily_risk_student_features_guard_redirect(request)
     else:
@@ -23022,7 +23174,7 @@ def admin_risk_student_info_save(request):
         )
     else:
         messages.error(request, 'Invalid faculty context.')
-        return redirect(reverse('core:admin_risk_student_info'))
+        return _redirect_risk_student_info_after_save(kind, is_admin=True)
 
     ok, q, sif_synced = _risk_student_info_save_commit(request, dept, m_ids)
     if not ok:
@@ -23030,8 +23182,7 @@ def admin_risk_student_info_save(request):
             request,
             'Could not save. Check student belongs to the selected faculty mentees and week/subject are valid.',
         )
-        url = f'{reverse("core:admin_risk_student_info")}?{q}' if q else reverse('core:admin_risk_student_info')
-        return redirect(url)
+        return _redirect_risk_student_info_after_save(kind, q, is_admin=True)
 
     messages.success(request, 'Saved contact log.')
     if sif_synced:
@@ -23040,9 +23191,7 @@ def admin_risk_student_info_save(request):
             'The same contact details were also written to this student’s SIF phone-call pages (less attendance / poor marks), in order across the relevant sheets.',
         )
     q = request.POST.get('next_qs') or ''
-    if q:
-        return redirect(f'{reverse("core:admin_risk_student_info")}?{q}')
-    return redirect(reverse('core:admin_risk_student_info'))
+    return _redirect_risk_student_info_after_save(kind, q, is_admin=True)
 
 
 @login_required

@@ -23,6 +23,11 @@ DEFAULTS = {
     'DEBUG': 'False',
 }
 
+# Remove wrong host casing if present (causes CSRF / DisallowedHost issues)
+ALLOWED_HOSTS_FIX = {
+    'LJIET.pythonanywhere.com': 'ljiet.pythonanywhere.com',
+}
+
 # Fix common typo: uppercase hostname does not match ljiet.pythonanywhere.com
 ALLOWED_HOSTS_FIX = {
     'LJIET.pythonanywhere.com': 'ljiet.pythonanywhere.com',

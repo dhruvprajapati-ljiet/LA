@@ -10,6 +10,7 @@
 .adm-active-label { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
 .adm-active-label--on { color: #15803d; }
 .adm-active-label--off { color: #94a3b8; }
+.adm-status-badge { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
 </style>
 {% endblock %}
 {% block content %}
@@ -86,9 +87,12 @@
     </div>
 </div>
 
-{% if show_pending_section %}
+{% if show_combined_table %}
 <div class="card adm-card mb-4">
-    <div class="card-header"><i class="fas fa-list me-2"></i>Recent drafts (no password)</div>
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span><i class="fas fa-list me-2"></i>All drafts (pending + approved)</span>
+        <span class="small text-muted">Active / Inactive applies to <strong>approved</strong> rows (Excel export)</span>
+    </div>
     <div class="card-body p-0 adm-table-wrap">
         <div class="table-responsive">
             <table class="table adm-dashboard-table table-hover align-middle mb-0">
@@ -99,6 +103,92 @@
                         <th scope="col">Name</th>
                         <th scope="col">Faculty</th>
                         <th scope="col">Date</th>
+                        <th scope="col" class="text-center" style="width:6.5rem;">Status</th>
+                        <th scope="col" class="text-center" style="width:7rem;">Active</th>
+                        <th scope="col" class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in combined_drafts %}
+                    {% with d=item.draft %}
+                    <tr class="adm-row-data{% if item.approval_state == 'approved' and not d.is_active %} adm-row-inactive{% endif %}">
+                        <td class="text-center text-muted small fw-semibold">{{ forloop.counter }}</td>
+                        <td><span class="adm-merit-pill">{{ d.merit_number }}</span></td>
+                        <td class="fw-semibold text-slate-800" style="color:#1e293b;">
+                            {{ d.student_name }}
+                            {% if admission_can_manage_users %}
+                            <div class="mt-1 w-100">
+                                <span class="badge {% if admission_year.sif_page_1_locked %}bg-danger{% else %}bg-success{% endif %}">P1</span>
+                                <span class="badge {% if admission_year.sif_page_2_locked %}bg-danger{% else %}bg-success{% endif %}">P2</span>
+                                <span class="badge {% if admission_year.sif_page_3_locked %}bg-danger{% else %}bg-success{% endif %}">P3</span>
+                                <span class="badge {% if admission_year.sif_page_4_locked %}bg-danger{% else %}bg-success{% endif %}">P4</span>
+                                <span class="badge {% if admission_year.sif_page_5_locked %}bg-danger{% else %}bg-success{% endif %}">P5</span>
+                            </div>
+                            {% endif %}
+                        </td>
+                        <td class="small text-muted">{{ d.faculty_name|default:"—" }}</td>
+                        <td class="small text-muted" style="color:#64748b;">
+                            {% if item.approval_state == 'approved' and d.approved_at %}{{ d.approved_at|date:"d M Y, H:i" }}{% else %}{{ d.updated_at|date:"d M Y, H:i" }}{% endif %}
+                        </td>
+                        <td class="text-center">
+                            {% if item.approval_state == 'approved' %}
+                            <span class="badge bg-success adm-status-badge">Approved</span>
+                            {% else %}
+                            <span class="badge bg-warning text-dark adm-status-badge">Pending</span>
+                            {% endif %}
+                        </td>
+                        {% include 'core/admission/includes/dashboard_active_cell.html' with is_pending=item.is_pending %}
+                        <td class="text-end">
+                            <div class="adm-actions">
+                                <a href="{% url 'core:admission_draft_edit' d.pk %}" class="adm-action-btn adm-action-btn--edit"><i class="fas fa-pen"></i>Edit</a>
+                                <a href="{% url 'core:admission_draft_print' d.pk %}" class="adm-action-btn adm-action-btn--print" target="_blank" rel="noopener"><i class="fas fa-print"></i>Print</a>
+                                <a href="{% url 'core:admission_draft_pdf' d.pk %}" class="adm-action-btn adm-action-btn--pdf report-export-busy" title="Download PDF" data-report-export-title="Generating PDF…" data-report-export-detail="Building this student’s SIF PDF. Please keep this tab open until the download starts."><i class="fas fa-file-pdf"></i></a>
+                                {% if item.approval_state == 'pending' %}
+                                <form method="post" class="d-inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="approve_draft">
+                                    <input type="hidden" name="draft_id" value="{{ d.pk }}">
+                                    <input type="hidden" name="redirect_q" value="{{ search_q }}">
+                                    <input type="hidden" name="redirect_status" value="{{ status_filter }}">
+                                    <input type="hidden" name="redirect_date_from" value="{{ date_from }}">
+                                    <input type="hidden" name="redirect_date_to" value="{{ date_to }}">
+                                    <button type="submit" class="adm-action-btn adm-action-btn--edit" title="Approve and move to protected history"><i class="fas fa-check-circle"></i>Approve</button>
+                                </form>
+                                <a href="{% url 'core:admission_draft_delete' d.pk %}" class="adm-action-btn adm-action-btn--delete"><i class="fas fa-trash-alt"></i>Delete</a>
+                                {% else %}
+                                <a href="{% url 'core:admission_draft_delete' d.pk %}" class="adm-action-btn adm-action-btn--delete" title="Delete this approved record"><i class="fas fa-trash-alt"></i>Delete</a>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endwith %}
+                    {% empty %}
+                    <tr>
+                        <td colspan="8" class="text-center adm-empty-state">No drafts found.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% elif show_pending_section %}
+<div class="card adm-card mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span><i class="fas fa-list me-2"></i>Recent drafts (no password)</span>
+        <span class="small text-muted">Active / Inactive appears after <strong>Approve</strong> — filter <strong>Approved</strong> to toggle</span>
+    </div>
+    <div class="card-body p-0 adm-table-wrap">
+        <div class="table-responsive">
+            <table class="table adm-dashboard-table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col" class="text-center" style="width:3.5rem;">Sr.</th>
+                        <th scope="col">Merit</th>
+                        <th scope="col">Name</th>
+                        <th scope="col">Faculty</th>
+                        <th scope="col">Date</th>
+                        <th scope="col" class="text-center" style="width:7rem;">Active</th>
                         <th scope="col" class="text-end">Actions</th>
                     </tr>
                 </thead>
@@ -121,6 +211,7 @@
                         </td>
                         <td class="small text-muted">{{ d.faculty_name|default:"—" }}</td>
                         <td class="small text-muted" style="color:#64748b;">{{ d.updated_at|date:"d M Y, H:i" }}</td>
+                        {% include 'core/admission/includes/dashboard_active_cell.html' with is_pending=True %}
                         <td class="text-end">
                             <div class="adm-actions">
                                 <a href="{% url 'core:admission_draft_edit' d.pk %}" class="adm-action-btn adm-action-btn--edit"><i class="fas fa-pen"></i>Edit</a>
@@ -148,7 +239,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="6" class="text-center adm-empty-state">No pending drafts.</td>
+                        <td colspan="7" class="text-center adm-empty-state">No pending drafts.</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -183,7 +274,7 @@
     </div>
 </div>
 {% else %}
-{% if show_approved_section %}
+{% if show_approved_section and not show_combined_table %}
 <div class="card adm-card{% if show_pending_section %} mt-4{% endif %}">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span><i class="fas fa-archive me-2"></i>Approved history</span>
@@ -200,9 +291,7 @@
                         <th scope="col">Name</th>
                         <th scope="col">Faculty</th>
                         <th scope="col">Date</th>
-                        {% if admission_can_manage_users %}
                         <th scope="col" class="text-center" style="width:7rem;">Active</th>
-                        {% endif %}
                         <th scope="col" class="text-end">Actions</th>
                     </tr>
                 </thead>
@@ -228,29 +317,7 @@
                             {% if d.faculty_name %}<div>by {{ d.faculty_name }}</div>
                             {% elif d.approved_by %}<div>by {{ d.approved_by.username }}</div>{% endif %}
                         </td>
-                        {% if admission_can_manage_users %}
-                        <td class="text-center">
-                            <form method="post" class="d-inline-block adm-active-toggle-form">
-                                {% csrf_token %}
-                                <input type="hidden" name="action" value="set_draft_active">
-                                <input type="hidden" name="draft_id" value="{{ d.pk }}">
-                                <input type="hidden" name="redirect_q" value="{{ search_q }}">
-                                <input type="hidden" name="redirect_status" value="{{ status_filter }}">
-                                <input type="hidden" name="redirect_date_from" value="{{ date_from }}">
-                                <input type="hidden" name="redirect_date_to" value="{{ date_to }}">
-                                <input type="hidden" name="is_active" value="0">
-                                <div class="form-check form-switch d-flex flex-column align-items-center gap-1 mb-0">
-                                    <input class="form-check-input adm-active-switch" type="checkbox" name="is_active" value="1" id="adm-active-{{ d.pk }}"
-                                           {% if d.is_active %}checked{% endif %}
-                                           aria-label="Active for Excel: {{ d.student_name }}"
-                                           onchange="this.form.submit()">
-                                    <span class="adm-active-label {% if d.is_active %}adm-active-label--on{% else %}adm-active-label--off{% endif %}">
-                                        {% if d.is_active %}Active{% else %}Inactive{% endif %}
-                                    </span>
-                                </div>
-                            </form>
-                        </td>
-                        {% endif %}
+                        {% include 'core/admission/includes/dashboard_active_cell.html' with is_pending=False %}
                         <td class="text-end">
                             <div class="adm-actions">
                                 <a href="{% url 'core:admission_draft_edit' d.pk %}" class="adm-action-btn adm-action-btn--edit"><i class="fas fa-pen"></i>Edit</a>
@@ -266,7 +333,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="{% if admission_can_manage_users %}6{% else %}5{% endif %}" class="text-center adm-empty-state">No approved drafts yet.</td>
+                        <td colspan="6" class="text-center adm-empty-state">No approved drafts yet.</td>
                     </tr>
                     {% endfor %}
                 </tbody>

@@ -579,9 +579,25 @@ class RiskStudentMentorLog(models.Model):
     duration_minutes = models.PositiveSmallIntegerField(
         null=True,
         blank=True,
-        help_text='Total call duration in minutes (introduction call rows).',
+        help_text='Call duration minutes part (introduction call and daily risky rows).',
     )
-    remarks = models.TextField(blank=True)
+    duration_seconds = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        help_text='Call duration seconds part (0–59); daily risky rows.',
+    )
+    remarks = models.TextField(
+        blank=True,
+        help_text='General remarks (attendance week / marks); daily rows use faculty_remarks and parent_remarks.',
+    )
+    faculty_remarks = models.TextField(
+        blank=True,
+        help_text='Faculty notes (daily risky parent-call logs).',
+    )
+    parent_remarks = models.TextField(
+        blank=True,
+        help_text='Parent/guardian notes (daily risky parent-call logs).',
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

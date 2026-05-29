@@ -1062,12 +1062,27 @@ def admission_dashboard(request):
     show_approved_section = status in {'approved', 'all'}
     pending_drafts = list(pending_qs[:500]) if show_pending_section else []
     approved_drafts = [] if (history_locked or not show_approved_section) else list(approved_qs[:500])
+    combined_drafts = []
+    show_combined_table = (
+        status == 'all'
+        and not history_locked
+        and show_pending_section
+        and show_approved_section
+    )
+    if show_combined_table:
+        for d in pending_drafts:
+            combined_drafts.append({'draft': d, 'approval_state': 'pending', 'is_pending': True})
+        for d in approved_drafts:
+            combined_drafts.append({'draft': d, 'approval_state': 'approved', 'is_pending': False})
+        combined_drafts.sort(key=lambda item: item['draft'].updated_at, reverse=True)
     return render(
         request,
         'core/admission/dashboard.html',
         {
             'pending_drafts': pending_drafts,
             'approved_drafts': approved_drafts,
+            'combined_drafts': combined_drafts,
+            'show_combined_table': show_combined_table,
             'history_locked': history_locked,
             'needs_password_setup': needs_password_setup,
             'search_q': q,
