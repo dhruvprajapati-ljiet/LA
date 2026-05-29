@@ -23353,7 +23353,9 @@ def student_attendance_analytics(request):
         batch_scheduled_upto_today, slot_subj_cache, batch_att_map, str_roll
     )
 
-    period_type = request.GET.get('period_type', 'date')
+    period_type = (request.GET.get('period_type') or 'phase').strip().lower()
+    if period_type not in ('date', 'week', 'phase'):
+        period_type = 'phase'
     date_str = request.GET.get('date')
     phase = request.GET.get('phase', 'T1')
     week_str = request.GET.get('week')

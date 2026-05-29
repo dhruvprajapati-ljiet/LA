@@ -506,11 +506,16 @@
                 </div>
             </div>
 
-            {% if summary_scope_label %}
-            <div class="filter-active-badge">
-                <i class="fas fa-check-circle"></i> Active: {{ summary_scope_label }}
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                <button type="submit" class="btn btn-primary btn-sm px-3" id="analyticsApplyBtn">
+                    <i class="fas fa-sync-alt me-1"></i> Apply view
+                </button>
+                {% if summary_scope_label %}
+                <div class="filter-active-badge mb-0">
+                    <i class="fas fa-check-circle"></i> Active: {{ summary_scope_label }}
+                </div>
+                {% endif %}
             </div>
-            {% endif %}
         </form>
     </div>
 </div>
@@ -521,48 +526,83 @@
     var busy = document.getElementById('studentAnalyticsBusy');
     if (!form) return;
 
+    var applyBtn = document.getElementById('analyticsApplyBtn');
     function showBusy() {
         if (busy) {
             busy.classList.add('student-analytics-busy--active');
             busy.setAttribute('aria-hidden', 'false');
         }
-        form.querySelectorAll('select, input[type="radio"]').forEach(function(el) {
-            el.disabled = true;
-        });
+        /* Do not disable selects/radios before submit — disabled fields are omitted from GET. */
+        if (applyBtn) applyBtn.disabled = true;
     }
     function hideBusy() {
         if (busy) {
             busy.classList.remove('student-analytics-busy--active');
             busy.setAttribute('aria-hidden', 'true');
         }
+        if (applyBtn) applyBtn.disabled = false;
+        syncFieldGroups();
     }
 
     var dateG = document.getElementById('dateGroup');
     var phaseG = document.getElementById('phaseGroup');
     var weekG = document.getElementById('weekGroup');
-    function syncVisibility() {
+
+    function syncFieldGroups() {
+        if (!dateG || !phaseG || !weekG) return;
         var checked = form.querySelector('input[name="period_type"]:checked');
-        var v = checked ? checked.value : 'date';
-        dateG.classList.toggle('is-hidden', v !== 'date');
-        phaseG.classList.toggle('is-hidden', v !== 'week' && v !== 'phase');
-        weekG.classList.toggle('is-hidden', v !== 'week');
+        var v = checked ? checked.value : 'phase';
+        var isDate = v === 'date';
+        var isWeek = v === 'week';
+        var isPhase = v === 'phase';
+        dateG.classList.toggle('is-hidden', !isDate);
+        phaseG.classList.toggle('is-hidden', !isWeek && !isPhase);
+        weekG.classList.toggle('is-hidden', !isWeek);
+        dateG.querySelectorAll('select').forEach(function(s) { s.disabled = !isDate; });
+        phaseG.querySelectorAll('select').forEach(function(s) { s.disabled = !isWeek && !isPhase; });
+        weekG.querySelectorAll('select').forEach(function(s) { s.disabled = !isWeek; });
     }
 
-    form.addEventListener('submit', showBusy);
-    form.querySelectorAll('select').forEach(function(sel) {
-        sel.addEventListener('change', function() {
-            showBusy();
+    function submitFilters() {
+        syncFieldGroups();
+        showBusy();
+        if (typeof form.requestSubmit === 'function') {
+            form.requestSubmit();
+        } else {
             form.submit();
-        });
+        }
+    }
+
+    form.addEventListener('submit', function() {
+        syncFieldGroups();
+        showBusy();
     });
+
     form.querySelectorAll('input[name="period_type"]').forEach(function(r) {
-        r.addEventListener('change', function() {
-            syncVisibility();
-            showBusy();
-            form.submit();
+        r.addEventListener('change', syncFieldGroups);
+    });
+    form.querySelectorAll('.filter-mode-group label').forEach(function(label) {
+        label.addEventListener('click', function() {
+            window.setTimeout(syncFieldGroups, 0);
         });
     });
-    syncVisibility();
+    var phaseSelect = phaseG ? phaseG.querySelector('select[name="phase"]') : null;
+    var weekSelect = weekG ? weekG.querySelector('select[name="week"]') : null;
+    if (phaseSelect) {
+        phaseSelect.addEventListener('change', function() {
+            if (weekSelect) weekSelect.value = '';
+            submitFilters();
+        });
+    }
+    if (weekSelect) {
+        weekSelect.addEventListener('change', submitFilters);
+    }
+    var dateSelect = dateG ? dateG.querySelector('select[name="date"]') : null;
+    if (dateSelect) {
+        dateSelect.addEventListener('change', submitFilters);
+    }
+
+    syncFieldGroups();
     window.addEventListener('pageshow', hideBusy);
 })();
 </script>
