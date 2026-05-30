@@ -5,8 +5,8 @@
     <div>
         <h1 class="page-title mb-1">Admission years (intakes)</h1>
         <p class="page-subtitle mb-0">
-            Each intake has its own admission portal login. Link an intake to an <strong>academic semester</strong> so
-            <strong>Admin → SIF → SIF Lock/Unlock</strong> passwords work in that admission portal (e.g. Admission 2026 → SY EVEN 2026).
+            Each intake has its own admission portal login. SIF page unlock uses the same password chain as the main portal:
+            <strong>Admin → SIF lock/unlock</strong> (institute common password, optional semester or department overrides).
             Staff sign in at <a href="{% url 'accounts:admission_login' %}" class="link-light fw-semibold">Admission portal</a>.
         </p>
     </div>
@@ -21,16 +21,6 @@
             <div class="mb-3">
                 <label class="form-label fw-semibold">Intake name <span class="text-danger">*</span></label>
                 <input type="text" name="name" class="form-control" required maxlength="200" placeholder="e.g. Admission 2026 Regular">
-            </div>
-            <div class="mb-3">
-                <label class="form-label fw-semibold">Academic semester (for SIF unlock password)</label>
-                <select name="institute_semester_id" class="form-select">
-                    <option value="">— Select later —</option>
-                    {% for sem in institute_semesters %}
-                    <option value="{{ sem.pk }}">{{ sem.label }}</option>
-                    {% endfor %}
-                </select>
-                <div class="form-text">Must match the semester where you set unlock password in <strong>SIF Lock/Unlock</strong>, or set an intake-only password below in the table.</div>
             </div>
             <div class="mb-3">
                 <label class="form-label fw-semibold">Portal username <span class="text-danger">*</span></label>
@@ -50,7 +40,7 @@
 </div>
 
 <div class="card admin-card">
-    <div class="card-header">Existing intakes — SIF unlock link</div>
+    <div class="card-header">Existing intakes</div>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
@@ -58,7 +48,6 @@
                     <tr>
                         <th>Intake</th>
                         <th>Login</th>
-                        <th>Linked semester</th>
                         <th>SIF unlock</th>
                         <th>Required fields</th>
                         <th>Active</th>
@@ -73,13 +62,11 @@
                             {% if row.portal_username %}<code>{{ row.portal_username }}</code>{% else %}<span class="text-muted">—</span>{% endif %}
                         </td>
                         <td>
-                            {% if y.institute_semester %}{{ y.institute_semester.label }}{% else %}<span class="text-warning">Not linked</span>{% endif %}
-                        </td>
-                        <td>
                             {% if row.unlock_configured %}
                             <span class="badge bg-success">Ready</span>
                             {% else %}
                             <span class="badge bg-warning text-dark">Not set</span>
+                            <span class="small text-muted d-block">Set common password in <a href="{% url 'core:admin_sif_lock_settings' %}">SIF lock/unlock</a></span>
                             {% endif %}
                         </td>
                         <td>
@@ -89,43 +76,10 @@
                         </td>
                         <td>{% if y.is_active %}<span class="badge bg-success">Yes</span>{% else %}<span class="badge bg-secondary">No</span>{% endif %}</td>
                     </tr>
-                    <tr class="table-light">
-                        <td colspan="6" class="py-3">
-                            <form method="post" class="row g-2 align-items-end">
-                                {% csrf_token %}
-                                <input type="hidden" name="action" value="update_intake_unlock">
-                                <input type="hidden" name="admission_year_id" value="{{ y.pk }}">
-                                <div class="col-12 col-md-4">
-                                    <label class="form-label small mb-0">Link semester</label>
-                                    <select name="institute_semester_id" class="form-select form-select-sm">
-                                        <option value="">— None —</option>
-                                        {% for sem in institute_semesters %}
-                                        <option value="{{ sem.pk }}" {% if y.institute_semester_id == sem.pk %}selected{% endif %}>{{ sem.label }}</option>
-                                        {% endfor %}
-                                    </select>
-                                </div>
-                                <div class="col-6 col-md-3">
-                                    <label class="form-label small mb-0">Or intake-only password</label>
-                                    <input type="password" name="intake_unlock_password" class="form-control form-control-sm" minlength="4" placeholder="Optional" autocomplete="new-password">
-                                </div>
-                                <div class="col-6 col-md-3">
-                                    <label class="form-label small mb-0">Confirm</label>
-                                    <input type="password" name="intake_unlock_password_confirm" class="form-control form-control-sm" minlength="4" placeholder="Confirm" autocomplete="new-password">
-                                </div>
-                                <div class="col-12 col-md-2">
-                                    <button type="submit" class="btn btn-sm btn-primary w-100">Save</button>
-                                </div>
-                            </form>
-                            <p class="small text-muted mb-0 mt-2">
-                                Use <strong>linked semester</strong> to reuse <a href="{% url 'core:admin_sif_lock_settings' %}">SIF Lock/Unlock</a> password for that semester,
-                                or set an <strong>intake-only</strong> password (overrides semester).
-                            </p>
-                        </td>
-                    </tr>
                     {% endwith %}
                     {% empty %}
                     <tr>
-                        <td colspan="6" class="text-center text-muted py-4">No intakes yet.</td>
+                        <td colspan="5" class="text-center text-muted py-4">No intakes yet.</td>
                     </tr>
                     {% endfor %}
                 </tbody>

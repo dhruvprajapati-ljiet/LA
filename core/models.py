@@ -40,7 +40,9 @@ class InstituteSemester(models.Model):
         max_length=255,
         blank=True,
         default='',
-        help_text='Password hash used to unlock locked SIF pages (1/2) in this academic semester.',
+        help_text=(
+            'Optional semester override. If blank, uses the institute-wide common SIF unlock password.'
+        ),
     )
     risk_attendance_min_percent = models.DecimalField(
         max_digits=5,
@@ -56,6 +58,30 @@ class InstituteSemester(models.Model):
 
     def __str__(self):
         return self.label
+
+
+class InstituteSifUnlockSetting(models.Model):
+    """Singleton row (pk=1): institute-wide default SIF page unlock password for all semesters."""
+
+    unlock_password_hash = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='Default unlock password for all semesters/departments unless overridden.',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Institute SIF unlock (default)'
+        verbose_name_plural = 'Institute SIF unlock (default)'
+
+    def __str__(self):
+        return 'Institute SIF unlock (default)'
+
+    @classmethod
+    def get_singleton(cls):
+        obj, _ = cls.objects.get_or_create(pk=1, defaults={'unlock_password_hash': ''})
+        return obj
 
 
 class AdmissionYear(models.Model):
@@ -285,7 +311,9 @@ class Department(models.Model):
         max_length=255,
         blank=True,
         default='',
-        help_text='Password hash for unlocking locked SIF pages for this department.',
+        help_text=(
+            'Optional department override. If blank, uses semester override or institute common password.'
+        ),
     )
 
     class Meta:

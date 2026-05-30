@@ -515,7 +515,7 @@
         {% if is_locked_page and not is_page_unlocked and not is_extra_page6 %}
         <div class="alert alert-warning m-3 mb-0">
             <strong>Page {{ selected_lock_page_no }} is locked.</strong> After approval, this page is read-only.
-            {% if lock_password_set %}Enter unlock password to edit in this session.{% else %}Unlock password is not configured for this intake. Super admin: <strong>Admin → Admission years</strong> → link intake to semester (e.g. SY EVEN 2026) and set password in <strong>SIF Lock/Unlock</strong>, or set an intake-only password.{% endif %}
+            {% if lock_password_set %}Enter unlock password to edit in this session.{% else %}Unlock password is not configured. Super admin: set the <strong>common SIF unlock password</strong> under <strong>Admin → SIF lock/unlock</strong> (optional semester or department overrides).{% endif %}
         </div>
         {% if lock_password_set %}
         <form method="post" class="px-3 pt-3">
@@ -777,7 +777,7 @@
     var genderOptions = [
         'Male',
         'Female',
-        'Others'
+        'Transgender'
     ];
     var engineeringChoiceOptions = [
         "Parent's Choice",
@@ -862,7 +862,7 @@
         'Unique Education Policy of LJ [ Syllabus & Examination System ]',
         'Unique Concept of STAR Batch'
     ];
-    var hscTrailOptions = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'];
+    var hscTrailOptions = ['1', '2', '3'];
     var mediumOfStudyOptions = ['Eng', 'Guj', 'Hindi', 'Other'];
     var boardInSchoolOptions = ['ICSE', 'CBSE', 'GSEB', 'NIOS', 'Other'];
     var hostelHomeOptions = ['Hostel', 'Home'];

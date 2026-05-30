@@ -24,7 +24,7 @@
     <div class="card-header">Unlock password</div>
     <div class="card-body p-4">
         <p class="small text-muted mb-2">
-            SIF unlock passwords are set only by the <strong>institute super admin</strong> under semester scope (default for all departments, plus optional per-department overrides). HOD accounts cannot change these passwords.
+            SIF unlock passwords are set only by the <strong>institute super admin</strong>: one common password for the whole institute, plus optional semester or department overrides. HOD accounts cannot change these passwords.
         </p>
         <p class="small mb-0">
             {% if hod_effective_unlock_configured %}
@@ -32,18 +32,18 @@
             <span class="text-muted ms-1">Mentors can unlock locked pages using the password from the institute.</span>
             {% else %}
             <span class="badge bg-warning text-dark">Not configured</span>
-            <span class="text-muted ms-1">Ask the institute super admin to set Admin → SIF lock/unlock for this semester or your department.</span>
+            <span class="text-muted ms-1">Ask the institute super admin to set the common SIF unlock password (or a semester/department override) under Admin → SIF lock/unlock.</span>
             {% endif %}
         </p>
     </div>
 </div>
 {% else %}
 <div class="card admin-card mb-4" style="max-width: 680px;">
-    <div class="card-header">Semester default — unlock password</div>
+    <div class="card-header">Common SIF unlock password (all semesters)</div>
     <div class="card-body p-4">
         <p class="small text-muted mb-3">
-            Used for all departments in this semester unless a department has its own override below.
-            {% if unlock_password_set %}
+            One password for every semester, department, and admission intake unless you set an optional override below.
+            {% if institute_unlock_password_set %}
             <span class="badge bg-success ms-1">Configured</span>
             {% else %}
             <span class="badge bg-warning text-dark ms-1">Not set</span>
@@ -52,9 +52,9 @@
         {% if can_configure_sif_unlock_password %}
         <form method="post" class="row g-3">
             {% csrf_token %}
-            <input type="hidden" name="action" value="set_unlock_password">
+            <input type="hidden" name="action" value="set_institute_unlock_password">
             <div class="col-md-6">
-                <label class="form-label fw-semibold">Unlock password</label>
+                <label class="form-label fw-semibold">Common unlock password</label>
                 <input type="password" name="unlock_password" class="form-control" minlength="4" required>
             </div>
             <div class="col-md-6">
@@ -62,11 +62,47 @@
                 <input type="password" name="unlock_password_confirm" class="form-control" minlength="4" required>
             </div>
             <div class="col-12">
-                <button type="submit" class="btn btn-primary-app">Save semester default</button>
+                <button type="submit" class="btn btn-primary-app">Save common password</button>
             </div>
         </form>
         {% else %}
-        <p class="small text-muted mb-0">Only the institute super admin can change this password. If it is missing, ask them to sign in and open this page.</p>
+        <p class="small text-muted mb-0">Only the institute super admin can change this password.</p>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card admin-card mb-4" style="max-width: 680px;">
+    <div class="card-header">Semester override (optional) — {{ scope_semester.label }}</div>
+    <div class="card-body p-4">
+        <p class="small text-muted mb-3">
+            If set, used for all departments in <strong>{{ scope_semester.label }}</strong> instead of the common password.
+            If blank, this semester uses the common password above.
+            {% if unlock_password_set %}
+            <span class="badge bg-primary ms-1">Custom for this semester</span>
+            {% elif semester_effective_unlock_configured %}
+            <span class="badge bg-secondary ms-1">Uses common password</span>
+            {% else %}
+            <span class="badge bg-warning text-dark ms-1">No password effective</span>
+            {% endif %}
+        </p>
+        {% if can_configure_sif_unlock_password %}
+        <form method="post" class="row g-3">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="set_unlock_password">
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Semester-only password</label>
+                <input type="password" name="unlock_password" class="form-control" minlength="4" required>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Confirm password</label>
+                <input type="password" name="unlock_password_confirm" class="form-control" minlength="4" required>
+            </div>
+            <div class="col-12">
+                <button type="submit" class="btn btn-outline-primary">Save semester override</button>
+            </div>
+        </form>
+        {% else %}
+        <p class="small text-muted mb-0">Only the institute super admin can set a semester override.</p>
         {% endif %}
     </div>
 </div>
@@ -75,7 +111,7 @@
 <div class="card admin-card mb-4">
     <div class="card-header">Department overrides (optional)</div>
     <div class="card-body p-0">
-        <p class="small text-muted px-4 pt-3 mb-0">Same unlock experience everywhere: if set, this password is used for that department instead of the semester default.</p>
+        <p class="small text-muted px-4 pt-3 mb-0">If set, this password is used for that department instead of the semester override or the institute common password.</p>
         <div class="table-responsive mt-3">
             <table class="table table-hover mb-0">
                 <thead>
@@ -93,7 +129,7 @@
                             {% if row.override_set %}
                             <span class="badge bg-primary">Custom</span>
                             {% else %}
-                            <span class="badge bg-secondary">Uses semester default</span>
+                            <span class="badge bg-secondary">Uses semester / common</span>
                             {% endif %}
                         </td>
                         <td class="text-end">

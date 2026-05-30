@@ -103,7 +103,11 @@ from . import sif_misc_semester_excel_import
 from . import sif_project_title_excel_import
 from . import sif_template
 from . import admission_views
-from .sif_unlock_password import sif_unlock_password_hash_for_department
+from .sif_unlock_password import (
+    effective_semester_unlock_password_hash,
+    institute_sif_unlock_password_hash,
+    sif_unlock_password_hash_for_department,
+)
 from .subject_merge import SubjectMergeError, execute_subject_merge
 from .exam_phase_order import exam_phase_name_sort_key, sort_exam_phases
 from .schedule_utils import get_effective_slots_for_date
@@ -1047,19 +1051,12 @@ def admin_admission_years(request):
         if User.objects.filter(username=portal_username).exists():
             messages.error(request, 'That username is already taken. Choose a different login name.')
             return redirect('core:admin_admission_years')
-        sem_raw = (request.POST.get('institute_semester_id') or '').strip()
-        link_sem = None
-        if sem_raw:
-            from core.models import InstituteSemester
-
-            link_sem = InstituteSemester.objects.filter(pk=int(sem_raw)).first()
         try:
             with transaction.atomic():
                 ay = AdmissionYear.objects.create(
                     name=name,
                     is_active=is_act,
                     sort_order=0,
-                    institute_semester=link_sem,
                 )
                 user = User.objects.create_user(username=portal_username, password=portal_password)
                 UserRole.objects.create(
@@ -1079,48 +1076,8 @@ def admin_admission_years(request):
         )
         return redirect('core:admin_admission_years')
 
-    if request.method == 'POST' and request.POST.get('action') == 'update_intake_unlock':
-        ay_pk = (request.POST.get('admission_year_id') or '').strip()
-        if not ay_pk.isdigit():
-            messages.error(request, 'Invalid intake.')
-            return redirect('core:admin_admission_years')
-        ay = get_object_or_404(AdmissionYear, pk=int(ay_pk))
-        sem_raw = (request.POST.get('institute_semester_id') or '').strip()
-        if sem_raw:
-            from core.models import InstituteSemester
-
-            sem = InstituteSemester.objects.filter(pk=int(sem_raw)).first()
-            if not sem:
-                messages.error(request, 'Invalid semester.')
-                return redirect('core:admin_admission_years')
-            ay.institute_semester = sem
-        else:
-            ay.institute_semester = None
-        pwd = (request.POST.get('intake_unlock_password') or '').strip()
-        pwd2 = (request.POST.get('intake_unlock_password_confirm') or '').strip()
-        if pwd or pwd2:
-            if len(pwd) < 4:
-                messages.error(request, 'Intake unlock password must be at least 4 characters.')
-                return redirect('core:admin_admission_years')
-            if pwd != pwd2:
-                messages.error(request, 'Intake unlock passwords do not match.')
-                return redirect('core:admin_admission_years')
-            ay.sif_page_unlock_password_hash = make_password(pwd)
-        update_fields = ['institute_semester']
-        if pwd:
-            update_fields.append('sif_page_unlock_password_hash')
-        ay.save(update_fields=update_fields)
-        messages.success(
-            request,
-            f'Unlock settings saved for “{ay.name}”. '
-            f'Linked semester: {ay.institute_semester.label if ay.institute_semester_id else "— (set a semester or intake password)"}.',
-        )
-        return redirect('core:admin_admission_years')
-
     year_list = list(
-        AdmissionYear.objects.select_related('institute_semester').order_by(
-            '-is_active', '-sort_order', 'name'
-        )
+        AdmissionYear.objects.order_by('-is_active', '-sort_order', 'name')
     )
     year_pks = [y.pk for y in year_list]
     portal_by_year = {}
@@ -1141,14 +1098,11 @@ def admin_admission_years(request):
         for y in year_list
     ]
 
-    from core.models import InstituteSemester
-
     return render(
         request,
         'core/admin/admission_years.html',
         {
             'admission_rows': admission_rows,
-            'institute_semesters': list(InstituteSemester.objects.order_by('-sort_order', 'label')),
         },
     )
 
@@ -21206,6 +21160,32 @@ def admin_sif_lock_settings(request):
 
     if request.method == 'POST':
         action = (request.POST.get('action') or '').strip().lower()
+        if action == 'set_institute_unlock_password':
+            if not can_set_sif_unlock_password(request) or scope_kind != 'semester':
+                messages.error(request, 'Only institute super admin can set the common SIF unlock password.')
+                return redirect('core:admin_sif_lock_settings')
+            from core.models import InstituteSifUnlockSetting
+
+            pwd = (request.POST.get('unlock_password') or '').strip()
+            pwd2 = (request.POST.get('unlock_password_confirm') or '').strip()
+            if not pwd:
+                messages.error(request, 'Common unlock password is required.')
+                return redirect('core:admin_sif_lock_settings')
+            if len(pwd) < 4:
+                messages.error(request, 'Unlock password must be at least 4 characters.')
+                return redirect('core:admin_sif_lock_settings')
+            if pwd != pwd2:
+                messages.error(request, 'Unlock password confirmation does not match.')
+                return redirect('core:admin_sif_lock_settings')
+            inst = InstituteSifUnlockSetting.get_singleton()
+            inst.unlock_password_hash = make_password(pwd)
+            inst.save(update_fields=['unlock_password_hash', 'updated_at'])
+            messages.success(
+                request,
+                'Institute-wide common SIF unlock password updated (applies to all semesters unless overridden).',
+            )
+            return redirect('core:admin_sif_lock_settings')
+
         if action == 'set_unlock_password':
             if not can_set_sif_unlock_password(request):
                 messages.error(request, 'Only institute super admin can set SIF unlock passwords.')
@@ -21229,7 +21209,10 @@ def admin_sif_lock_settings(request):
                 return redirect('core:admin_sif_lock_settings')
             scope_sem.sif_page_unlock_password_hash = make_password(pwd)
             scope_sem.save(update_fields=['sif_page_unlock_password_hash'])
-            messages.success(request, 'Semester default SIF unlock password updated.')
+            messages.success(
+                request,
+                f'Semester override for {scope_sem.label} updated (overrides institute common password for this semester).',
+            )
             return redirect('core:admin_sif_lock_settings')
 
         if action == 'set_dept_unlock_password':
@@ -21322,6 +21305,10 @@ def admin_sif_lock_settings(request):
             'scope_semester': scope_sem,
             'rows': rows,
             'unlock_password_set': bool((scope_sem.sif_page_unlock_password_hash or '').strip()),
+            'semester_effective_unlock_configured': bool(
+                effective_semester_unlock_password_hash(scope_sem)
+            ),
+            'institute_unlock_password_set': bool(institute_sif_unlock_password_hash()),
             'can_configure_sif_unlock_password': can_set_sif_unlock_password(request),
             'hod_effective_unlock_configured': hod_effective_unlock_configured,
             'department_password_rows': department_password_rows,

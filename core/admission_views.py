@@ -1216,17 +1216,11 @@ def admission_manage_users(request):
         {'no': i, 'locked': _admission_year_page_locked(ay, i)} for i in range(1, 6)
     ]
     sif_unlock_password_configured = bool(sif_unlock_password_hash_for_admission_intake(ay))
-    intake_unlock_source = ''
-    if ay and (ay.sif_page_unlock_password_hash or '').strip():
-        intake_unlock_source = 'intake-only password'
-    elif ay and ay.institute_semester_id:
-        intake_unlock_source = f'semester: {ay.institute_semester.label}'
     return render(
         request,
         'core/admission/manage_users.html',
         {
             'admission_year': ay,
-            'intake_unlock_source': intake_unlock_source,
             'admission_users': role_rows,
             'section_count': len(ADMISSION_SIF_SECTION_KEYS),
             'history_password_set': bool((ay.subuser_history_password_hash or '').strip()),

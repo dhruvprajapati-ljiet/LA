@@ -35,7 +35,7 @@
     var genderOptions = [
         'Male',
         'Female',
-        'Others'
+        'Transgender'
     ];
     var engineeringChoiceOptions = [
         "Parent's Choice",
@@ -120,7 +120,7 @@
         'Unique Education Policy of LJ [ Syllabus & Examination System ]',
         'Unique Concept of STAR Batch'
     ];
-    var hscTrailOptions = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'];
+    var hscTrailOptions = ['1', '2', '3'];
     var mediumOfStudyOptions = ['Eng', 'Guj', 'Hindi', 'Other'];
     var boardInSchoolOptions = ['ICSE', 'CBSE', 'GSEB', 'NIOS', 'Other'];
     var hostelHomeOptions = ['Hostel', 'Home'];
