@@ -25,22 +25,32 @@ def sif_unlock_password_hash_for_department(dept: Department | None) -> str:
     return ''
 
 
-def sif_unlock_password_hash_for_admission_draft(draft: AdmissionSifDraft | None) -> str:
-    if not draft:
+def _semester_unlock_hash(sem) -> str:
+    if not sem:
         return ''
-    if getattr(draft, 'department_id', None):
-        return sif_unlock_password_hash_for_department(draft.department)
-    if getattr(draft, 'institute_semester_id', None) and getattr(draft, 'institute_semester', None):
-        return (draft.institute_semester.sif_page_unlock_password_hash or '').strip()
-    return ''
+    return (getattr(sem, 'sif_page_unlock_password_hash', None) or '').strip()
 
 
 def sif_unlock_password_hash_for_admission_intake(admission_year: AdmissionYear | None) -> str:
-    """Uses the latest approved draft with a semester to resolve semester/dept unlock hash."""
-    from core.models import AdmissionSifDraft
-
+    """
+    Password for admission portal lock/unlock.
+    Order: intake-only hash → intake.linked semester → latest approved draft’s dept/semester.
+    """
     if not admission_year:
         return ''
+    intake_hash = (getattr(admission_year, 'sif_page_unlock_password_hash', None) or '').strip()
+    if intake_hash:
+        return intake_hash
+    sem = getattr(admission_year, 'institute_semester', None)
+    if sem is None and getattr(admission_year, 'institute_semester_id', None):
+        from core.models import InstituteSemester
+
+        sem = InstituteSemester.objects.filter(pk=admission_year.institute_semester_id).first()
+    h = _semester_unlock_hash(sem)
+    if h:
+        return h
+    from core.models import AdmissionSifDraft
+
     d = (
         AdmissionSifDraft.objects.filter(admission_year=admission_year, is_approved=True)
         .exclude(institute_semester_id__isnull=True)
@@ -48,6 +58,43 @@ def sif_unlock_password_hash_for_admission_intake(admission_year: AdmissionYear 
         .order_by('-approved_at', '-pk')
         .first()
     )
-    if not d:
+    if d:
+        return sif_unlock_password_hash_for_admission_draft(d, skip_intake=True)
+    return ''
+
+
+def sif_unlock_password_hash_for_admission_draft(
+    draft: AdmissionSifDraft | None,
+    *,
+    skip_intake: bool = False,
+) -> str:
+    if not draft:
         return ''
-    return sif_unlock_password_hash_for_admission_draft(d)
+    if getattr(draft, 'department_id', None):
+        return sif_unlock_password_hash_for_department(draft.department)
+    if getattr(draft, 'institute_semester_id', None):
+        sem = getattr(draft, 'institute_semester', None)
+        if sem is None:
+            from core.models import InstituteSemester
+
+            sem = InstituteSemester.objects.filter(pk=draft.institute_semester_id).first()
+        h = _semester_unlock_hash(sem)
+        if h:
+            return h
+    if not skip_intake and getattr(draft, 'admission_year_id', None):
+        ay = getattr(draft, 'admission_year', None)
+        if ay is None:
+            from core.models import AdmissionYear
+
+            ay = AdmissionYear.objects.filter(pk=draft.admission_year_id).first()
+        if ay:
+            intake_hash = (getattr(ay, 'sif_page_unlock_password_hash', None) or '').strip()
+            if intake_hash:
+                return intake_hash
+            sem = getattr(ay, 'institute_semester', None)
+            if sem is None and getattr(ay, 'institute_semester_id', None):
+                from core.models import InstituteSemester
+
+                sem = InstituteSemester.objects.filter(pk=ay.institute_semester_id).first()
+            return _semester_unlock_hash(sem)
+    return ''

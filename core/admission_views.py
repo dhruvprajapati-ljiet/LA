@@ -148,7 +148,11 @@ def admission_merit_sif_lock_for_student_portal(
     return {
         'is_locked': True,
         'unlock_session_key': _admission_sif_unlock_session_key(ay.id, page_no),
-        'unlock_password_hash': sif_unlock_password_hash_for_department(dept),
+        'unlock_password_hash': (
+            sif_unlock_password_hash_for_admission_draft(draft)
+            or sif_unlock_password_hash_for_admission_intake(ay)
+            or sif_unlock_password_hash_for_department(dept)
+        ),
     }
 
 
@@ -1106,10 +1110,15 @@ def admission_manage_users(request):
     if not _admission_can_manage_users(request.user):
         messages.error(request, 'You do not have permission to create admission users.')
         return redirect('core:admission_dashboard')
-    ay = _admission_year_for_user(request.user)
-    if not ay:
+    ay_stub = _admission_year_for_user(request.user)
+    if not ay_stub:
         messages.error(request, 'Your login is not linked to an intake.')
         return redirect('core:admission_dashboard')
+    ay = (
+        AdmissionYear.objects.filter(pk=ay_stub.pk)
+        .select_related('institute_semester')
+        .first()
+    )
 
     if request.method == 'POST':
         action = (request.POST.get('action') or 'create_user').strip()
@@ -1207,11 +1216,17 @@ def admission_manage_users(request):
         {'no': i, 'locked': _admission_year_page_locked(ay, i)} for i in range(1, 6)
     ]
     sif_unlock_password_configured = bool(sif_unlock_password_hash_for_admission_intake(ay))
+    intake_unlock_source = ''
+    if ay and (ay.sif_page_unlock_password_hash or '').strip():
+        intake_unlock_source = 'intake-only password'
+    elif ay and ay.institute_semester_id:
+        intake_unlock_source = f'semester: {ay.institute_semester.label}'
     return render(
         request,
         'core/admission/manage_users.html',
         {
             'admission_year': ay,
+            'intake_unlock_source': intake_unlock_source,
             'admission_users': role_rows,
             'section_count': len(ADMISSION_SIF_SECTION_KEYS),
             'history_password_set': bool((ay.subuser_history_password_hash or '').strip()),
@@ -1334,7 +1349,7 @@ def admission_draft_new(request):
             return redirect('core:admission_draft_new')
         draft = AdmissionSifDraft.objects.create(
             admission_year=draft_year,
-            institute_semester=None,
+            institute_semester=getattr(draft_year, 'institute_semester', None),
             department=None,
             merit_number=merit,
             student_name=name,

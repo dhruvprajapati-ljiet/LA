@@ -515,7 +515,7 @@
         {% if is_locked_page and not is_page_unlocked and not is_extra_page6 %}
         <div class="alert alert-warning m-3 mb-0">
             <strong>Page {{ selected_lock_page_no }} is locked.</strong> After approval, this page is read-only.
-            {% if lock_password_set %}Enter unlock password to edit in this session.{% else %}Unlock password is not set for this draft’s semester/department. Ask the institute super admin to configure <strong>Admin → SIF lock/unlock</strong>.{% endif %}
+            {% if lock_password_set %}Enter unlock password to edit in this session.{% else %}Unlock password is not configured for this intake. Super admin: <strong>Admin → Admission years</strong> → link intake to semester (e.g. SY EVEN 2026) and set password in <strong>SIF Lock/Unlock</strong>, or set an intake-only password.{% endif %}
         </div>
         {% if lock_password_set %}
         <form method="post" class="px-3 pt-3">

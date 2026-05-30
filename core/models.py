@@ -114,6 +114,26 @@ class AdmissionYear(models.Model):
             'Shown in green on SIF forms; can overlap with required (compulsory) fields.'
         ),
     )
+    institute_semester = models.ForeignKey(
+        'InstituteSemester',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='admission_intakes',
+        help_text=(
+            'Which academic semester’s Admin → SIF lock/unlock password applies to this intake. '
+            'Example: link Admission 2026 to SY EVEN 2026 so the same unlock password works.'
+        ),
+    )
+    sif_page_unlock_password_hash = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text=(
+            'Optional intake-only unlock password. If blank, uses the linked semester’s '
+            'password from Admin → SIF lock/unlock.'
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

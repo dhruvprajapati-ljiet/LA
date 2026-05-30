@@ -42,9 +42,16 @@
             These locks apply only <strong>after at least one draft is approved</strong>. The same status is used in the main portal (mentor / HOD SIF) for students matched by merit on the first five workbook pages. Semester super admin / super admin can also change these pages under <strong>Admin → SIF lock/unlock</strong> (semester scope); intake flags stay in sync.
             Unlocking a page here uses the <strong>same SIF unlock password</strong> as Admin → SIF lock/unlock (semester default or department override for your approved draft’s semester/department), not the history password.
         </p>
+        {% if admission_year.institute_semester %}
+        <p class="small mb-2"><strong>Linked semester:</strong> {{ admission_year.institute_semester.label }}
+            {% if intake_unlock_source %} · password from {{ intake_unlock_source }}{% endif %}
+        </p>
+        {% else %}
+        <p class="small text-warning mb-2">This intake is <strong>not linked</strong> to an academic semester. Ask super admin: <strong>Admin → Admission years</strong> → link “{{ admission_year.name }}” to the correct semester (e.g. SY EVEN 2026), or set an intake-only unlock password there.</p>
+        {% endif %}
         {% if has_approved_draft and not sif_unlock_password_configured %}
         <div class="alert alert-warning py-2 small mb-3">
-            No SIF unlock password is configured yet for this intake’s semester/department. Ask the <strong>institute super admin</strong> to set it under Admin → SIF lock/unlock.
+            No SIF unlock password is configured for this intake yet. Super admin must either link this intake to a semester in <strong>Admin → Admission years</strong> and set password in <strong>SIF Lock/Unlock</strong> for that semester, or set an intake-only password on the intake row.
         </div>
         {% endif %}
         {% if not has_approved_draft %}
