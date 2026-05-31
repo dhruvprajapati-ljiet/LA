@@ -17,6 +17,11 @@ urlpatterns = [
     path('admission/', admission_views.admission_dashboard, name='admission_dashboard'),
     path('admission/users/', admission_views.admission_manage_users, name='admission_manage_users'),
     path(
+        'admission/sif-batch-year/',
+        admission_views.admission_save_sif_batch_year,
+        name='admission_save_sif_batch_year',
+    ),
+    path(
         'admission/required-fields/',
         admission_views.admission_required_fields_settings,
         name='admission_required_fields_settings',
@@ -211,6 +216,8 @@ urlpatterns = [
     path('admin/compile-attendance/excel/', views.compile_attendance_excel, name='compile_attendance_excel'),
     path('admin/overall-attendance/', views.overall_attendance, name='overall_attendance'),
     path('admin/overall-attendance/excel/', views.overall_attendance_excel, name='overall_attendance_excel'),
+    path('admin/week-wise-attendance/', views.week_wise_attendance, name='week_wise_attendance'),
+    path('admin/week-wise-attendance/excel/', views.week_wise_attendance_excel, name='week_wise_attendance_excel'),
     path('admin/batchwise-attendance/', views.admin_batchwise_attendance_manager, name='admin_batchwise_attendance_manager'),
     path('admin/batchwise-attendance/excel/', views.admin_batchwise_attendance_excel, name='admin_batchwise_attendance_excel'),
     path('admin/notifications/', views.admin_notifications, name='admin_notifications'),

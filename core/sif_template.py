@@ -672,7 +672,8 @@ def sif_section_validation_rules(section: dict) -> dict[str, dict]:
             rules[key] = {'type': 'digits', 'count': 10, 'label': label}
             continue
         if "father's mobile no" in n:
-            rules[key] = {'type': 'digits', 'count': 10, 'label': label}
+            if 'other no' not in n:
+                rules[key] = {'type': 'digits', 'count': 10, 'label': label}
             continue
         if 'mother' in n and 'mobile' in n:
             rules[key] = {'type': 'digits', 'count': 10, 'label': label}
@@ -688,7 +689,7 @@ def sif_validate_payload_for_section(section: dict, payload: dict) -> list[str]:
     errs: list[str] = []
     for key, rule in sif_section_validation_rules(section).items():
         raw = (payload.get(key) or '').strip()
-        if not raw:
+        if not raw or raw == '-':
             continue
         if rule.get('type') == 'digits':
             need = int(rule.get('count') or 0)

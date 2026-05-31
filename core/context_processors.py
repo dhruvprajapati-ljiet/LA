@@ -154,6 +154,8 @@ def sidebar_links(request):
                     'compile_attendance_excel',
                     'overall_attendance',
                     'overall_attendance_excel',
+                    'week_wise_attendance',
+                    'week_wise_attendance_excel',
                     'admin_batchwise_attendance_manager',
                     'admin_batchwise_attendance_excel',
                 ),

@@ -96,6 +96,14 @@ class AdmissionYear(models.Model):
         help_text='Inactive intakes are hidden when assigning new admission logins.',
     )
     sort_order = models.PositiveSmallIntegerField(default=0)
+    sif_batch_year = models.CharField(
+        max_length=4,
+        blank=True,
+        default='',
+        help_text=(
+            'Batch year on all SIF forms for this intake (e.g. 2026 → "2026 Batch" in title, print, and PDF).'
+        ),
+    )
     subuser_history_password_hash = models.CharField(
         max_length=255,
         blank=True,

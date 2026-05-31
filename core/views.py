@@ -5114,6 +5114,51 @@ def _dr_week_dates_range_label(week_dates):
     return f'{dates[0].strftime("%d-%b-%Y")} to {dates[-1].strftime("%d-%b-%Y")}'
 
 
+def _dr_export_date_token(d):
+    """Filename date token, e.g. 25 MAY 2026."""
+    if not d:
+        return ''
+    return d.strftime('%d %b %Y').upper()
+
+
+def _dr_filename_date_range_from_dates(dates):
+    """25 MAY 2026 or 25 MAY 2026 TO 30 MAY 2026."""
+    ordered = sorted({d for d in (dates or []) if d})
+    if not ordered:
+        return 'NO_DATES'
+    if len(ordered) == 1:
+        return _dr_export_date_token(ordered[0])
+    return f'{_dr_export_date_token(ordered[0])} TO {_dr_export_date_token(ordered[-1])}'
+
+
+def _dr_department_export_name_token(dept):
+    """Department name for export filenames (uppercase, spaces → underscores)."""
+    raw = (getattr(dept, 'name', None) or 'DEPT').strip()
+    token = re.sub(r'[^\w]+', '_', raw).strip('_')
+    return (token or 'DEPT').upper()
+
+
+def _dr_teaching_daily_ug_export_filename(dept, *, global_week_nums, week_dates_lists=None):
+    """
+    DEPTNAME_TEACHING_DAILY_UG_WK22_25 MAY 2026 TO 30 MAY 2026.xlsx
+    Multiple weeks: WK20|WK21|WK22 with date span from first day to last day.
+    """
+    dept_part = _dr_department_export_name_token(dept)
+    nums = [int(n) for n in (global_week_nums or []) if n is not None]
+    if len(nums) > 1:
+        wk_part = '|'.join(f'WK{n}' for n in nums)
+    elif nums:
+        wk_part = f'WK{nums[0]}'
+    else:
+        wk_part = 'WK0'
+    all_dates = []
+    for wd in week_dates_lists or []:
+        if wd:
+            all_dates.extend(wd)
+    date_part = _dr_filename_date_range_from_dates(all_dates)
+    return f'{dept_part}_TEACHING_DAILY_UG_{wk_part}_{date_part}.xlsx'
+
+
 def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
     """
     Exactly DR_FIXED_LECTURE_ROWS numbered rows per faculty (Lec. 1–5), then any merged-lecture
@@ -7261,8 +7306,7 @@ def daily_report_excel(request):
 
     week_map_all = _dr_phase_weeks_map_with_after_phases(dept)
     phases = list(week_map_all.keys())
-    safe_dept = re.sub(r'[^\w\-]+', '_', (dept.name or 'dept')[:40])
-    sem_tag = re.sub(r'[^\w\-]+', '', _dr_semester_for_department(dept)) or 'Sem'
+    phase_week_offsets = _get_phase_week_offsets(week_map_all)
     report_scope = (request.GET.get('report_scope') or 'week').lower().strip()
 
     range_scope_phases = {
@@ -7270,11 +7314,15 @@ def daily_report_excel(request):
         'range_t1_t2_t3': ['T1', 'AFTER_T1', 'T2', 'AFTER_T2', 'T3'],
         'range_all': ['T1', 'AFTER_T1', 'T2', 'AFTER_T2', 'T3', 'AFTER_T3', 'T4', 'AFTER_T4'],
     }
-    range_fname_tag = {
-        'range_t1_t2': 'T1plusT2',
-        'range_t1_t2_t3': 'T1plusT2plusT3',
-        'range_all': 'AllT1toT4',
-    }
+
+    def _dr_collect_week_nums_and_dates(phases_to_scan):
+        nums = []
+        date_lists = []
+        for ph in phases_to_scan:
+            for wi, wd in enumerate(week_map_all.get(ph, [])):
+                nums.append(phase_week_offsets.get(ph, 0) + wi + 1)
+                date_lists.append(wd)
+        return nums, date_lists
 
     if report_scope in range_scope_phases:
         phases_subset = range_scope_phases[report_scope]
@@ -7286,7 +7334,10 @@ def daily_report_excel(request):
             )
             return redirect('core:daily_report_export')
         wb = _build_daily_report_phases_range_workbook(dept, phases_subset)
-        fname = f'DR_{safe_dept}_{range_fname_tag[report_scope]}_{sem_tag}.xlsx'
+        wnums, wd_lists = _dr_collect_week_nums_and_dates(phases_subset)
+        fname = _dr_teaching_daily_ug_export_filename(
+            dept, global_week_nums=wnums, week_dates_lists=wd_lists
+        )
     else:
         phase = (request.GET.get('phase') or '').upper().strip()
         if phase not in phases:
@@ -7299,7 +7350,10 @@ def daily_report_excel(request):
                 messages.error(request, 'No weeks in this phase. Set term phases and schedule.')
                 return redirect('core:daily_report_export')
             wb = _build_daily_report_phase_workbook(dept, phase)
-            fname = f'DR_{safe_dept}_{phase}_FullPhase_{sem_tag}.xlsx'
+            wnums, wd_lists = _dr_collect_week_nums_and_dates([phase])
+            fname = _dr_teaching_daily_ug_export_filename(
+                dept, global_week_nums=wnums, week_dates_lists=wd_lists
+            )
         else:
             week_index_str = request.GET.get('week_index', '').strip()
             try:
@@ -7316,10 +7370,13 @@ def daily_report_excel(request):
                 messages.error(request, 'Invalid week for this phase.')
                 return redirect('core:daily_report_export')
             week_dates = weeks[week_index]
-            phase_week_offsets = _get_phase_week_offsets(week_map)
             global_week_num = phase_week_offsets.get(phase, 0) + week_index + 1
             wb = _build_daily_report_workbook(dept, phase, week_index, week_dates, global_week_num)
-            fname = f'DR_{safe_dept}_{phase}_Week{global_week_num}_{sem_tag}.xlsx'
+            fname = _dr_teaching_daily_ug_export_filename(
+                dept,
+                global_week_nums=[global_week_num],
+                week_dates_lists=[week_dates],
+            )
 
     bio = BytesIO()
     wb.save(bio)
@@ -9664,9 +9721,9 @@ def _build_slot_subject_cache(batch, cum_dates, batch_scheduled):
     return cache
 
 
-def _student_analytics_build_data(dept, phase, week_idx, batch_id, roll_search=None):
+def _student_analytics_build_data(dept, phase, week_idx, batch_id, roll_search=None, *, single_week_only=False):
     """Build student analytics for a batch: list of {student, held, attended, pct, week_wise, subject_wise}.
-    Cumulative phases: T2 = T1+T2, T3 = T1+T2+T3, T4 = T1+T2+T3+T4. Optimized for speed."""
+    Cumulative phases: T2 = T1+T2, T3 = T1+T2+T3, T4 = T1+T2+T3+T4 unless single_week_only (that week only)."""
     batch = Batch.objects.filter(pk=batch_id, department=dept).first()
     if not batch:
         return [], []
@@ -9678,15 +9735,18 @@ def _student_analytics_build_data(dept, phase, week_idx, batch_id, roll_search=N
         return [], []
     if week_idx < 0 or week_idx >= len(weeks):
         week_idx = len(weeks) - 1
-    cum_dates = set()
-    for i in range(phase_order_idx + 1):
-        cum_dates.update(phase_dates.get(phases[i], []))
-    if week_idx is not None and weeks:
+    if single_week_only:
+        cum_dates = set(weeks[week_idx]) if weeks and 0 <= week_idx < len(weeks) else set()
+    else:
         cum_dates = set()
-        for i in range(phase_order_idx):
+        for i in range(phase_order_idx + 1):
             cum_dates.update(phase_dates.get(phases[i], []))
-        for i in range(week_idx + 1):
-            cum_dates.update(weeks[i])
+        if week_idx is not None and weeks:
+            cum_dates = set()
+            for i in range(phase_order_idx):
+                cum_dates.update(phase_dates.get(phases[i], []))
+            for i in range(week_idx + 1):
+                cum_dates.update(weeks[i])
     students = Student.objects.filter(department=dept, batch=batch).select_related('batch', 'mentor').annotate(roll_no_int=Cast('roll_no', IntegerField())).order_by('roll_no_int', 'roll_no')
     if roll_search:
         q = Q(roll_no__icontains=roll_search) | Q(name__icontains=roll_search) | Q(enrollment_no__icontains=roll_search)
@@ -9713,16 +9773,22 @@ def _student_analytics_build_data(dept, phase, week_idx, batch_id, roll_search=N
         pct = round(attended / held * 100, 2) if held else 0
         week_wise = []
         cum_held = cum_attended = 0
-        for prev_idx in range(phase_order_idx):
-            prev_dates = prev_dates_list[prev_idx]
-            prev_held = sum(1 for (d, slot) in batch_scheduled if d in prev_dates)
-            prev_attended = sum(1 for (d, slot) in batch_scheduled if d in prev_dates and (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)])
-            prev_pct = round(prev_attended / prev_held * 100, 2) if prev_held else 0
-            cum_held += prev_held
-            cum_attended += prev_attended
-            cum_pct = round(cum_attended / cum_held * 100, 2) if cum_held else 0
-            week_wise.append({'label': f'{phases[prev_idx]} Overall', 'held': prev_held, 'attended': prev_attended, 'pct': prev_pct, 'cum_held': cum_held, 'cum_attended': cum_attended, 'cum_pct': cum_pct})
-        weeks_to_show = range(len(weeks)) if week_idx is None else range(min(week_idx + 1, len(weeks)))
+        if not single_week_only:
+            for prev_idx in range(phase_order_idx):
+                prev_dates = prev_dates_list[prev_idx]
+                prev_held = sum(1 for (d, slot) in batch_scheduled if d in prev_dates)
+                prev_attended = sum(1 for (d, slot) in batch_scheduled if d in prev_dates and (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)])
+                prev_pct = round(prev_attended / prev_held * 100, 2) if prev_held else 0
+                cum_held += prev_held
+                cum_attended += prev_attended
+                cum_pct = round(cum_attended / cum_held * 100, 2) if cum_held else 0
+                week_wise.append({'label': f'{phases[prev_idx]} Overall', 'held': prev_held, 'attended': prev_attended, 'pct': prev_pct, 'cum_held': cum_held, 'cum_attended': cum_attended, 'cum_pct': cum_pct})
+        if single_week_only and weeks and 0 <= week_idx < len(weeks):
+            weeks_to_show = [week_idx]
+        elif week_idx is None:
+            weeks_to_show = range(len(weeks))
+        else:
+            weeks_to_show = range(min(week_idx + 1, len(weeks)))
         for i in weeks_to_show:
             week_set = set(weeks[i])
             w_held = sum(1 for (d, slot) in batch_scheduled if d in week_set)
@@ -12178,15 +12244,8 @@ def admin_risk_students_excel(request):
     return resp
 
 
-@login_required
-def overall_attendance(request):
-    """Overall Attendance: download compiled sheet in format (DIV-A1)_WEEK-1_SY-1_SEM-IV_ COMPILED_ATTENDANCE SHEET."""
-    if not user_can_admin(request):
-        return redirect('accounts:role_redirect')
-    dept = get_admin_department(request)
-    if not dept:
-        messages.error(request, 'Select a department first.')
-        return redirect('core:admin_dashboard')
+def _compiled_attendance_page_context(dept):
+    """Shared context for Overall / Week-wise attendance download pages."""
     tp = TermPhase.objects.filter(department=dept).first()
     phases = ['T1', 'T2', 'T3', 'T4']
     week_map = {}
@@ -12221,7 +12280,7 @@ def overall_attendance(request):
         week_map[p] = [[d.isoformat() for d in w] for w in weeks]
     batches = list(Batch.objects.filter(department=dept).order_by('name'))
     phase_week_offsets = _get_phase_week_offsets(week_map)
-    ctx = {
+    return {
         'department': dept,
         'phases': phases,
         'week_map': week_map,
@@ -12229,28 +12288,51 @@ def overall_attendance(request):
         'phase_week_offsets_json': json.dumps(phase_week_offsets),
         'batches': batches,
     }
-    return render(request, 'core/admin/overall_attendance.html', ctx)
 
 
 @login_required
-def overall_attendance_excel(request):
-    """Download Overall Attendance Excel: format (DIV-A1)_WEEK-1_SY-1_SEM-IV_ COMPILED_ATTENDANCE SHEET_2026.xlsx."""
+def overall_attendance(request):
+    """Overall Attendance: download compiled sheet in format (DIV-A1)_WEEK-1_SY-1_SEM-IV_ COMPILED_ATTENDANCE SHEET."""
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'Select a department first.')
+        return redirect('core:admin_dashboard')
+    return render(request, 'core/admin/overall_attendance.html', _compiled_attendance_page_context(dept))
+
+
+@login_required
+def week_wise_attendance(request):
+    """Week-wise Attendance: same Excel layout as Overall, but every column is for the selected week only."""
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'Select a department first.')
+        return redirect('core:admin_dashboard')
+    return render(request, 'core/admin/week_wise_attendance.html', _compiled_attendance_page_context(dept))
+
+
+def _compiled_attendance_subjectwise_excel_response(request, *, single_week_only: bool):
+    """Download compiled attendance Excel (overall cumulative or single-week only)."""
     if not user_can_admin(request):
         return redirect('core:admin_dashboard')
     dept = get_admin_department(request)
     batch_id = request.GET.get('batch')
     phase = request.GET.get('phase')
     week_str = request.GET.get('week')
-    fmt = request.GET.get('format', 'sheetwise')  # sheetwise or combined
+    fmt = request.GET.get('format', 'sheetwise')
+    redirect_name = 'core:week_wise_attendance' if single_week_only else 'core:overall_attendance'
     if not dept or not phase:
-        return redirect('core:overall_attendance')
+        return redirect(redirect_name)
     try:
         week_idx = int(week_str) if week_str is not None else 0
     except Exception:
-        return redirect('core:overall_attendance')
+        return redirect(redirect_name)
     weeks = _compile_phase_weeks_date_objects(dept, phase)
     if not weeks or week_idx < 0 or week_idx >= len(weeks):
-        return redirect('core:overall_attendance')
+        return redirect(redirect_name)
     week_map = {p: _compile_phase_weeks_date_objects(dept, p) for p in ['T1', 'T2', 'T3', 'T4']}
     phase_week_offsets = _get_phase_week_offsets(week_map)
     global_week_num = phase_week_offsets.get(phase, 0) + week_idx + 1
@@ -12261,17 +12343,18 @@ def overall_attendance_excel(request):
     else:
         batch = Batch.objects.filter(pk=batch_id, department=dept).first()
         if not batch:
-            return redirect('core:overall_attendance')
+            return redirect(redirect_name)
         batches = [batch]
 
     if not batches:
         messages.error(request, 'No batches in this department.')
-        return redirect('core:overall_attendance')
+        return redirect(redirect_name)
 
     def _build_subjectwise_from_student_analytics(batch):
-        """Use same data as student analytics: _student_analytics_build_data returns subject_wise (held, attended, pct) per student.
-        total_held/attended = cumulative. week_only_held/attended = selected week only (for Compiled Attendance of WEEK-N block)."""
-        student_data, _ = _student_analytics_build_data(dept, phase, week_idx, batch.id)
+        """subject_wise and totals: cumulative unless single_week_only (then that week only)."""
+        student_data, _ = _student_analytics_build_data(
+            dept, phase, week_idx, batch.id, single_week_only=single_week_only
+        )
         subjects_ordered = []
         rows = []
         for rec in student_data:
@@ -12314,11 +12397,13 @@ def overall_attendance_excel(request):
     title_subwise_fill = PatternFill(start_color='2E7D32', end_color='2E7D32', fill_type='solid')
 
     def _write_subjectwise_sheet(ws, batch, subjects_ordered, rows, combined=False):
-        """Write subject-wise compiled format: Roll no, Div, Branch, Enrollment No, Name, [Compiled Attendance of WEEK-N: Total Attended, Total Lecture, Overall % - WEEK ONLY], [per subject: cumulative], OVERALL (cumulative), MENTOR NAME.
-        The Compiled Attendance of WEEK-N block shows only that week's data (not cumulative). Subject-wise and OVERALL remain cumulative."""
+        """Compiled attendance sheet: week block + per-subject + overall. Cumulative or single-week per export mode."""
         week_label = f'WEEK-{global_week_num}'
         title = f'SY ({dept.name}) Sem-IV {year} Compiled Attendance'
-        subwise_title = f'Subjectwise Compiled Attendance upto Week-{global_week_num}'
+        if single_week_only:
+            subwise_title = f'Subjectwise Compiled Attendance for {week_label}'
+        else:
+            subwise_title = f'Subjectwise Compiled Attendance upto Week-{global_week_num}'
         num_attendance_cols = 3 + 3 * len(subjects_ordered) + 3 + 1
         last_col = 4 + num_attendance_cols
         ws.merge_cells(start_row=1, start_column=1, end_row=2, end_column=4)
@@ -12460,6 +12545,18 @@ def overall_attendance_excel(request):
     resp = HttpResponse(bio.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     resp['Content-Disposition'] = f'attachment; filename="{fname_base}"'
     return resp
+
+
+@login_required
+def overall_attendance_excel(request):
+    """Download Overall Attendance Excel (cumulative subject columns through selected week)."""
+    return _compiled_attendance_subjectwise_excel_response(request, single_week_only=False)
+
+
+@login_required
+def week_wise_attendance_excel(request):
+    """Download Week-wise Attendance Excel (all columns for selected week only)."""
+    return _compiled_attendance_subjectwise_excel_response(request, single_week_only=True)
 
 
 # ---------- Faculty: Attendance Entry ----------
@@ -15041,7 +15138,14 @@ def admin_faculty_teaching_ds_load_excel_detail(request):
     buf = BytesIO()
     wb.save(buf)
     buf.seek(0)
-    fn = f'DR_weekly_combine_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    if specs:
+        wnums = [gwn for _ph, _wi, _wd, gwn in specs]
+        wd_lists = [_wd for _ph, _wi, _wd, _gwn in specs]
+        fn = _dr_teaching_daily_ug_export_filename(
+            week_dept, global_week_nums=wnums, week_dates_lists=wd_lists
+        )
+    else:
+        fn = _dr_teaching_daily_ug_export_filename(week_dept, global_week_nums=[0], week_dates_lists=[])
     response = HttpResponse(
         buf.getvalue(),
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -20410,12 +20514,25 @@ def _sif_unlock_session_key(scope: str, scope_id: int, section_key: str) -> str:
     return f'sif_unlock_{scope}_{int(scope_id)}_{(section_key or "").strip()}'
 
 
-def _batch_year_guess_for_sif_student(student) -> str:
-    """Best-effort batch year for admission-style SIF masthead (matches draft 20__ replacement)."""
-    if not student or not getattr(student, 'batch', None):
+def _batch_year_guess_for_sif_student(student, dept=None) -> str:
+    """Batch year for admission-style SIF masthead (intake setting, then linked draft, then batch name)."""
+    if not student:
         return ''
-    m = re.search(r'(20\d{2})', str(student.batch.name or ''))
-    return m.group(1) if m else ''
+    if dept is None:
+        dept = getattr(student, 'department', None)
+        if dept is None and getattr(student, 'batch', None):
+            dept = getattr(student.batch, 'department', None)
+    if dept:
+        draft = admission_views.find_admission_draft(dept, student.merit_number or '')
+        if draft:
+            y = admission_views._admission_batch_year_for_draft(draft)
+            if y:
+                return y
+    if getattr(student, 'batch', None):
+        m = re.search(r'(20\d{2})', str(student.batch.name or ''))
+        if m:
+            return m.group(1)
+    return ''
 
 
 def _effective_sif_page_lock_for_department(dept, section_key: str):
@@ -20783,6 +20900,15 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
             )
 
         label_map_save = sif_template.sif_section_editable_label_map(selected_section)
+        ay_save = None
+        required_keys_save: set[str] = set()
+        if selected_key in admission_views.ADMISSION_SIF_SECTION_KEYS:
+            ay_save = admission_views.admission_year_for_student_portal_sif(student, dept)
+            required_keys_save = set(
+                admission_views._admission_required_field_keys_for_section(
+                    selected_section, ay_save
+                )
+            )
         out = {}
         for key in selected_section.get('editable_keys', []):
             raw = (request.POST.get(f'field_{key}') or '').strip()
@@ -20790,12 +20916,14 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
                 out[key] = sif_template.sif_normalize_field_value_for_save(
                     label_map_save.get(key, ''), raw
                 )
+            elif key not in required_keys_save:
+                out[key] = '-'
         field_error_map_save: dict[str, str] = {}
         val_errs = sif_template.sif_validate_payload_for_section(selected_section, out)
         rules = sif_template.sif_section_validation_rules(selected_section)
         for key, rule in rules.items():
             raw_val = (out.get(key) or '').strip()
-            if not raw_val:
+            if not raw_val or raw_val == '-':
                 continue
             if rule.get('type') == 'digits':
                 need = int(rule.get('count') or 0)
@@ -20805,7 +20933,6 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
                 if not sif_template.sif_normalize_dob_value(raw_val):
                     field_error_map_save[key] = 'Use dd-Mon-yyyy format (e.g. 09-Sept-1998).'
         if selected_key in admission_views.ADMISSION_SIF_SECTION_KEYS:
-            ay_save = admission_views.admission_year_for_student_portal_sif(student, dept)
             field_error_map_save.update(
                 admission_views._admission_validate_payload_required(
                     selected_section, out, ay_save, label_map_save

@@ -121,6 +121,7 @@
         'Unique Concept of STAR Batch'
     ];
     var hscTrailOptions = ['1', '2', '3'];
+    var bloodGroupOptions = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Other'];
     var mediumOfStudyOptions = ['Eng', 'Guj', 'Hindi', 'Other'];
     var boardInSchoolOptions = ['ICSE', 'CBSE', 'GSEB', 'NIOS', 'Other'];
     var hostelHomeOptions = ['Hostel', 'Home'];
@@ -169,7 +170,7 @@
         }
         input.replaceWith(select);
     };
-    var swapInputWithSelectAndOtherText = function (input, options, placeholder) {
+    var swapInputWithSelectAndOtherText = function (input, options, placeholder, otherPlaceholder) {
         if (!input) { return; }
         var current = (input.value || '').trim();
         var wrap = document.createElement('div');
@@ -207,7 +208,7 @@
         var otherInput = document.createElement('input');
         otherInput.type = 'text';
         otherInput.className = 'form-control form-control-sm mt-1';
-        otherInput.placeholder = 'Enter occupation';
+        otherInput.placeholder = otherPlaceholder || 'Enter other value';
         otherInput.style.display = 'none';
         otherInput.autocomplete = 'off';
 
@@ -381,6 +382,10 @@
         }
         if (rowTextNorm.indexOf('no. of trail') !== -1 && rowTextNorm.indexOf('hsc') !== -1) {
             swapInputWithSelect(input, hscTrailOptions, 'Select number of trail(s)');
+            return;
+        }
+        if (rowTextNorm.indexOf('blood group') !== -1) {
+            swapInputWithSelectAndOtherText(input, bloodGroupOptions, 'Select blood group', 'Enter blood group');
             return;
         }
         if (rowTextNorm.indexOf('medium of study') !== -1) {
@@ -583,7 +588,7 @@
             input.setAttribute('title', MSG_ABC);
         } else if (
             n.indexOf("student's mobile no") !== -1 ||
-            n.indexOf("father's mobile no") !== -1 ||
+            (n.indexOf("father's mobile no") !== -1 && n.indexOf('other no') === -1) ||
             (n.indexOf('mother') !== -1 && n.indexOf('mobile') !== -1)
         ) {
             input.setAttribute('data-validate', 'mobile10');
@@ -684,6 +689,62 @@
             pickerEl.addEventListener('blur', showDobState);
         }
     });
+    var fillEmptyOptionalFieldsWithDash = function (f) {
+        if (!f) { return; }
+        var reqSet = {};
+        var rkEl = document.getElementById('admission-sif-required-keys');
+        if (rkEl && rkEl.textContent) {
+            try {
+                JSON.parse(rkEl.textContent).forEach(function (k) {
+                    if (k) { reqSet[k] = true; }
+                });
+            } catch (parseErr) { /* ignore */ }
+        }
+        f.querySelectorAll('[required]').forEach(function (el) {
+            var m = (el.name || '').match(/^field_(.+)$/);
+            if (m) { reqSet[m[1]] = true; }
+        });
+        var controlIsEmpty = function (ctrl) {
+            if (!ctrl || ctrl.disabled || ctrl.readOnly) { return false; }
+            if (ctrl.type === 'hidden' && ctrl.closest('.sif-multi-select-wrap')) {
+                return !(String(ctrl.value || '').trim());
+            }
+            if (ctrl.tagName === 'SELECT') {
+                return ctrl.value === '' || ctrl.value === null;
+            }
+            return !(String(ctrl.value || '').trim());
+        };
+        var setDash = function (ctrl) {
+            if (ctrl.type === 'hidden' && ctrl.closest('.sif-select-wrap')) {
+                var sw = ctrl.closest('.sif-select-wrap');
+                var sel = sw ? sw.querySelector('select') : null;
+                if (sel) {
+                    sel.value = '';
+                    ctrl.value = '-';
+                } else {
+                    ctrl.value = '-';
+                }
+                return;
+            }
+            if (ctrl.tagName === 'SELECT') {
+                if (!ctrl.querySelector('option[value="-"]')) {
+                    var dashOpt = document.createElement('option');
+                    dashOpt.value = '-';
+                    dashOpt.textContent = '-';
+                    ctrl.appendChild(dashOpt);
+                }
+                ctrl.value = '-';
+                return;
+            }
+            ctrl.value = '-';
+        };
+        f.querySelectorAll('[name^="field_"]').forEach(function (ctrl) {
+            var m = (ctrl.name || '').match(/^field_(.+)$/);
+            if (!m || reqSet[m[1]]) { return; }
+            if (!controlIsEmpty(ctrl)) { return; }
+            setDash(ctrl);
+        });
+    };
     var form = document.getElementById('sif-edit-form');
     if (form) {
         form.addEventListener('invalid', function (e) {
@@ -707,7 +768,10 @@
             var act = actionEl && actionEl.getAttribute('name') === 'action'
                 ? (actionEl.value || '').trim().toLowerCase()
                 : '';
-            if (act && act !== 'save') { return; }
+            if (act === 'save' || act === 'save_and_next') {
+                fillEmptyOptionalFieldsWithDash(form);
+            }
+            if (act && act !== 'save' && act !== 'save_and_next') { return; }
 
             var bad = null;
             inputs.forEach(function (inp) {

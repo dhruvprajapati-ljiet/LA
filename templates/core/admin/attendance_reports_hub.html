@@ -41,6 +41,7 @@
     .ar-top.compile { background: linear-gradient(90deg, #10b981, #22c55e); }
     .ar-top.overall { background: linear-gradient(90deg, #0ea5e9, #3b82f6); }
     .ar-top.batchwise { background: linear-gradient(90deg, #f59e0b, #f97316); }
+    .ar-top.weekwise { background: linear-gradient(90deg, #7c3aed, #a855f7); }
     .ar-body { padding: 1rem 1rem 1.05rem; }
     .ar-icon {
         width: 44px; height: 44px; border-radius: 12px;
@@ -52,6 +53,7 @@
     .ar-icon.compile { background: linear-gradient(135deg, #059669, #22c55e); }
     .ar-icon.overall { background: linear-gradient(135deg, #0ea5e9, #3b82f6); }
     .ar-icon.batchwise { background: linear-gradient(135deg, #d97706, #f97316); }
+    .ar-icon.weekwise { background: linear-gradient(135deg, #6d28d9, #a855f7); }
     .ar-chip {
         display: inline-block;
         font-size: 0.72rem;
@@ -69,6 +71,7 @@
     .ar-card:nth-child(2) { animation-delay: 0.08s; }
     .ar-card:nth-child(3) { animation-delay: 0.12s; }
     .ar-card:nth-child(4) { animation-delay: 0.16s; }
+    .ar-card:nth-child(5) { animation-delay: 0.2s; }
     @keyframes arCardIn {
         from { opacity: 0; transform: translateY(10px); }
         to { opacity: 1; transform: translateY(0); }
@@ -79,7 +82,7 @@
 {% block content %}
 <div class="ar-hero">
     <div class="ar-title">Attendance Reports Center</div>
-    <p class="ar-sub">Attendance sheet, compile, overall and batchwise reporting from one colorful dashboard.</p>
+    <p class="ar-sub">Attendance sheet, compile, overall, week-wise, and batchwise reporting from one colorful dashboard.</p>
 </div>
 
 <div class="ar-grid">
@@ -133,6 +136,24 @@
                     </div>
                     <p class="ar-desc">View and export overall attendance reports with clean summaries.</p>
                     <div class="ar-go">Open Overall Attendance <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:week_wise_attendance' %}" class="text-decoration-none">
+            <div class="ar-card">
+                <div class="ar-top weekwise"></div>
+                <div class="ar-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="ar-icon weekwise"><i class="fas fa-calendar-week"></i></span>
+                        <div>
+                            <span class="ar-chip">Single week</span>
+                            <h2 class="ar-name mb-0">Week-wise Attendance</h2>
+                        </div>
+                    </div>
+                    <p class="ar-desc">Same compiled Excel as Overall, but only the week you pick (e.g. Week 9 only — not cumulative).</p>
+                    <div class="ar-go">Open Week-wise Attendance <i class="fas fa-arrow-right ms-1"></i></div>
                 </div>
             </div>
         </a>

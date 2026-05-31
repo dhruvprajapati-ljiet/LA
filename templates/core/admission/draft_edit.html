@@ -479,26 +479,13 @@
 <div class="adm-sif-page-bg">
     <div class="sif-official-masthead">
         <p class="sif-form-title mb-2">
-            Student's Information Form ( L J I E T -
-            <form method="post" class="d-inline align-middle">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="save_batch_year">
-                <input type="hidden" name="section_key" value="{{ selected_key }}">
-                <input
-                    type="text"
-                    name="batch_year"
-                    value="{{ admission_batch_year_value }}"
-                    class="sif-form-year-input"
-                    maxlength="4"
-                    inputmode="numeric"
-                    pattern="\d{0,4}"
-                    placeholder="20__"
-                    title="Batch year (e.g. 2026)"
-                    onchange="this.form.submit()"
-                >
-            </form>
-            Batch )
+            Student's Information Form ( L J I E T - {% if admission_batch_year_value %}{{ admission_batch_year_value }}{% else %}20__{% endif %} Batch )
         </p>
+        {% if not admission_batch_year_value %}
+        <p class="small text-muted mb-2">
+            Set the batch year once in the sidebar under <strong>Admission year</strong> (main intake login) — it applies to every SIF, print preview, and PDF.
+        </p>
+        {% endif %}
         <div class="sif-form-meta"><strong>Merit No.</strong> {{ draft.merit_number }} &nbsp;·&nbsp; <strong>Name</strong> {{ draft.student_name }}</div>
     </div>
 
@@ -863,6 +850,7 @@
         'Unique Concept of STAR Batch'
     ];
     var hscTrailOptions = ['1', '2', '3'];
+    var bloodGroupOptions = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Other'];
     var mediumOfStudyOptions = ['Eng', 'Guj', 'Hindi', 'Other'];
     var boardInSchoolOptions = ['ICSE', 'CBSE', 'GSEB', 'NIOS', 'Other'];
     var hostelHomeOptions = ['Hostel', 'Home'];
@@ -911,7 +899,7 @@
         }
         input.replaceWith(select);
     };
-    var swapInputWithSelectAndOtherText = function (input, options, placeholder) {
+    var swapInputWithSelectAndOtherText = function (input, options, placeholder, otherPlaceholder) {
         if (!input) { return; }
         var current = (input.value || '').trim();
         var wrap = document.createElement('div');
@@ -949,7 +937,7 @@
         var otherInput = document.createElement('input');
         otherInput.type = 'text';
         otherInput.className = 'form-control form-control-sm mt-1';
-        otherInput.placeholder = 'Enter occupation';
+        otherInput.placeholder = otherPlaceholder || 'Enter other value';
         otherInput.style.display = 'none';
         otherInput.autocomplete = 'off';
 
@@ -1124,6 +1112,10 @@
             swapInputWithSelect(input, hscTrailOptions, 'Select number of trail(s)');
             return;
         }
+        if (rowTextNorm.indexOf('blood group') !== -1) {
+            swapInputWithSelectAndOtherText(input, bloodGroupOptions, 'Select blood group', 'Enter blood group');
+            return;
+        }
         if (rowTextNorm.indexOf('medium of study') !== -1) {
             swapInputWithSelect(input, mediumOfStudyOptions, 'Select medium of study');
             return;
@@ -1290,7 +1282,7 @@
             input.setAttribute('title', MSG_ABC);
         } else if (
             n.indexOf("student's mobile no") !== -1 ||
-            n.indexOf("father's mobile no") !== -1 ||
+            (n.indexOf("father's mobile no") !== -1 && n.indexOf('other no') === -1) ||
             (n.indexOf('mother') !== -1 && n.indexOf('mobile') !== -1)
         ) {
             input.setAttribute('data-validate', 'mobile10');
@@ -1456,6 +1448,45 @@
         hint.innerHTML = '<i class="fas fa-exclamation-circle me-1" aria-hidden="true"></i>' + admissionRequiredMessage(tr);
         td.insertBefore(hint, td.firstChild);
     }
+    function fillEmptyOptionalFieldsWithDash(f) {
+        if (!f) { return; }
+        var reqSet = {};
+        if (admissionRequiredFieldKeys && admissionRequiredFieldKeys.length) {
+            admissionRequiredFieldKeys.forEach(function (k) {
+                if (k) { reqSet[k] = true; }
+            });
+        }
+        f.querySelectorAll('[required]').forEach(function (el) {
+            var m = (el.name || '').match(/^field_(.+)$/);
+            if (m) { reqSet[m[1]] = true; }
+        });
+        var setDash = function (ctrl) {
+            if (ctrl.type === 'hidden' && ctrl.closest('.sif-select-wrap')) {
+                var sw = ctrl.closest('.sif-select-wrap');
+                var sel = sw ? sw.querySelector('select') : null;
+                if (sel) { sel.value = ''; }
+                ctrl.value = '-';
+                return;
+            }
+            if (ctrl.tagName === 'SELECT') {
+                if (!ctrl.querySelector('option[value="-"]')) {
+                    var dashOpt = document.createElement('option');
+                    dashOpt.value = '-';
+                    dashOpt.textContent = '-';
+                    ctrl.appendChild(dashOpt);
+                }
+                ctrl.value = '-';
+                return;
+            }
+            ctrl.value = '-';
+        };
+        f.querySelectorAll('[name^="field_"]').forEach(function (ctrl) {
+            var m = (ctrl.name || '').match(/^field_(.+)$/);
+            if (!m || reqSet[m[1]]) { return; }
+            if (!admissionControlIsEmpty(ctrl)) { return; }
+            setDash(ctrl);
+        });
+    }
     function admissionValidatePageForSaveOrNext(f) {
         clearAdmissionRequiredHints(f);
         var i, el, firstEmpty = null;
@@ -1607,6 +1638,7 @@
             if (act !== 'save' && act !== 'save_and_next') {
                 return;
             }
+            fillEmptyOptionalFieldsWithDash(form);
             if (!admissionValidatePageForSaveOrNext(form)) {
                 return;
             }

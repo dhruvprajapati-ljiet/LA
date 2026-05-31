@@ -424,6 +424,35 @@ def _admission_can_manage_users(user) -> bool:
         return False
 
 
+@admission_login_required
+def admission_save_sif_batch_year(request):
+    """Set intake-wide SIF batch year (sidebar); applies to all drafts, print, and PDF."""
+    if request.method != 'POST':
+        return redirect('core:admission_dashboard')
+    if not _admission_can_manage_users(request.user):
+        messages.error(request, 'Only the main intake login can set the admission year.')
+        return redirect('core:admission_dashboard')
+    ay = _admission_year_for_user(request.user)
+    if not ay:
+        messages.error(request, 'No admission intake assigned to this login.')
+        return redirect('core:admission_dashboard')
+    batch_year = re.sub(r'[^0-9]', '', (request.POST.get('sif_batch_year') or '').strip())[:4]
+    ay.sif_batch_year = batch_year
+    ay.save(update_fields=['sif_batch_year'])
+    AdmissionSifDraft.objects.filter(admission_year=ay).update(updated_at=timezone.now())
+    if batch_year:
+        messages.success(
+            request,
+            f'Admission year saved. All SIF forms for this intake will show “{batch_year} Batch”.',
+        )
+    else:
+        messages.info(request, 'Admission year cleared. SIF forms will show “20__ Batch” until you set a year.')
+    next_url = (request.POST.get('next') or '').strip()
+    if next_url and next_url.startswith('/'):
+        return redirect(next_url)
+    return redirect('core:admission_dashboard')
+
+
 def _admission_drafts_queryset(user):
     qs = AdmissionSifDraft.objects.select_related(
         'institute_semester',
@@ -509,7 +538,17 @@ def _admission_sec_by_key():
     return {s['key']: s for s in _sections_for_admission()}
 
 
+def _admission_batch_year_for_intake(admission_year: AdmissionYear | None) -> str:
+    if not admission_year:
+        return ''
+    raw = str(getattr(admission_year, 'sif_batch_year', None) or '').strip()
+    return re.sub(r'[^0-9]', '', raw)[:4]
+
+
 def _admission_batch_year_for_draft(draft: AdmissionSifDraft) -> str:
+    intake_year = _admission_batch_year_for_intake(getattr(draft, 'admission_year', None))
+    if intake_year:
+        return intake_year
     raw = str((((draft.payloads or {}).get(ADMISSION_SIF_META_KEY) or {}).get(ADMISSION_SIF_BATCH_YEAR_KEY) or '')).strip()
     return re.sub(r'[^0-9]', '', raw)[:4]
 
@@ -876,14 +915,23 @@ def student_sif_admission_first_five_pdf_context(
     all five sections still print together (unchanged).
     """
     selected = keys if keys is not None else ADMISSION_SIF_SECTION_KEYS
+    ay = admission_year_for_student_portal_sif(student, dept)
+    batch_year = _admission_batch_year_for_intake(ay)
+    if not batch_year and dept:
+        draft = find_admission_draft(dept, student.merit_number or '')
+        if draft:
+            batch_year = _admission_batch_year_for_draft(draft)
+    title = f"Student's Information Form ( L J I E T - {batch_year or '20__'} Batch )"
     return {
         'masthead_merit': student.merit_number or '—',
         'masthead_student_name': student.name,
         'masthead_dept_name': dept.name if dept else '',
-        'admission_sif_form_title': ADMISSION_SIF_FORM_TITLE,
+        'admission_sif_form_title': title,
         'admission_sif_page_total': len(selected),
         'generated_at': timezone.now(),
-        'blocks': build_student_sif_admission_style_blocks(payload_by_key, keys=selected),
+        'blocks': build_student_sif_admission_style_blocks(
+            payload_by_key, keys=selected, batch_year=batch_year
+        ),
     }
 
 
@@ -1473,22 +1521,6 @@ def admission_draft_edit(request, pk):
                 )
                 return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
 
-        if action == 'save_batch_year':
-            batch_year = re.sub(r'[^0-9]', '', (request.POST.get('batch_year') or '').strip())[:4]
-            payloads = dict(draft.payloads or {})
-            meta = dict(payloads.get(ADMISSION_SIF_META_KEY) or {})
-            if batch_year:
-                meta[ADMISSION_SIF_BATCH_YEAR_KEY] = batch_year
-            else:
-                meta.pop(ADMISSION_SIF_BATCH_YEAR_KEY, None)
-            if meta:
-                payloads[ADMISSION_SIF_META_KEY] = meta
-            else:
-                payloads.pop(ADMISSION_SIF_META_KEY, None)
-            draft.payloads = payloads
-            draft.save(update_fields=['payloads', 'updated_at'])
-            return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
-
         if action == 'delete_section':
             payloads = dict(draft.payloads or {})
             payloads.pop(posted_key, None)
@@ -1530,6 +1562,11 @@ def admission_draft_edit(request, pk):
         else:
             selected_section = sec_by_key[posted_key]
             label_map_save = sif_template.sif_section_editable_label_map(selected_section)
+            required_keys_save = set(
+                _admission_required_field_keys_for_section(
+                    selected_section, draft.admission_year
+                )
+            )
             out = {}
             for key in selected_section.get('editable_keys', []):
                 raw = (request.POST.get(f'field_{key}') or '').strip()
@@ -1537,12 +1574,14 @@ def admission_draft_edit(request, pk):
                     out[key] = sif_template.sif_normalize_field_value_for_save(
                         label_map_save.get(key, ''), raw
                     )
+                elif key not in required_keys_save:
+                    out[key] = '-'
             val_errs = sif_template.sif_validate_payload_for_section(selected_section, out)
             rules = sif_template.sif_section_validation_rules(selected_section)
             label_map = sif_template.sif_section_editable_label_map(selected_section)
             for key, rule in rules.items():
                 raw = (out.get(key) or '').strip()
-                if not raw:
+                if not raw or raw == '-':
                     continue
                 if rule.get('type') == 'digits':
                     need = int(rule.get('count') or 0)
