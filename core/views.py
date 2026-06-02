@@ -817,8 +817,14 @@ def faculty_portal_feature_allowed(request, url_name):
         'faculty_student_analytics': d.faculty_show_student_analytics,
         'faculty_risk_student_info': d.faculty_show_risk_student_info,
         'faculty_risk_student_info_excel': d.faculty_show_risk_student_info,
-        'faculty_risk_student_info_save': d.faculty_show_risk_student_info,
+        'faculty_risk_student_info_save': d.faculty_show_risk_student_info
+        or getattr(d, 'faculty_show_risk_student_info_dual', False),
+        'faculty_risk_student_info_save_to_sif': d.faculty_show_risk_student_info
+        or getattr(d, 'faculty_show_risk_student_info_dual', False),
         'faculty_daily_risk_student_info': getattr(d, 'faculty_show_daily_risky_student', True),
+        'faculty_risk_student_info_dual': getattr(d, 'faculty_show_risk_student_info_dual', False),
+        'faculty_risk_student_info_dual_data': getattr(d, 'faculty_show_risk_student_info_dual', False),
+        'faculty_risk_student_info_dual_excel': getattr(d, 'faculty_show_risk_student_info_dual', False),
     }
     return mapping.get(url_name, True)
 
@@ -847,6 +853,22 @@ def admin_daily_risk_student_features_allowed(request) -> bool:
     if not dept:
         return True
     return getattr(dept, 'faculty_show_daily_risky_student', True)
+
+
+def faculty_risk_student_info_dual_allowed(request) -> bool:
+    from core.faculty_scope import get_faculty_working_department
+
+    dept = get_faculty_working_department(request)
+    if not dept:
+        return False
+    return getattr(dept, 'faculty_show_risk_student_info_dual', False)
+
+
+def admin_risk_student_info_dual_allowed(request) -> bool:
+    dept = get_admin_department(request)
+    if not dept:
+        return False
+    return getattr(dept, 'faculty_show_risk_student_info_dual', False)
 
 
 def _admin_risk_student_features_guard_redirect(request):
@@ -1752,6 +1774,8 @@ def admin_faculty_portal_management(request):
         'faculty_show_student_analytics',
         'faculty_show_risk_student_info',
         'faculty_show_daily_risky_student',
+        'faculty_show_risk_student_info_dual',
+        'faculty_show_suggestion_feedback',
     )
     if request.method == 'POST':
         if dept.pk not in allowed_management_ids:
@@ -4111,23 +4135,17 @@ def student_upload(request):
                 return redirect('core:student_upload')
             from core.admission_views import copy_admission_draft_to_student, find_admission_draft
             from core.sif_enrollment_transfer import migrate_sif_by_enrollment_to_new_student
+            from core.student_csv_upload import upsert_students_for_batch
 
-            Student.objects.filter(department=dept, batch=batch).delete()
+            stats = upsert_students_for_batch(dept, batch, rows)
             n_prefill = 0
             n_sif_carry = 0
             for r in rows:
-                st = Student.objects.create(
-                    department=dept,
-                    batch=batch,
-                    roll_no=r['roll_no'],
-                    name=r['name'],
-                    enrollment_no=r.get('enrollment_no', ''),
-                    merit_number=r.get('merit_number') or '',
-                    branch=r.get('branch', ''),
-                    mentor=r.get('mentor'),
-                    student_phone_number=r.get('student_phone_number', ''),
-                    parents_contact_number=r.get('parents_contact_number', ''),
-                )
+                st = Student.objects.filter(
+                    department=dept, batch=batch, roll_no=r['roll_no']
+                ).first()
+                if not st:
+                    continue
                 draft = find_admission_draft(dept, r.get('merit_number', ''))
                 if draft and copy_admission_draft_to_student(st, draft):
                     n_prefill += 1
@@ -4141,7 +4159,21 @@ def student_upload(request):
                 if n_sif_carry
                 else ''
             )
-            messages.success(request, f'{len(rows)} students uploaded for {batch.name}.{extra}')
+            if stats['kept_not_in_csv']:
+                extra += (
+                    f' · {stats["kept_not_in_csv"]} student(s) not in this file were kept '
+                    f'(daily risky / mentor call history preserved).'
+                )
+            if stats['roll_changed']:
+                extra += (
+                    f' · {stats["roll_changed"]} roll number(s) updated by enrollment match '
+                    f'(history kept on same student).'
+                )
+            messages.success(
+                request,
+                f'{batch.name}: {stats["updated"]} updated, {stats["created"]} new '
+                f'({stats["total_in_csv"]} in CSV).{extra}',
+            )
             return redirect('core:student_list')
         except Exception as e:
             messages.error(request, str(e))
@@ -21170,6 +21202,18 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
         not merge_meta and selected_key in admission_views.ADMISSION_SIF_SECTION_KEYS
     )
 
+    from core.student_sif_signatures import get_student_portal_signatures
+
+    admission_signatures: dict[str, str] = {}
+    signature_save_url = ''
+    sif_signatures_editable = False
+    if show_admission_photo_placeholder:
+        admission_signatures = get_student_portal_signatures(student, sync_from_draft=True)
+        sif_signatures_editable = not is_page_locked or is_page_unlocked
+        sig_route = routes.get('signature')
+        if sif_signatures_editable and sig_route:
+            signature_save_url = reverse(sig_route, args=[student.id])
+
     return render(
         request,
         'core/faculty/sif_student_detail.html',
@@ -21212,6 +21256,9 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
             'selected_display_heading': selected_display_heading,
             'selected_display_subheading': selected_display_subheading,
             'show_admission_photo_placeholder': show_admission_photo_placeholder,
+            'admission_signatures': admission_signatures,
+            'signature_save_url': signature_save_url,
+            'sif_signatures_editable': sif_signatures_editable,
             'admission_sif_form_title': admission_sif_form_title,
             'admission_style_page_progress': admission_style_page_progress,
             'admission_page_index': admission_page_index,
@@ -21626,6 +21673,99 @@ def admin_sif_students(request):
     return render(request, 'core/admin/sif_students.html', ctx)
 
 
+def _student_sif_signature_json(request, student):
+    """AJAX: save or clear father / mother / student signature on student portal SIF."""
+    from django.http import JsonResponse
+
+    from core.admission_sif_signatures import signatures_filled_count
+    from core.student_sif_signatures import (
+        clear_student_portal_signature,
+        get_student_signatures_updated_at,
+        save_student_portal_signature,
+    )
+
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'POST required.'}, status=405)
+
+    dept = student.department
+    lock_ctx = _merged_sif_page_lock_for_student(dept, student, '1_personal_info1_l')
+    page_locked = bool(lock_ctx.get('is_locked'))
+    unlock_key = lock_ctx.get('unlock_session_key') or ''
+    page_unlocked = bool(unlock_key and request.session.get(unlock_key))
+    if page_locked and not page_unlocked:
+        return JsonResponse(
+            {'ok': False, 'error': 'This SIF page is locked. Unlock it first.'},
+            status=403,
+        )
+
+    action = (request.POST.get('action') or 'save').strip().lower()
+    role = (request.POST.get('role') or '').strip().lower()
+    if action == 'clear':
+        signatures = clear_student_portal_signature(student, role)
+        sigs_at = get_student_signatures_updated_at(student)
+        sigs_display = (
+            timezone.localtime(sigs_at).strftime('%d %b %Y, %I:%M %p') if sigs_at else ''
+        )
+        return JsonResponse(
+            {
+                'ok': True,
+                'role': role,
+                'signatures': signatures,
+                'filled_count': signatures_filled_count(signatures),
+                'signatures_updated_display': sigs_display,
+            }
+        )
+    if action != 'save':
+        return JsonResponse({'ok': False, 'error': 'Invalid action.'}, status=400)
+    data_url = (request.POST.get('image_data') or '').strip()
+    signatures, err = save_student_portal_signature(student, role, data_url)
+    if err:
+        return JsonResponse({'ok': False, 'error': err}, status=400)
+    sigs_at = get_student_signatures_updated_at(student)
+    sigs_display = (
+        timezone.localtime(sigs_at).strftime('%d %b %Y, %I:%M %p') if sigs_at else ''
+    )
+    return JsonResponse(
+        {
+            'ok': True,
+            'role': role,
+            'data_url': signatures.get(role) or '',
+            'signatures': signatures,
+            'filled_count': signatures_filled_count(signatures),
+            'signatures_updated_display': sigs_display,
+        }
+    )
+
+
+@login_required
+def admin_sif_student_signature(request, student_id):
+    from django.http import JsonResponse
+
+    if not user_can_admin(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    student = get_object_or_404(Student.objects.select_related('department'), pk=student_id)
+    if not _admin_sif_import_students_queryset(request).filter(pk=student_id).exists():
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    dept = student.department
+    if not dept or not faculty_sif_enabled_for_department(dept):
+        return JsonResponse({'ok': False, 'error': 'SIF not available.'}, status=403)
+    return _student_sif_signature_json(request, student)
+
+
+@login_required
+def faculty_sif_student_signature(request, student_id):
+    from django.http import JsonResponse
+
+    if not user_can_faculty(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    faculty, dept, student = _faculty_allowed_sif_student(request, student_id)
+    if not faculty or not dept or not student:
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    if not faculty_sif_enabled_for_department(dept):
+        return JsonResponse({'ok': False, 'error': 'SIF not available.'}, status=403)
+    return _student_sif_signature_json(request, student)
+
+
 @login_required
 def admin_sif_student_detail(request, student_id):
     if not user_can_admin(request):
@@ -21644,6 +21784,7 @@ def admin_sif_student_detail(request, student_id):
         'list': 'core:admin_sif_students',
         'pdf': 'core:admin_sif_student_pdf',
         'view': 'core:admin_sif_student_view',
+        'signature': 'core:admin_sif_student_signature',
     }
     return _sif_student_detail_workspace(
         request, student, dept, save_updated_by=None, fetch_faculty=fetch_faculty, routes=routes
@@ -21791,6 +21932,7 @@ def faculty_sif_student_detail(request, student_id):
         'list': 'core:faculty_sif_students',
         'pdf': 'core:faculty_sif_student_pdf',
         'view': 'core:faculty_sif_student_view',
+        'signature': 'core:faculty_sif_student_signature',
     }
     return _sif_student_detail_workspace(
         request,
@@ -22182,8 +22324,16 @@ def _risk_daily_rows_for_export(dept, mentorship_students, selected_date, date_s
     return _risk_daily_rows_for_students_upto(dept, mentorship_students, selected_date)
 
 
-def _risk_student_info_list_url(kind, *, is_admin=False):
+def _risk_post_from_dual(request) -> bool:
+    return (request.POST.get('from_dual') or '').strip() == '1'
+
+
+def _risk_student_info_list_url(kind, *, is_admin=False, dual=False):
     """List-page route after save (daily risky has its own sidebar URL)."""
+    if dual:
+        if is_admin:
+            return 'core:admin_risk_student_info_dual'
+        return 'core:faculty_risk_student_info_dual'
     if kind == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
         if is_admin:
             return 'core:admin_daily_risk_student_info'
@@ -22193,8 +22343,8 @@ def _risk_student_info_list_url(kind, *, is_admin=False):
     return 'core:faculty_risk_student_info'
 
 
-def _redirect_risk_student_info_after_save(kind, next_qs='', *, is_admin=False):
-    base = reverse(_risk_student_info_list_url(kind, is_admin=is_admin))
+def _redirect_risk_student_info_after_save(kind, next_qs='', *, is_admin=False, dual=False):
+    base = reverse(_risk_student_info_list_url(kind, is_admin=is_admin, dual=dual))
     if next_qs:
         return redirect(f'{base}?{next_qs}')
     return redirect(base)
@@ -22210,6 +22360,7 @@ def _risk_student_info_build_context(
     allow_all_mentees=False,
     allow_daily_mode=False,
     forced_mode=None,
+    dual_attendance=False,
 ):
     """Shared context for risk student contact logs. Logs are loaded by student/key only (not by who saved)."""
     from core.risk_students_excel import _cumulative_attendance_risk_rows, mentee_phase_fail_rows
@@ -22255,7 +22406,13 @@ def _risk_student_info_build_context(
         if mentorship_students:
             batch_for_weeks = mentorship_students[0].batch
 
-    week_map, _, phase_dates = _student_phase_weeks_and_dates(dept, batch_for_weeks)
+    from core.risk_student_info_perf import (
+        cached_cumulative_attendance_risk_rows,
+        cached_dual_attendance_risk_rows,
+        cached_student_phase_weeks_and_dates,
+    )
+
+    week_map, _, phase_dates = cached_student_phase_weeks_and_dates(dept, batch_for_weeks)
     phase_order_idx = phases.index(phase)
     phase_dates_set = set()
     for i in range(phase_order_idx + 1):
@@ -22312,6 +22469,8 @@ def _risk_student_info_build_context(
                     'roll': s.roll_no,
                     'div': s.batch.name if s.batch else '',
                     'name': s.name,
+                    'parent_phone': (s.parents_contact_number or '').strip(),
+                    'student_phone': (s.student_phone_number or '').strip(),
                     'mentor': (m.short_name if m else '') or (m.full_name if m else ''),
                     'log': log_map.get(s.id),
                 }
@@ -22345,7 +22504,20 @@ def _risk_student_info_build_context(
                 for r in risk_data:
                     r['log'] = None
         else:
-            risk_data = _cumulative_attendance_risk_rows(dept, mentorship_students, phase_dates_set)
+            week_only_dates: set = set()
+            if dual_attendance and week_idx is not None and weeks:
+                week_only_dates = set(weeks[week_idx])
+            if dual_attendance:
+                risk_data = cached_dual_attendance_risk_rows(
+                    dept,
+                    mentorship_students,
+                    phase_dates_set,
+                    week_only_dates,
+                )
+            else:
+                risk_data = cached_cumulative_attendance_risk_rows(
+                    dept, mentorship_students, phase_dates_set
+                )
             if risk_data and log_week_idx is not None:
                 log_qs = RiskStudentMentorLog.objects.filter(
                     department=dept,
@@ -22361,7 +22533,10 @@ def _risk_student_info_build_context(
                 r['log'] = log_map.get(r['student_id']) if log_map else None
 
     sid_key = scope_faculty.pk if scope_faculty else ''
-    risk_session_key = f'{dept.id}|{phase}|{week_param}|{mode}|{selected_risk_date.isoformat()}|{sid_key}'
+    dual_tag = '|dual' if dual_attendance else ''
+    risk_session_key = (
+        f'{dept.id}|{phase}|{week_param}|{mode}|{selected_risk_date.isoformat()}|{sid_key}{dual_tag}'
+    )
 
     return {
         'department': dept,
@@ -22385,6 +22560,7 @@ def _risk_student_info_build_context(
         'att_risk_min_pct': float(attendance_risk_min_percent(dept)),
         'selected_risk_date': selected_risk_date,
         'daily_export_scope': _daily_export_scope_from_request(request),
+        'dual_attendance_mode': bool(dual_attendance),
     }
 
 
@@ -22438,6 +22614,7 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
     remarks = (request.POST.get('remarks') or '').strip()
     faculty_remarks = (request.POST.get('faculty_remarks') or '').strip()
     parent_remarks = (request.POST.get('parent_remarks') or '').strip()
+    extended_contact_fields = _risk_post_from_dual(request)
 
     if kind == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
         intro_ph = RiskStudentMentorLog.PHASE_INTRODUCTION_CALL
@@ -22471,21 +22648,40 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
         subj_ok = {r['subject'] for r in fails}
         if subject_name not in subj_ok:
             return False, q_fallback, False
+        marks_defaults = {
+            'department': dept,
+            'faculty': mentor_f,
+            'week_index': None,
+            'contact_person': contact_person,
+            'call_date': call_date,
+            'call_time': call_time,
+        }
+        if extended_contact_fields:
+            marks_defaults.update(
+                {
+                    'duration_minutes': duration_minutes,
+                    'duration_seconds': duration_seconds,
+                    'remarks': '',
+                    'faculty_remarks': faculty_remarks,
+                    'parent_remarks': parent_remarks,
+                }
+            )
+        else:
+            marks_defaults.update(
+                {
+                    'duration_minutes': None,
+                    'duration_seconds': None,
+                    'remarks': remarks,
+                    'faculty_remarks': '',
+                    'parent_remarks': '',
+                }
+            )
         RiskStudentMentorLog.objects.update_or_create(
             student=student,
             kind=RiskStudentMentorLog.KIND_MARKS_SUBJECT,
             phase=phase,
             subject_name=subject_name,
-            defaults={
-                'department': dept,
-                'faculty': mentor_f,
-                'week_index': None,
-                'duration_minutes': None,
-                'contact_person': contact_person,
-                'call_date': call_date,
-                'call_time': call_time,
-                'remarks': remarks,
-            },
+            defaults=marks_defaults,
         )
     elif kind == RiskStudentMentorLog.KIND_ATTENDANCE_WEEK:
         try:
@@ -22496,21 +22692,40 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
         weeks = week_map.get(phase, [])
         if widx < 0 or widx >= len(weeks):
             return False, q_fallback, False
+        week_defaults = {
+            'department': dept,
+            'faculty': mentor_f,
+            'subject_name': '',
+            'contact_person': contact_person,
+            'call_date': call_date,
+            'call_time': call_time,
+        }
+        if extended_contact_fields:
+            week_defaults.update(
+                {
+                    'duration_minutes': duration_minutes,
+                    'duration_seconds': duration_seconds,
+                    'remarks': '',
+                    'faculty_remarks': faculty_remarks,
+                    'parent_remarks': parent_remarks,
+                }
+            )
+        else:
+            week_defaults.update(
+                {
+                    'duration_minutes': None,
+                    'duration_seconds': None,
+                    'remarks': remarks,
+                    'faculty_remarks': '',
+                    'parent_remarks': '',
+                }
+            )
         RiskStudentMentorLog.objects.update_or_create(
             student=student,
             kind=RiskStudentMentorLog.KIND_ATTENDANCE_WEEK,
             phase=phase,
             week_index=widx,
-            defaults={
-                'department': dept,
-                'faculty': mentor_f,
-                'subject_name': '',
-                'duration_minutes': None,
-                'contact_person': contact_person,
-                'call_date': call_date,
-                'call_time': call_time,
-                'remarks': remarks,
-            },
+            defaults=week_defaults,
         )
     elif kind == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
         key_date = _risk_parse_daily_student_key(subject_name)
@@ -22819,6 +23034,67 @@ def _risk_daily_week_no_map_upto_date(dept, upto_date):
     return out
 
 
+def _faculty_risk_student_info_scope(
+    request, faculty, dept, *, allow_daily_mode, forced_mode, dual_attendance=False
+):
+    ctx = _risk_student_info_build_context(
+        request,
+        dept,
+        faculty,
+        is_admin_proxy=False,
+        faculty_picker_options=None,
+        allow_daily_mode=allow_daily_mode,
+        forced_mode=forced_mode,
+        dual_attendance=dual_attendance,
+    )
+    ctx['daily_only'] = allow_daily_mode
+    ctx['faculty'] = faculty
+    ctx['scope_faculty'] = faculty
+    return ctx
+
+
+@login_required
+def faculty_risk_student_info_data(request):
+    from django.http import JsonResponse
+
+    if not user_can_faculty(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    dept = get_faculty_working_department(request)
+    if not dept:
+        return JsonResponse({'ok': False, 'error': 'No department.'}, status=400)
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info')
+    if blocked:
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    ctx = _faculty_risk_student_info_scope(
+        request, faculty, dept, allow_daily_mode=False, forced_mode=None
+    )
+    return _risk_student_info_json_response(request, ctx)
+
+
+@login_required
+def faculty_daily_risk_student_info_data(request):
+    from django.http import JsonResponse
+
+    if not user_can_faculty(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_daily_risk_student_info')
+    if blocked:
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    dept = get_faculty_working_department(request)
+    if not dept:
+        return JsonResponse({'ok': False, 'error': 'No department.'}, status=400)
+    ctx = _faculty_risk_student_info_scope(
+        request, faculty, dept, allow_daily_mode=True, forced_mode='daily'
+    )
+    return _risk_student_info_json_response(request, ctx)
+
+
 @login_required
 def faculty_risk_student_info(request):
     """Faculty: parent-call logs for at-risk mentees (attendance/marks) and introduction calls for all mentees."""
@@ -22835,16 +23111,9 @@ def faculty_risk_student_info(request):
     if blocked:
         return blocked
 
-    ctx = _risk_student_info_build_context(
-        request,
-        dept,
-        faculty,
-        is_admin_proxy=False,
-        faculty_picker_options=None,
-        allow_daily_mode=False,
-        forced_mode=None,
+    ctx = _faculty_risk_student_info_scope(
+        request, faculty, dept, allow_daily_mode=False, forced_mode=None
     )
-    ctx['daily_only'] = False
     return render(request, 'core/faculty/risk_student_info.html', ctx)
 
 
@@ -22862,17 +23131,213 @@ def faculty_daily_risk_student_info(request):
     if not dept:
         messages.error(request, 'No department context. Use the header switcher or contact admin.')
         return redirect('core:faculty_dashboard')
-    ctx = _risk_student_info_build_context(
-        request,
-        dept,
-        faculty,
-        is_admin_proxy=False,
-        faculty_picker_options=None,
-        allow_daily_mode=True,
-        forced_mode='daily',
+    ctx = _faculty_risk_student_info_scope(
+        request, faculty, dept, allow_daily_mode=True, forced_mode='daily'
     )
-    ctx['daily_only'] = True
     return render(request, 'core/faculty/risk_student_info.html', ctx)
+
+
+@login_required
+def faculty_risk_student_info_dual_data(request):
+    from django.http import JsonResponse
+
+    if not user_can_faculty(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    if not faculty_risk_student_info_dual_allowed(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_dual')
+    if blocked:
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    dept = get_faculty_working_department(request)
+    if not dept:
+        return JsonResponse({'ok': False, 'error': 'No department.'}, status=400)
+    ctx = _faculty_risk_student_info_scope(
+        request,
+        faculty,
+        dept,
+        allow_daily_mode=False,
+        forced_mode=None,
+        dual_attendance=True,
+    )
+    return _risk_student_info_json_response(request, ctx)
+
+
+@login_required
+def faculty_risk_student_info_dual(request):
+    """Faculty: Risk info (individual + overall) — Attendance/Marks/Intro; attendance uses Overall + Week badges."""
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    if not faculty_risk_student_info_dual_allowed(request):
+        messages.error(
+            request,
+            'Risk info (individual + overall) is turned off for your department. Contact your HOD or admin.',
+        )
+        return redirect('core:faculty_dashboard')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_dual')
+    if blocked:
+        return blocked
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context. Use the header switcher or contact admin.')
+        return redirect('core:faculty_dashboard')
+    ctx = _faculty_risk_student_info_scope(
+        request,
+        faculty,
+        dept,
+        allow_daily_mode=False,
+        forced_mode=None,
+        dual_attendance=True,
+    )
+    return render(request, 'core/faculty/risk_student_info.html', ctx)
+
+
+def _risk_dual_excel_workbook_and_filename(
+    dept,
+    *,
+    scope_faculty,
+    export_kind: str,
+    phase: str,
+    week_param: str,
+):
+    from core.risk_students_excel import (
+        build_dual_risk_facultywise_workbook,
+        build_dual_risk_studentwise_workbook,
+        build_dual_risk_weekwise_workbook,
+        workbook_to_bytes,
+    )
+
+    export_kind = (export_kind or 'studentwise').strip().lower()
+    if export_kind not in {'studentwise', 'weekwise', 'facultywise'}:
+        export_kind = 'studentwise'
+
+    if scope_faculty:
+        mentee_ids, batch_for_weeks = _risk_student_info_excel_mentee_ids_and_batch(dept, scope_faculty)
+        mentor_lbl = f'Mentor: {(scope_faculty.short_name or scope_faculty.full_name or scope_faculty.pk).strip()}'
+        mentor_ids = list(faculty_ids_equivalent_for_portal(scope_faculty))
+        mentor_tag = re.sub(r'[^\w\-]+', '_', (scope_faculty.short_name or scope_faculty.full_name or str(scope_faculty.pk)))[:24]
+    else:
+        mentee_ids = []
+        batch_for_weeks = Batch.objects.filter(department=dept).order_by('name').first()
+        mentor_lbl = 'All mentors (combined)'
+        mentor_ids = None
+        mentor_tag = 'all_mentors'
+
+    week_idx = _risk_student_info_excel_week_idx(dept, phase, week_param, batch_for_weeks)
+    safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
+    wlabel = week_idx + 1
+
+    if export_kind == 'facultywise':
+        wb = build_dual_risk_facultywise_workbook(
+            dept,
+            phase,
+            week_idx,
+            mentor_faculty_ids=mentor_ids if scope_faculty else None,
+        )
+        fname = f'Dual_Risk_Facultywise_{safe_dept}_{phase}_W{wlabel}_{mentor_tag}.xlsx'
+    elif export_kind == 'weekwise':
+        student_ids = mentee_ids if scope_faculty else None
+        wb = build_dual_risk_weekwise_workbook(
+            dept,
+            phase,
+            week_idx,
+            student_ids=student_ids,
+            mentor_label=mentor_lbl,
+        )
+        fname = f'Dual_Risk_Weekwise_{safe_dept}_{phase}_W{wlabel}_{mentor_tag}.xlsx'
+    else:
+        if not scope_faculty:
+            return None, None
+        wb = build_dual_risk_studentwise_workbook(
+            dept,
+            phase,
+            week_idx,
+            mentee_ids,
+            mentor_label=mentor_lbl,
+        )
+        fname = f'Dual_Risk_Studentwise_{safe_dept}_{phase}_W{wlabel}_{mentor_tag}.xlsx'
+
+    return workbook_to_bytes(wb), fname
+
+
+@login_required
+def faculty_risk_student_info_dual_excel(request):
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_dual_excel')
+    if blocked:
+        return blocked
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context.')
+        return redirect('core:faculty_dashboard')
+
+    phase = (request.GET.get('phase') or 'T1').upper()
+    if phase not in ('T1', 'T2', 'T3', 'T4'):
+        phase = 'T1'
+    week_param = request.GET.get('week', 'all')
+    export_kind = (request.GET.get('export_kind') or 'studentwise').strip().lower()
+
+    data, fname = _risk_dual_excel_workbook_and_filename(
+        dept,
+        scope_faculty=faculty,
+        export_kind=export_kind,
+        phase=phase,
+        week_param=week_param,
+    )
+    if not data:
+        messages.error(request, 'Could not build Excel export.')
+        return redirect('core:faculty_risk_student_info_dual')
+    resp = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+    return resp
+
+
+@login_required
+def admin_risk_student_info_dual_excel(request):
+    if not user_can_admin(request):
+        return redirect('core:admin_dashboard')
+    if not admin_risk_student_info_dual_allowed(request):
+        messages.error(request, 'Risk info (individual + overall) Excel is off for this department.')
+        return redirect('core:admin_dashboard')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'No department selected.')
+        return redirect('core:admin_dashboard')
+
+    phase = (request.GET.get('phase') or 'T1').upper()
+    if phase not in ('T1', 'T2', 'T3', 'T4'):
+        phase = 'T1'
+    week_param = request.GET.get('week', 'all')
+    export_kind = (request.GET.get('export_kind') or 'studentwise').strip().lower()
+
+    pick_id = request.GET.get('faculty')
+    scope = Faculty.objects.filter(pk=pick_id, department=dept).first() if pick_id else None
+    if export_kind == 'studentwise' and not scope:
+        messages.error(request, 'Select a faculty mentor first, then download student-wise Excel.')
+        return redirect('core:admin_risk_student_info_dual')
+
+    data, fname = _risk_dual_excel_workbook_and_filename(
+        dept,
+        scope_faculty=scope,
+        export_kind=export_kind,
+        phase=phase,
+        week_param=week_param,
+    )
+    if not data:
+        messages.error(request, 'Could not build Excel export.')
+        return redirect('core:admin_risk_student_info_dual')
+    resp = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+    return resp
 
 
 @login_required
@@ -22969,6 +23434,93 @@ def faculty_risk_student_info_excel(request):
     return resp
 
 
+def _risk_student_info_json_response(request, ctx):
+    """Fast JSON payload for filter changes (avoids full page reload)."""
+    from django.http import JsonResponse
+    from django.template.loader import render_to_string
+
+    html = render_to_string(
+        'core/faculty/risk_student_info_body.inc.html',
+        ctx,
+        request=request,
+    )
+    week_options = [{'idx': i, 'num': n} for i, n in (ctx.get('week_options') or [])]
+    return JsonResponse(
+        {
+            'ok': True,
+            'html': html,
+            'week_options': week_options,
+            'selected_week': ctx.get('selected_week') or 'all',
+            'risk_session_key': ctx.get('risk_session_key') or '',
+            'needs_faculty_pick': bool(ctx.get('needs_faculty_pick')),
+        }
+    )
+
+
+def _admin_risk_student_info_scope(
+    request, dept, *, allow_daily_mode, forced_mode, dual_attendance=False
+):
+    faculty_options = list(
+        Faculty.objects.filter(department=dept)
+        .only('id', 'short_name', 'full_name')
+        .order_by('short_name', 'full_name', 'pk')
+    )
+    pick_id = request.GET.get('faculty')
+    scope = None
+    if pick_id:
+        scope = Faculty.objects.filter(pk=pick_id, department=dept).first()
+    ctx = _risk_student_info_build_context(
+        request,
+        dept,
+        scope,
+        is_admin_proxy=True,
+        faculty_picker_options=faculty_options,
+        allow_all_mentees=True,
+        allow_daily_mode=allow_daily_mode,
+        forced_mode=forced_mode,
+        dual_attendance=dual_attendance,
+    )
+    ctx['daily_only'] = allow_daily_mode
+    ctx['admin_all_mentors_view'] = bool(not scope and not ctx.get('needs_faculty_pick'))
+    return ctx
+
+
+@login_required
+def admin_risk_student_info_data(request):
+    from django.http import JsonResponse
+
+    if not user_can_admin(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    dept = get_admin_department(request)
+    if not dept:
+        return JsonResponse({'ok': False, 'error': 'No department.'}, status=400)
+    blocked = _admin_risk_student_features_guard_redirect(request)
+    if blocked:
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    ctx = _admin_risk_student_info_scope(
+        request, dept, allow_daily_mode=False, forced_mode=None
+    )
+    return _risk_student_info_json_response(request, ctx)
+
+
+@login_required
+def admin_daily_risk_student_info_data(request):
+    from django.http import JsonResponse
+
+    if not user_can_admin(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    blocked = _admin_daily_risk_student_features_guard_redirect(request)
+    if blocked:
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    dept = get_admin_department(request)
+    if not dept:
+        return JsonResponse({'ok': False, 'error': 'No department.'}, status=400)
+    ctx = _admin_risk_student_info_scope(
+        request, dept, allow_daily_mode=True, forced_mode='daily'
+    )
+    return _risk_student_info_json_response(request, ctx)
+
+
 @login_required
 def admin_risk_student_info(request):
     """Department admin / HOD: same as faculty risk log UI; pick a faculty to edit their mentees' logs."""
@@ -22982,26 +23534,9 @@ def admin_risk_student_info(request):
     if blocked:
         return blocked
 
-    mode = (request.GET.get('mode') or 'attendance').strip().lower()
-    faculty_options = list(
-        Faculty.objects.filter(department=dept).order_by('short_name', 'full_name', 'pk')
+    ctx = _admin_risk_student_info_scope(
+        request, dept, allow_daily_mode=False, forced_mode=None
     )
-    pick_id = request.GET.get('faculty')
-    scope = None
-    if pick_id:
-        scope = Faculty.objects.filter(pk=pick_id, department=dept).first()
-
-    ctx = _risk_student_info_build_context(
-        request,
-        dept,
-        scope,
-        is_admin_proxy=True,
-        faculty_picker_options=faculty_options,
-        allow_all_mentees=False,
-        allow_daily_mode=False,
-        forced_mode=None,
-    )
-    ctx['daily_only'] = False
     return render(request, 'core/faculty/risk_student_info.html', ctx)
 
 
@@ -23016,22 +23551,54 @@ def admin_daily_risk_student_info(request):
     if not dept:
         messages.error(request, 'No department selected.')
         return redirect('core:admin_dashboard')
-    faculty_options = list(
-        Faculty.objects.filter(department=dept).order_by('short_name', 'full_name', 'pk')
+    ctx = _admin_risk_student_info_scope(
+        request, dept, allow_daily_mode=True, forced_mode='daily'
     )
-    pick_id = request.GET.get('faculty')
-    scope = Faculty.objects.filter(pk=pick_id, department=dept).first() if pick_id else None
-    ctx = _risk_student_info_build_context(
+    return render(request, 'core/faculty/risk_student_info.html', ctx)
+
+
+@login_required
+def admin_risk_student_info_dual_data(request):
+    from django.http import JsonResponse
+
+    if not user_can_admin(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    if not admin_risk_student_info_dual_allowed(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    dept = get_admin_department(request)
+    if not dept:
+        return JsonResponse({'ok': False, 'error': 'No department.'}, status=400)
+    ctx = _admin_risk_student_info_scope(
         request,
         dept,
-        scope,
-        is_admin_proxy=True,
-        faculty_picker_options=faculty_options,
-        allow_all_mentees=True,
-        allow_daily_mode=True,
-        forced_mode='daily',
+        allow_daily_mode=False,
+        forced_mode=None,
+        dual_attendance=True,
     )
-    ctx['daily_only'] = True
+    return _risk_student_info_json_response(request, ctx)
+
+
+@login_required
+def admin_risk_student_info_dual(request):
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if not admin_risk_student_info_dual_allowed(request):
+        messages.error(
+            request,
+            'Risk student info (individual + overall) is turned off for this department. Enable it under Management → Faculty portal.',
+        )
+        return redirect('core:admin_dashboard')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'No department selected.')
+        return redirect('core:admin_dashboard')
+    ctx = _admin_risk_student_info_scope(
+        request,
+        dept,
+        allow_daily_mode=False,
+        forced_mode=None,
+        dual_attendance=True,
+    )
     return render(request, 'core/faculty/risk_student_info.html', ctx)
 
 
@@ -23053,8 +23620,11 @@ def admin_risk_student_info_excel(request):
         return blocked
     pick_id = request.GET.get('faculty')
     scope = Faculty.objects.filter(pk=pick_id, department=dept).first() if pick_id else None
-    if mode != 'daily' and not scope:
-        messages.error(request, 'Select a faculty on Risk student info, then download Excel.')
+    export_kind = (request.GET.get('export_kind') or 'studentwise').strip().lower()
+    if export_kind not in {'studentwise', 'weekwise', 'facultywise'}:
+        export_kind = 'studentwise'
+    if mode != 'daily' and export_kind == 'studentwise' and not scope:
+        messages.error(request, 'Select a faculty mentor for student-wise Excel, or use Week-wise / Faculty-wise for all mentors.')
         return redirect('core:admin_risk_student_info')
     if mode == 'daily':
         export_kind = (request.GET.get('export_kind') or 'facultywise').strip().lower()
@@ -23193,26 +23763,62 @@ def admin_risk_student_info_excel(request):
         phase = 'T1'
     week_param = request.GET.get('week', 'all')
 
-    mentee_ids, batch_for_weeks = _risk_student_info_excel_mentee_ids_and_batch(dept, scope)
+    if scope:
+        mentee_ids, batch_for_weeks = _risk_student_info_excel_mentee_ids_and_batch(dept, scope)
+        mentor_ids = list(faculty_ids_equivalent_for_portal(scope))
+        mentor_tag = re.sub(
+            r'[^\w\-]+', '_', (scope.short_name or scope.full_name or str(scope.pk))
+        )[:24]
+        mentor_lbl = (scope.short_name or scope.full_name or str(scope.pk)).strip()
+    else:
+        mentee_ids = []
+        batch_for_weeks = Batch.objects.filter(department=dept).order_by('name').first()
+        mentor_ids = None
+        mentor_tag = 'all_mentors'
+        mentor_lbl = 'All mentors (combined)'
+
     week_idx = _risk_student_info_excel_week_idx(dept, phase, week_param, batch_for_weeks)
 
-    from core.risk_students_excel import build_faculty_risk_studentwise_workbook, workbook_to_bytes
-
-    mentor_lbl = (scope.short_name or scope.full_name or str(scope.pk)).strip()
-    wb = build_faculty_risk_studentwise_workbook(
-        dept, phase, week_idx, mentee_ids, mentor_label=f'Mentor: {mentor_lbl}'
+    from core.risk_students_excel import (
+        build_classic_risk_facultywise_workbook,
+        build_faculty_risk_studentwise_workbook,
+        build_risk_students_workbook,
+        workbook_to_bytes,
     )
-    data = workbook_to_bytes(wb)
+
     safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
-    fname = f'Risk_Students_Studentwise_{safe_dept}_{phase}_W{week_idx + 1}_{mentor_lbl[:20]}.xlsx'
+    wlabel = week_idx + 1
+
+    if export_kind == 'weekwise':
+        student_ids = mentee_ids if scope else None
+        wb = build_risk_students_workbook(dept, phase, week_idx, student_ids=student_ids)
+        fname = f'Risk_Logs_Weekwise_{safe_dept}_{phase}_W{wlabel}_{mentor_tag}.xlsx'
+    elif export_kind == 'facultywise':
+        wb = build_classic_risk_facultywise_workbook(
+            dept,
+            phase,
+            week_idx,
+            mentor_faculty_ids=mentor_ids if scope else None,
+        )
+        fname = f'Risk_Logs_Facultywise_{safe_dept}_{phase}_W{wlabel}_{mentor_tag}.xlsx'
+    else:
+        wb = build_faculty_risk_studentwise_workbook(
+            dept, phase, week_idx, mentee_ids, mentor_label=f'Mentor: {mentor_lbl}'
+        )
+        fname = f'Risk_Logs_Studentwise_{safe_dept}_{phase}_W{wlabel}_{mentor_tag}.xlsx'
+
+    data = workbook_to_bytes(wb)
     resp = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     resp['Content-Disposition'] = f'attachment; filename="{fname}"'
     return resp
 
 
-def _risk_student_info_save_to_sif_commit(request, dept, scope_faculty, m_ids_allow) -> tuple[bool, str, int]:
+def _risk_student_info_save_to_sif_commit(
+    request, dept, scope_faculty, m_ids_allow
+) -> tuple[bool, str, int]:
     """
     Push selected Risk logs to SIF for current filter selection.
+    scope_faculty may be None (admin all-mentors): each student's mentor is used for SIF sync.
     Returns (ok, redirect_qs, synced_students_count).
     """
     mode = (request.POST.get('mode') or '').strip().lower()
@@ -23265,10 +23871,13 @@ def _risk_student_info_save_to_sif_commit(request, dept, scope_faculty, m_ids_al
         stu = students.get(sid)
         if not stu:
             continue
+        fac = scope_faculty or stu.mentor
+        if not fac:
+            continue
         if sync_sif_from_risk_save(
             stu,
             dept,
-            scope_faculty,
+            fac,
             kind=kind,
             phase=phase,
             week_index=widx,
@@ -23287,10 +23896,13 @@ def faculty_risk_student_info_save(request):
         return redirect('accounts:logout')
     dept = get_faculty_working_department(request)
     k = request.POST.get('kind', '')
+    from_dual = _risk_post_from_dual(request)
     if not dept:
         messages.error(request, 'No department context.')
-        return _redirect_risk_student_info_after_save(k)
-    if k == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
+        return _redirect_risk_student_info_after_save(k, dual=from_dual)
+    if from_dual:
+        blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_dual')
+    elif k == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
         blocked = _faculty_portal_guard_redirect(request, 'faculty_daily_risk_student_info')
     else:
         blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_save')
@@ -23306,7 +23918,7 @@ def faculty_risk_student_info_save(request):
         elif k == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
             err = 'Invalid student or this mentee is not assigned to you.'
         messages.error(request, err)
-        return _redirect_risk_student_info_after_save(k, q)
+        return _redirect_risk_student_info_after_save(k, q, dual=from_dual)
 
     messages.success(request, 'Saved contact log.')
     if sif_synced:
@@ -23315,7 +23927,7 @@ def faculty_risk_student_info_save(request):
             'The same contact details were also written to this student’s SIF phone-call pages (less attendance / poor marks), in order across the relevant sheets.',
         )
     q = request.POST.get('next_qs') or ''
-    return _redirect_risk_student_info_after_save(k, q)
+    return _redirect_risk_student_info_after_save(k, q, dual=from_dual)
 
 
 @login_required
@@ -23325,10 +23937,16 @@ def admin_risk_student_info_save(request):
         return redirect('accounts:role_redirect')
     dept = get_admin_department(request)
     k = (request.POST.get('kind') or '').strip()
+    from_dual = _risk_post_from_dual(request)
     if not dept:
         messages.error(request, 'No department selected.')
-        return _redirect_risk_student_info_after_save(k, is_admin=True)
-    if k == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
+        return _redirect_risk_student_info_after_save(k, is_admin=True, dual=from_dual)
+    blocked = None
+    if from_dual:
+        if not admin_risk_student_info_dual_allowed(request):
+            messages.error(request, 'Risk info (individual + overall) is off for this department.')
+            return redirect('core:admin_dashboard')
+    elif k == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
         blocked = _admin_daily_risk_student_features_guard_redirect(request)
     else:
         blocked = _admin_risk_student_features_guard_redirect(request)
@@ -23343,13 +23961,18 @@ def admin_risk_student_info_save(request):
     ctx_faculty = Faculty.objects.filter(pk=ctx_fid, department=dept).first()
     if ctx_faculty:
         m_ids = set(faculty_ids_equivalent_for_portal(ctx_faculty))
-    elif kind == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
+    elif not ctx_faculty and kind in (
+        RiskStudentMentorLog.KIND_ATTENDANCE_DAILY,
+        RiskStudentMentorLog.KIND_ATTENDANCE_WEEK,
+        RiskStudentMentorLog.KIND_MARKS_SUBJECT,
+        RiskStudentMentorLog.KIND_INTRODUCTION_CALL,
+    ):
         m_ids = set(
             Faculty.objects.filter(department=dept).values_list('id', flat=True)
         )
     else:
         messages.error(request, 'Invalid faculty context.')
-        return _redirect_risk_student_info_after_save(kind, is_admin=True)
+        return _redirect_risk_student_info_after_save(kind, is_admin=True, dual=from_dual)
 
     ok, q, sif_synced = _risk_student_info_save_commit(request, dept, m_ids)
     if not ok:
@@ -23357,7 +23980,7 @@ def admin_risk_student_info_save(request):
             request,
             'Could not save. Check student belongs to the selected faculty mentees and week/subject are valid.',
         )
-        return _redirect_risk_student_info_after_save(kind, q, is_admin=True)
+        return _redirect_risk_student_info_after_save(kind, q, is_admin=True, dual=from_dual)
 
     messages.success(request, 'Saved contact log.')
     if sif_synced:
@@ -23366,7 +23989,7 @@ def admin_risk_student_info_save(request):
             'The same contact details were also written to this student’s SIF phone-call pages (less attendance / poor marks), in order across the relevant sheets.',
         )
     q = request.POST.get('next_qs') or ''
-    return _redirect_risk_student_info_after_save(kind, q, is_admin=True)
+    return _redirect_risk_student_info_after_save(kind, q, is_admin=True, dual=from_dual)
 
 
 @login_required
@@ -23378,10 +24001,14 @@ def faculty_risk_student_info_save_to_sif(request):
     if not faculty:
         return redirect('accounts:logout')
     dept = get_faculty_working_department(request)
+    from_dual = _risk_post_from_dual(request)
     if not dept:
         messages.error(request, 'No department context.')
-        return redirect(reverse('core:faculty_risk_student_info'))
-    blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_save')
+        return redirect(reverse('core:faculty_risk_student_info_dual' if from_dual else 'core:faculty_risk_student_info'))
+    if from_dual:
+        blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_dual')
+    else:
+        blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_save')
     if blocked:
         return blocked
 
@@ -23393,9 +24020,10 @@ def faculty_risk_student_info_save_to_sif(request):
         messages.info(request, 'No saved rows found for this selected phase/week to push into SIF.')
     else:
         messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
+    list_url = 'core:faculty_risk_student_info_dual' if from_dual else 'core:faculty_risk_student_info'
     if q:
-        return redirect(f'{reverse("core:faculty_risk_student_info")}?{q}')
-    return redirect(reverse('core:faculty_risk_student_info'))
+        return redirect(f'{reverse(list_url)}?{q}')
+    return redirect(reverse(list_url))
 
 
 @login_required
@@ -23404,23 +24032,35 @@ def admin_risk_student_info_save_to_sif(request):
     if not user_can_admin(request):
         return redirect('accounts:role_redirect')
     dept = get_admin_department(request)
+    from_dual = _risk_post_from_dual(request)
+    list_url = 'core:admin_risk_student_info_dual' if from_dual else 'core:admin_risk_student_info'
     if not dept:
         messages.error(request, 'No department selected.')
-        return redirect(reverse('core:admin_risk_student_info'))
-    blocked = _admin_risk_student_features_guard_redirect(request)
-    if blocked:
-        return blocked
+        return redirect(reverse(list_url))
+    if from_dual:
+        if not admin_risk_student_info_dual_allowed(request):
+            messages.error(request, 'Risk info (individual + overall) is off for this department.')
+            return redirect('core:admin_dashboard')
+    else:
+        blocked = _admin_risk_student_features_guard_redirect(request)
+        if blocked:
+            return blocked
     try:
         ctx_fid = int(request.POST.get('context_faculty_id', '0'))
     except ValueError:
         ctx_fid = 0
-    ctx_faculty = Faculty.objects.filter(pk=ctx_fid, department=dept).first()
-    if not ctx_faculty:
-        messages.error(request, 'Invalid faculty context.')
-        return redirect(reverse('core:admin_risk_student_info'))
+    ctx_faculty = Faculty.objects.filter(pk=ctx_fid, department=dept).first() if ctx_fid else None
+    if ctx_faculty:
+        m_ids = set(faculty_ids_equivalent_for_portal(ctx_faculty))
+    elif from_dual:
+        m_ids = set(Faculty.objects.filter(department=dept).values_list('id', flat=True))
+    else:
+        messages.error(request, 'Select a faculty mentor first, then use Save to SIF.')
+        return redirect(reverse(list_url))
 
-    m_ids = set(faculty_ids_equivalent_for_portal(ctx_faculty))
-    ok, q, synced_n = _risk_student_info_save_to_sif_commit(request, dept, ctx_faculty, m_ids)
+    ok, q, synced_n = _risk_student_info_save_to_sif_commit(
+        request, dept, ctx_faculty, m_ids
+    )
     if not ok:
         messages.error(request, 'Invalid phase/week selection for Save to SIF.')
     elif synced_n == 0:
@@ -23428,8 +24068,8 @@ def admin_risk_student_info_save_to_sif(request):
     else:
         messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
     if q:
-        return redirect(f'{reverse("core:admin_risk_student_info")}?{q}')
-    return redirect(reverse('core:admin_risk_student_info'))
+        return redirect(f'{reverse(list_url)}?{q}')
+    return redirect(reverse(list_url))
 
 
 # ---------- Student: Attendance Summary ----------

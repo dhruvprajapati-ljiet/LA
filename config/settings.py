@@ -20,9 +20,15 @@ DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
 # PC's LAN IP in ALLOWED_HOSTS or set DEV_ALLOW_ALL_HOSTS=1 (DEBUG=True only; never in production).
 # Default includes localhost; LAN IP below is merged in DEBUG so phone access works even if .env lists only localhost.
 _DEFAULT_ALLOWED_HOSTS = 'localhost,127.0.0.1'
-_EXTRA_DEBUG_ALLOWED_HOSTS = ('10.13.196.17',)
+_EXTRA_DEBUG_ALLOWED_HOSTS = ('10.13.196.17', '10.155.52.17')
 _allowed_raw = (os.environ.get('ALLOWED_HOSTS', _DEFAULT_ALLOWED_HOSTS) or _DEFAULT_ALLOWED_HOSTS).strip()
-_dev_allow_all_hosts = os.environ.get('DEV_ALLOW_ALL_HOSTS', '').lower() in ('true', '1', 'yes')
+# Default on when DEBUG=True so phone/hotspot works without editing .env each time.
+_dev_allow_default = '1' if DEBUG else '0'
+_dev_allow_all_hosts = os.environ.get('DEV_ALLOW_ALL_HOSTS', _dev_allow_default).lower() in (
+    'true',
+    '1',
+    'yes',
+)
 if DEBUG and (_dev_allow_all_hosts or _allowed_raw == '*'):
     ALLOWED_HOSTS = ['*']
 else:
@@ -37,6 +43,14 @@ if not DEBUG and '*' in ALLOWED_HOSTS:
 # Django 4+ / HTTPS: full origin URLs, e.g. https://youruser.pythonanywhere.com
 _csrf_trusted = os.environ.get('CSRF_TRUSTED_ORIGINS', '').strip()
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf_trusted.split(',') if o.strip()]
+_dev_server_port = (os.environ.get('DEV_SERVER_PORT', '8000') or '8000').strip()
+if DEBUG:
+    for _host in ALLOWED_HOSTS:
+        if not _host or _host == '*':
+            continue
+        _origin = f'http://{_host}:{_dev_server_port}'
+        if _origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(_origin)
 
 if not DEBUG:
     if SECRET_KEY == _DEFAULT_INSECURE_SECRET_KEY or len(SECRET_KEY) < 40:

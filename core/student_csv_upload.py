@@ -1,0 +1,110 @@
+"""
+Student CSV upload: update or add rows by roll number without wiping mentor/risk history.
+
+Replacing ``delete()`` + ``create()`` preserves ``Student`` primary keys so related
+``RiskStudentMentorLog`` (daily risky student, introduction calls, etc.) stay linked.
+"""
+from __future__ import annotations
+
+from django.db import transaction
+
+from core.models import Batch, Department, Student
+from core.sif_d2d_excel_import import normalize_enrollment
+
+
+def _apply_row_to_student(student: Student, row: dict) -> None:
+    student.name = row['name']
+    student.enrollment_no = row.get('enrollment_no', '') or ''
+    student.merit_number = row.get('merit_number') or ''
+    student.branch = row.get('branch', '') or ''
+    student.mentor = row.get('mentor')
+    student.student_phone_number = row.get('student_phone_number', '') or ''
+    student.parents_contact_number = row.get('parents_contact_number', '') or ''
+
+
+@transaction.atomic
+def upsert_students_for_batch(
+    department: Department,
+    batch: Batch,
+    rows: list[dict],
+) -> dict[str, int]:
+    """
+    Upsert students for one batch. Never bulk-deletes the batch.
+
+    - Same ``roll_no`` → update fields (mentor change OK; risk logs unchanged).
+    - New ``roll_no`` but same ``enrollment_no`` as a row not in this CSV → update
+      that student’s roll (keeps PK and all history).
+    - Students in DB but not in CSV → left unchanged (history preserved).
+
+    Returns counts: created, updated, roll_changed, kept_not_in_csv.
+    """
+    existing = list(Student.objects.filter(department=department, batch=batch))
+    by_roll = {s.roll_no: s for s in existing}
+    csv_rolls: set[str] = set()
+    touched_pks: set[int] = set()
+
+    created = 0
+    updated = 0
+    roll_changed = 0
+
+    for row in rows:
+        roll = row['roll_no']
+        csv_rolls.add(roll)
+
+        if roll in by_roll:
+            st = by_roll[roll]
+            _apply_row_to_student(st, row)
+            st.save()
+            touched_pks.add(st.pk)
+            updated += 1
+            continue
+
+        en_key = normalize_enrollment(row.get('enrollment_no'))
+        merge_target = None
+        if en_key:
+            for s in existing:
+                if s.pk in touched_pks:
+                    continue
+                if s.roll_no in csv_rolls:
+                    continue
+                if normalize_enrollment(s.enrollment_no) == en_key:
+                    merge_target = s
+                    break
+
+        if merge_target is not None:
+            old_roll = merge_target.roll_no
+            _apply_row_to_student(merge_target, row)
+            merge_target.roll_no = roll
+            merge_target.save()
+            by_roll.pop(old_roll, None)
+            by_roll[roll] = merge_target
+            touched_pks.add(merge_target.pk)
+            roll_changed += 1
+            continue
+
+        st = Student.objects.create(
+            department=department,
+            batch=batch,
+            roll_no=roll,
+            name=row['name'],
+            enrollment_no=row.get('enrollment_no', '') or '',
+            merit_number=row.get('merit_number') or '',
+            branch=row.get('branch', '') or '',
+            mentor=row.get('mentor'),
+            student_phone_number=row.get('student_phone_number', '') or '',
+            parents_contact_number=row.get('parents_contact_number', '') or '',
+        )
+        by_roll[roll] = st
+        existing.append(st)
+        touched_pks.add(st.pk)
+        created += 1
+
+    kept_not_in_csv = sum(1 for s in existing if s.roll_no not in csv_rolls)
+
+    return {
+        'created': created,
+        'updated': updated,
+        'roll_changed': roll_changed,
+        'kept_not_in_csv': kept_not_in_csv,
+        'total_in_csv': len(rows),
+    }

@@ -1,0 +1,33 @@
+{# Digital signature modal + Page 7 cards. Requires signature_save_url in context. #}
+<div id="adm-sig-modal" class="adm-sig-modal" hidden aria-hidden="true" role="dialog" aria-labelledby="adm-sig-modal-title">
+    <div class="adm-sig-modal__backdrop" data-adm-sig-close></div>
+    <div class="adm-sig-modal__panel">
+        <header class="adm-sig-modal__head">
+            <h2 id="adm-sig-modal-title" class="h5 mb-0">Draw signature</h2>
+            <button type="button" class="btn-close" data-adm-sig-close aria-label="Close"></button>
+        </header>
+        <div class="adm-sig-modal__body">
+            <div id="adm-sig-existing-wrap" class="adm-sig-existing" hidden>
+                <p class="small text-muted mb-2">Saved signature:</p>
+                <img id="adm-sig-existing-img" src="" alt="Saved signature" class="adm-sig-existing__img">
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <button type="button" class="btn btn-primary" id="adm-sig-btn-replace"><i class="fas fa-pen me-1"></i>Replace</button>
+                    <button type="button" class="btn btn-outline-danger" id="adm-sig-btn-remove"><i class="fas fa-trash me-1"></i>Remove</button>
+                    <button type="button" class="btn btn-outline-secondary" data-adm-sig-close>Close</button>
+                </div>
+            </div>
+            <div id="adm-sig-draw-wrap">
+                <p class="small text-secondary mb-2">Sign in the box below (finger or mouse). Use <strong>Clear</strong> to redraw.</p>
+                <div class="adm-sig-canvas-wrap">
+                    <canvas id="adm-sig-canvas" width="880" height="360" aria-label="Signature drawing area"></canvas>
+                </div>
+                <p id="adm-sig-error" class="text-danger small mt-2 mb-0" role="alert" hidden></p>
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <button type="button" class="btn btn-success" id="adm-sig-btn-save"><i class="fas fa-check me-1"></i>Save</button>
+                    <button type="button" class="btn btn-outline-secondary" id="adm-sig-btn-clear"><i class="fas fa-eraser me-1"></i>Clear</button>
+                    <button type="button" class="btn btn-link text-secondary" data-adm-sig-close>Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

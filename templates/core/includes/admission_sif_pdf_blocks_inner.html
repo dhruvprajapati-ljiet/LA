@@ -62,21 +62,21 @@ Expects: admission_sif_form_title, blocks, admission_sif_page_total (merit/name/
             <td class="sif-photo-slot sif-photo-sign-slot" width="25%">
                 <table class="sif-photo-sign-stack" cellspacing="0" cellpadding="0"><tbody>
                     <tr><td class="sif-photo-sign-label">Father's Signature</td></tr>
-                    <tr><td class="sif-photo-sign-area"></td></tr>
+                    <tr><td class="sif-photo-sign-area">{% if admission_signatures.father %}<img class="sif-signature-img" src="{{ admission_signatures.father }}" alt="Father signature"/>{% endif %}</td></tr>
                 </tbody></table>
             </td>
             <td class="sif-photo-gutter" width="8.333%">&#8203;</td>
             <td class="sif-photo-slot sif-photo-sign-slot" width="25%">
                 <table class="sif-photo-sign-stack" cellspacing="0" cellpadding="0"><tbody>
                     <tr><td class="sif-photo-sign-label">Mother's Signature</td></tr>
-                    <tr><td class="sif-photo-sign-area"></td></tr>
+                    <tr><td class="sif-photo-sign-area">{% if admission_signatures.mother %}<img class="sif-signature-img" src="{{ admission_signatures.mother }}" alt="Mother signature"/>{% endif %}</td></tr>
                 </tbody></table>
             </td>
             <td class="sif-photo-gutter" width="8.333%">&#8203;</td>
             <td class="sif-photo-slot sif-photo-sign-slot" width="25%">
                 <table class="sif-photo-sign-stack" cellspacing="0" cellpadding="0"><tbody>
                     <tr><td class="sif-photo-sign-label">Student's Signature</td></tr>
-                    <tr><td class="sif-photo-sign-area"></td></tr>
+                    <tr><td class="sif-photo-sign-area">{% if admission_signatures.student %}<img class="sif-signature-img" src="{{ admission_signatures.student }}" alt="Student signature"/>{% endif %}</td></tr>
                 </tbody></table>
             </td>
             <td class="sif-photo-gutter" width="4.167%">&#8203;</td>

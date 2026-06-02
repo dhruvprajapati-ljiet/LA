@@ -74,6 +74,9 @@
         'Self Employed (IT Industry)',
         'Self Employed (Core Engineering such as Civil, Mechanical, Electrical, etc.)',
         'Business/Self Employed (Non Engineering)',
+        'Doctor- Govt Job',
+        'Doctor- Private Job',
+        'Doctor- Private Clinic/Hospital',
         'Housewife',
         'Other'
     ];

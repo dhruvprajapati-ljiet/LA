@@ -4,6 +4,7 @@ from . import dr_facilities_views
 from . import exam_coordination_views
 from . import paper_duty_views
 from . import section_credit_views
+from . import faculty_feedback_views
 from . import faculty_profile_views
 from . import views
 
@@ -38,6 +39,11 @@ urlpatterns = [
         name='admission_extra_information_excel',
     ),
     path('admission/<int:pk>/', admission_views.admission_draft_edit, name='admission_draft_edit'),
+    path(
+        'admission/<int:pk>/signature/',
+        admission_views.admission_draft_signature,
+        name='admission_draft_signature',
+    ),
     path('admission/<int:pk>/delete/', admission_views.admission_draft_delete, name='admission_draft_delete'),
     path('admission/<int:pk>/print/', admission_views.admission_draft_print, name='admission_draft_print'),
     path('admission/<int:pk>/pdf/', admission_views.admission_draft_pdf, name='admission_draft_pdf'),
@@ -49,6 +55,11 @@ urlpatterns = [
 
     # Admin
     path('admin-dashboard/', views.admin_dashboard, name='admin_dashboard'),
+    path(
+        'admin/faculty-feedback/',
+        faculty_feedback_views.admin_faculty_feedback_inbox,
+        name='admin_faculty_feedback_inbox',
+    ),
     path('admin/user-management/', views.admin_user_management_hub, name='admin_user_management_hub'),
     path('admin/academic-management/', views.admin_academic_management_hub, name='admin_academic_management_hub'),
     path('admin/sif/', views.admin_sif_hub, name='admin_sif_hub'),
@@ -89,6 +100,11 @@ urlpatterns = [
     path('admin/sif-students/', views.admin_sif_students, name='admin_sif_students'),
     path('admin/sif-lock-settings/', views.admin_sif_lock_settings, name='admin_sif_lock_settings'),
     path('admin/sif-students/<int:student_id>/', views.admin_sif_student_detail, name='admin_sif_student_detail'),
+    path(
+        'admin/sif-students/<int:student_id>/signature/',
+        views.admin_sif_student_signature,
+        name='admin_sif_student_signature',
+    ),
     path('admin/sif-students/<int:student_id>/pdf/', views.admin_sif_student_pdf, name='admin_sif_student_pdf'),
     path('admin/sif-students/<int:student_id>/view/', views.admin_sif_student_view, name='admin_sif_student_view'),
     path('admin/analytics/', views.admin_analytics_dashboard, name='admin_analytics_dashboard'),
@@ -170,6 +186,16 @@ urlpatterns = [
         faculty_profile_views.faculty_profile_excel,
         name='admin_faculty_profile_excel',
     ),
+    path(
+        'admin/faculty-profiles/excel/upload/',
+        faculty_profile_views.faculty_profile_excel_upload,
+        name='faculty_profile_excel_upload',
+    ),
+    path(
+        'admin/faculty-profiles/excel/template/',
+        faculty_profile_views.faculty_profile_excel_template,
+        name='faculty_profile_excel_template',
+    ),
     path('admin/generate-credentials/', views.generate_credentials_choice, name='generate_credentials_choice'),
     path('admin/faculties/generate-credentials/', views.faculty_generate_credentials, name='faculty_generate_credentials'),
     path('admin/students/generate-credentials/', views.student_generate_credentials, name='student_generate_credentials'),
@@ -225,9 +251,34 @@ urlpatterns = [
     path('admin/risk-students/excel/', views.admin_risk_students_excel, name='admin_risk_students_excel'),
     path('admin/risk-student-info/', views.admin_risk_student_info, name='admin_risk_student_info'),
     path(
+        'admin/risk-student-info/data/',
+        views.admin_risk_student_info_data,
+        name='admin_risk_student_info_data',
+    ),
+    path(
         'admin/risk-student-info/daily/',
         views.admin_daily_risk_student_info,
         name='admin_daily_risk_student_info',
+    ),
+    path(
+        'admin/risk-student-info/daily/data/',
+        views.admin_daily_risk_student_info_data,
+        name='admin_daily_risk_student_info_data',
+    ),
+    path(
+        'admin/risk-student-info/dual/',
+        views.admin_risk_student_info_dual,
+        name='admin_risk_student_info_dual',
+    ),
+    path(
+        'admin/risk-student-info/dual/data/',
+        views.admin_risk_student_info_dual_data,
+        name='admin_risk_student_info_dual_data',
+    ),
+    path(
+        'admin/risk-student-info/dual/excel/',
+        views.admin_risk_student_info_dual_excel,
+        name='admin_risk_student_info_dual_excel',
     ),
     path('admin/risk-student-info/excel/', views.admin_risk_student_info_excel, name='admin_risk_student_info_excel'),
     path('admin/risk-student-info/save/', views.admin_risk_student_info_save, name='admin_risk_student_info_save'),
@@ -575,6 +626,11 @@ urlpatterns = [
 
     # Faculty
     path('faculty-dashboard/', views.faculty_dashboard, name='faculty_dashboard'),
+    path(
+        'faculty/feedback/',
+        faculty_feedback_views.faculty_feedback,
+        name='faculty_feedback',
+    ),
     path('faculty/profile/', faculty_profile_views.faculty_profile, name='faculty_profile'),
     path('faculty/profile/<int:pk>/', faculty_profile_views.faculty_profile, name='faculty_profile_detail'),
     path('faculty/profile/excel/', faculty_profile_views.faculty_profile_excel, name='faculty_profile_excel'),
@@ -637,11 +693,41 @@ urlpatterns = [
         views.faculty_sif_student_detail,
         name='faculty_sif_student_detail',
     ),
+    path(
+        'faculty/mentorship/sif/<int:student_id>/signature/',
+        views.faculty_sif_student_signature,
+        name='faculty_sif_student_signature',
+    ),
     path('faculty/risk-student-info/', views.faculty_risk_student_info, name='faculty_risk_student_info'),
+    path(
+        'faculty/risk-student-info/data/',
+        views.faculty_risk_student_info_data,
+        name='faculty_risk_student_info_data',
+    ),
     path(
         'faculty/risk-student-info/daily/',
         views.faculty_daily_risk_student_info,
         name='faculty_daily_risk_student_info',
+    ),
+    path(
+        'faculty/risk-student-info/daily/data/',
+        views.faculty_daily_risk_student_info_data,
+        name='faculty_daily_risk_student_info_data',
+    ),
+    path(
+        'faculty/risk-student-info/dual/',
+        views.faculty_risk_student_info_dual,
+        name='faculty_risk_student_info_dual',
+    ),
+    path(
+        'faculty/risk-student-info/dual/data/',
+        views.faculty_risk_student_info_dual_data,
+        name='faculty_risk_student_info_dual_data',
+    ),
+    path(
+        'faculty/risk-student-info/dual/excel/',
+        views.faculty_risk_student_info_dual_excel,
+        name='faculty_risk_student_info_dual_excel',
     ),
     path('faculty/risk-student-info/excel/', views.faculty_risk_student_info_excel, name='faculty_risk_student_info_excel'),
     path('faculty/risk-student-info/save/', views.faculty_risk_student_info_save, name='faculty_risk_student_info_save'),

@@ -1,0 +1,107 @@
+{% extends 'core/admin/base_admin.html' %}
+{% load static %}
+{% block title %}Suggestions &amp; Reviews · Super Admin{% endblock %}
+
+{% block content %}
+<div class="admin-hero">
+  <div class="d-flex align-items-center gap-3">
+    <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
+    <div>
+      <h1 class="page-title mb-1">Suggestions &amp; Reviews</h1>
+      <p class="page-subtitle">All feedback submitted by faculty from the portal sidebar.</p>
+    </div>
+  </div>
+</div>
+
+<ul class="nav nav-pills mb-3 gap-2">
+  <li class="nav-item">
+    <a class="nav-link {% if tab == 'reviews' %}active{% endif %}" href="?tab=reviews">
+      <i class="fas fa-star me-1"></i> Reviews
+      <span class="badge bg-light text-dark ms-1">{{ review_count }}</span>
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link {% if tab == 'suggestions' %}active{% endif %}" href="?tab=suggestions">
+      <i class="fas fa-lightbulb me-1"></i> Suggestions
+      <span class="badge bg-light text-dark ms-1">{{ suggestion_count }}</span>
+    </a>
+  </li>
+</ul>
+
+{% if tab == 'reviews' %}
+<div class="card admin-card">
+  <div class="card-header">Faculty reviews (website)</div>
+  <div class="card-body p-0">
+    {% if reviews %}
+    <div class="table-responsive">
+      <table class="table table-hover mb-0 align-middle">
+        <thead>
+          <tr>
+            <th>Submitted</th>
+            <th>Faculty</th>
+            <th>Department</th>
+            <th>Rating</th>
+            <th>Website review</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in reviews %}
+          <tr>
+            <td class="text-nowrap small">{{ r.created_at|date:"d-M-Y H:i" }}</td>
+            <td class="fw-semibold">{{ r.faculty.full_name }}<br><span class="text-muted small">{{ r.faculty.short_name }}</span></td>
+            <td class="small">{% if r.department %}{{ r.department.name }}{% else %}—{% endif %}</td>
+            <td class="small text-nowrap">
+              {% if r.website_rating %}
+              <span class="text-warning" title="{{ r.website_rating }}/5">
+                {% for n in star_choices %}{% if n <= r.website_rating %}<i class="fas fa-star"></i>{% else %}<i class="far fa-star text-muted"></i>{% endif %}{% endfor %}
+              </span>
+              <span class="text-muted">({{ r.website_rating }}/5)</span>
+              {% else %}
+              <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td class="small" style="max-width:320px; white-space:pre-wrap;">{{ r.website_review|default:"—" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-muted p-4 mb-0">No reviews submitted yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% else %}
+<div class="card admin-card">
+  <div class="card-header">Faculty suggestions</div>
+  <div class="card-body p-0">
+    {% if suggestions %}
+    <div class="table-responsive">
+      <table class="table table-hover mb-0 align-middle">
+        <thead>
+          <tr>
+            <th>Submitted</th>
+            <th>Faculty</th>
+            <th>Department</th>
+            <th>Suggestion</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in suggestions %}
+          <tr>
+            <td class="text-nowrap small">{{ s.created_at|date:"d-M-Y H:i" }}</td>
+            <td class="fw-semibold">{{ s.faculty.full_name }}<br><span class="text-muted small">{{ s.faculty.short_name }}</span></td>
+            <td class="small">{% if s.department %}{{ s.department.name }}{% else %}—{% endif %}</td>
+            <td class="small" style="white-space:pre-wrap;">{{ s.suggestion_text }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-muted p-4 mb-0">No suggestions submitted yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

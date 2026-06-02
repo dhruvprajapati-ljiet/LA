@@ -397,6 +397,54 @@
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.02em;
 }
+.risk-dynamic-region.is-loading {
+    opacity: 0.45;
+    pointer-events: none;
+    min-height: 140px;
+    position: relative;
+}
+.risk-dynamic-region.is-loading::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 2.5rem;
+    width: 2.5rem;
+    height: 2.5rem;
+    margin-left: -1.25rem;
+    border: 3px solid #e0e7ff;
+    border-top-color: #4f46e5;
+    border-radius: 50%;
+    animation: riskSpin 0.75s linear infinite;
+    z-index: 2;
+}
+@keyframes riskSpin {
+    to { transform: rotate(360deg); }
+}
+.risk-flag-badge {
+    display: inline-block;
+    font-size: 0.65rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.15rem 0.45rem;
+    border-radius: 6px;
+    margin-right: 0.35rem;
+    vertical-align: middle;
+}
+.risk-flag-badge--overall {
+    background: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fecaca;
+}
+.risk-flag-badge--week {
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fde68a;
+}
+.risk-card .week-pct-badge {
+    background: #fef3c7;
+    color: #92400e;
+}
 </style>
 {% endblock %}
 
@@ -409,9 +457,15 @@
         <div class="d-flex align-items-start align-items-md-center gap-3 min-w-0">
             <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo flex-shrink-0">
             <div class="min-w-0">
-                <h1 class="page-title mb-1">Risk student information</h1>
+                <h1 class="page-title mb-1">{% if dual_attendance_mode %}Risk student info (individual + overall){% else %}Risk student information{% endif %}</h1>
                 <p class="text-white-50 mb-0 small hero-desc">
+                    {% if dual_attendance_mode %}
                     {% if is_admin_proxy %}
+                    <strong>{{ department.name }}</strong> — same as Risk student info (logs): <strong>Attendance</strong>, <strong>Marks</strong>, and <strong>Intro call</strong>. On Attendance, <strong>Overall</strong> + <strong>Week</strong> badges show individual + overall rules. Choose all mentors or one faculty.
+                    {% elif faculty %}
+                    {{ faculty.full_name }} — Attendance, Marks, and Intro call. On Attendance, <strong>Overall</strong> and <strong>Week</strong> badges apply. Saved rows show a timestamp like daily risky.
+                    {% endif %}
+                    {% elif is_admin_proxy %}
                     <strong>{{ department.name }}</strong> — optional parent-call notes for mentees. Choose a faculty, then the same filters as the faculty portal. Use <strong>Introduction call</strong> for every assigned mentee (not only at-risk). Data appears in Risk students Excel and the faculty download.
                     {% elif faculty %}
                     {{ faculty.full_name }} — optional parent call notes for your mentees. <strong>Introduction call</strong> lists all your mentorship students with total call duration. Attendance/Marks modes are for at-risk rows only. Data is included in the Excel export (first sheet).
@@ -421,22 +475,12 @@
                 </p>
             </div>
         </div>
-        <form method="get" id="riskFilterForm" class="risk-filters-panel d-flex flex-column gap-2 flex-shrink-0">
-            {% if is_admin_proxy and not daily_only %}
-            <div class="d-flex flex-column gap-1">
-                <label class="text-white-50 small mb-0">Faculty (mentor)</label>
-                <select name="faculty" class="form-select form-select-sm bg-light" aria-label="Select faculty mentor" onchange="this.form.submit()">
-                    <option value="">— Select faculty —</option>
-                    {% for f in faculty_picker_options %}
-                    <option value="{{ f.pk }}" {% if scope_faculty and scope_faculty.pk == f.pk %}selected{% endif %}>{{ f.short_name }} — {{ f.full_name }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            {% elif is_admin_proxy and daily_only %}
+        <form method="get" id="riskFilterForm" class="risk-filters-panel d-flex flex-column gap-2 flex-shrink-0" data-risk-ajax="1">
+            {% if is_admin_proxy %}
             <div class="d-flex flex-column gap-1">
                 <label class="text-white-50 small mb-0">Faculty (optional)</label>
-                <select name="faculty" class="form-select form-select-sm bg-light" aria-label="Select faculty mentor" onchange="this.form.submit()">
-                    <option value="">— All mentors (combined) —</option>
+                <select name="faculty" class="form-select form-select-sm bg-light risk-filter-auto" aria-label="Select faculty mentor">
+                    <option value="" {% if not scope_faculty %}selected{% endif %}>— All mentors (combined) —</option>
                     {% for f in faculty_picker_options %}
                     <option value="{{ f.pk }}" {% if scope_faculty and scope_faculty.pk == f.pk %}selected{% endif %}>{{ f.short_name }} — {{ f.full_name }}</option>
                     {% endfor %}
@@ -449,23 +493,23 @@
             {% endif %}
             {% if not daily_only %}
             <div class="btn-group risk-mode-toggle w-100 flex-wrap" role="group" aria-label="Data mode">
-                <input type="radio" class="btn-check" name="mode_radio" id="modeAtt" autocomplete="off" {% if mode == 'attendance' %}checked{% endif %} onchange="document.getElementById('modeInput').value='attendance'; this.form.submit();">
+                <input type="radio" class="btn-check risk-filter-mode" name="mode_radio" id="modeAtt" autocomplete="off" {% if mode == 'attendance' %}checked{% endif %} data-mode="attendance">
                 <label class="btn btn-sm btn-outline-light flex-fill" for="modeAtt">Attendance</label>
-                <input type="radio" class="btn-check" name="mode_radio" id="modeMk" autocomplete="off" {% if mode == 'marks' %}checked{% endif %} onchange="document.getElementById('modeInput').value='marks'; this.form.submit();">
+                <input type="radio" class="btn-check risk-filter-mode" name="mode_radio" id="modeMk" autocomplete="off" {% if mode == 'marks' %}checked{% endif %} data-mode="marks">
                 <label class="btn btn-sm btn-outline-light flex-fill" for="modeMk">Marks</label>
-                <input type="radio" class="btn-check" name="mode_radio" id="modeIntro" autocomplete="off" {% if mode == 'introduction' %}checked{% endif %} onchange="document.getElementById('modeInput').value='introduction'; this.form.submit();">
+                <input type="radio" class="btn-check risk-filter-mode" name="mode_radio" id="modeIntro" autocomplete="off" {% if mode == 'introduction' %}checked{% endif %} data-mode="introduction">
                 <label class="btn btn-sm btn-outline-light flex-fill" for="modeIntro" title="All mentorship students">Intro call</label>
             </div>
             {% endif %}
             {% if mode == 'daily' %}
             <div class="d-flex flex-wrap align-items-center gap-2">
                 <label class="text-white-50 small mb-0 text-nowrap">Date</label>
-                <input type="date" name="risk_date" class="form-control form-control-sm bg-light flex-grow-1" value="{{ selected_risk_date|date:'Y-m-d' }}" onchange="this.form.submit()">
+                <input type="date" name="risk_date" class="form-control form-control-sm bg-light flex-grow-1 risk-filter-auto" value="{{ selected_risk_date|date:'Y-m-d' }}">
             </div>
             {% if is_admin_proxy and daily_only %}
             <div class="d-flex flex-wrap align-items-center gap-2">
                 <label class="text-white-50 small mb-0 text-nowrap">Excel scope</label>
-                <select name="date_scope" class="form-select form-select-sm bg-light flex-grow-1" aria-label="Excel download scope" onchange="this.form.submit()">
+                <select name="date_scope" class="form-select form-select-sm bg-light flex-grow-1 risk-filter-auto" aria-label="Excel download scope">
                     <option value="overall" {% if daily_export_scope != 'individual' %}selected{% endif %}>Overall (up to date)</option>
                     <option value="individual" {% if daily_export_scope == 'individual' %}selected{% endif %}>Individual (this date only)</option>
                 </select>
@@ -474,7 +518,7 @@
             {% elif mode != 'introduction' %}
             <div class="d-flex flex-wrap align-items-center gap-2">
                 <label class="text-white-50 small mb-0 text-nowrap">Phase</label>
-                <select name="phase" class="form-select form-select-sm bg-light flex-grow-1" style="max-width: 120px;" onchange="this.form.submit()">
+                <select name="phase" id="riskPhaseSelect" class="form-select form-select-sm bg-light flex-grow-1 risk-filter-auto" style="max-width: 120px;">
                     {% for p in phases %}
                     <option value="{{ p }}" {% if phase == p %}selected{% endif %}>{{ p }}</option>
                     {% endfor %}
@@ -484,7 +528,7 @@
             {% if mode == 'attendance' %}
             <div class="d-flex flex-wrap align-items-center gap-2">
                 <label class="text-white-50 small mb-0 text-nowrap">Week</label>
-                <select name="week" class="form-select form-select-sm bg-light flex-grow-1" onchange="this.form.submit()">
+                <select name="week" id="riskWeekSelect" class="form-select form-select-sm bg-light flex-grow-1 risk-filter-auto">
                     <option value="all" {% if selected_week == 'all' or not selected_week %}selected{% endif %}>All (cumulative)</option>
                     {% for idx, num in week_options %}
                     <option value="{{ idx }}" {% if selected_week == idx|stringformat:"d" %}selected{% endif %}>Week {{ num }}</option>
@@ -496,263 +540,129 @@
     </div>
 </div>
 
-{% if not needs_faculty_pick %}
-<div class="d-flex flex-wrap justify-content-end align-items-stretch align-items-sm-center gap-2 mb-3 risk-toolbar">
-    <span class="text-secondary small risk-toolbar-note">
-        {% if mode == 'daily' and is_admin_proxy and daily_only %}
-        {% if daily_export_scope == 'individual' %}
-        Excel downloads risky rows for <strong>only</strong> the selected date. Choose <strong>Overall</strong> in the filter above to include all dates from the start up to that day.
-        {% else %}
-        Excel downloads all risky rows from start up to the selected date (inclusive). Choose <strong>Individual</strong> above to export only that single day.
-        {% endif %}
-        {% elif mode == 'daily' %}
-        Daily export downloads all risky rows from start up to selected date (inclusive), with one row per student per date and merged subject/time.
-        {% else %}
-        Excel has two sheets: <strong>Introduction call</strong> (all your mentees, with duration) first, then <strong>Student_wise</strong> (at-risk only) for the phase/week chosen above — same cutoff as the admin Risk students workbook.
-        {% endif %}
-    </span>
-    <div class="risk-export-actions">
-    {% if is_admin_proxy and mode == 'daily' %}
-    <a href="{% url 'core:admin_risk_student_info_excel' %}?{% if scope_faculty %}faculty={{ scope_faculty.pk }}&{% endif %}phase={{ phase }}&week={{ selected_week }}&mode={{ mode }}&risk_date={{ selected_risk_date|date:'Y-m-d' }}&date_scope={{ daily_export_scope }}&export_kind=facultywise" class="btn btn-sm btn-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building your Excel file…" data-report-export-detail="Preparing faculty-wise daily risky export. Large data can take a while. Please keep this tab open until the download starts.">
-        <i class="fas fa-file-excel me-1 risk-excel-icon" aria-hidden="true"></i><span class="risk-excel-text">Download Excel (faculty wise)</span>
-    </a>
-    <a href="{% url 'core:admin_risk_student_info_excel' %}?{% if scope_faculty %}faculty={{ scope_faculty.pk }}&{% endif %}phase={{ phase }}&week={{ selected_week }}&mode={{ mode }}&risk_date={{ selected_risk_date|date:'Y-m-d' }}&date_scope={{ daily_export_scope }}&export_kind=datewise" class="btn btn-sm btn-outline-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building your Excel file…" data-report-export-detail="Preparing date-wise tabs export. Large data can take a while. Please keep this tab open until the download starts.">
-        <i class="fas fa-file-excel me-1 risk-excel-icon" aria-hidden="true"></i><span class="risk-excel-text">Download Excel (date wise)</span>
-    </a>
-    {% elif is_admin_proxy and scope_faculty %}
-    <a href="{% url 'core:admin_risk_student_info_excel' %}?faculty={{ scope_faculty.pk }}&phase={{ phase }}&week={{ selected_week }}&mode={{ mode }}&risk_date={{ selected_risk_date|date:'Y-m-d' }}" class="btn btn-sm btn-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building your Excel file…" data-report-export-detail="Preparing mentor-wise risk export. Please keep this tab open until download starts.">
-        <i class="fas fa-file-excel me-1 risk-excel-icon" aria-hidden="true"></i><span class="risk-excel-text">Download Excel (student-wise)</span>
-    </a>
-    {% elif not is_admin_proxy %}
-    <a href="{% url 'core:faculty_risk_student_info_excel' %}?phase={{ phase }}&week={{ selected_week }}&mode={{ mode }}&risk_date={{ selected_risk_date|date:'Y-m-d' }}" class="btn btn-sm btn-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building your Excel file…" data-report-export-detail="Preparing your risk students export. Please keep this tab open until the download starts.">
-        <i class="fas fa-file-excel me-1 risk-excel-icon" aria-hidden="true"></i><span class="risk-excel-text">Download Excel (student-wise)</span>
-    </a>
-    {% endif %}
-    </div>
+<input type="hidden" id="riskDataApiUrl" value="{% if dual_attendance_mode %}{% if is_admin_proxy %}{% url 'core:admin_risk_student_info_dual_data' %}{% else %}{% url 'core:faculty_risk_student_info_dual_data' %}{% endif %}{% elif daily_only %}{% if is_admin_proxy %}{% url 'core:admin_daily_risk_student_info_data' %}{% else %}{% url 'core:faculty_daily_risk_student_info_data' %}{% endif %}{% elif is_admin_proxy %}{% url 'core:admin_risk_student_info_data' %}{% else %}{% url 'core:faculty_risk_student_info_data' %}{% endif %}">
+<div id="riskDynamicRegion" class="risk-dynamic-region" aria-live="polite">
+{% include "core/faculty/risk_student_info_body.inc.html" %}
 </div>
-{% endif %}
+</div>
+
 {% include 'core/admin/includes/report_export_busy_overlay.html' %}
-
-<p class="risk-note mb-3">
-    {% if mode == 'introduction' %}
-    Showing <strong>all</strong> students assigned to you as mentor. Log parent introduction calls with the same contact fields as at-risk logs, plus <strong>total duration</strong> (minutes).
-    {% elif mode == 'attendance' %}
-    Showing mentees below {{ att_risk_min_pct|floatformat:2 }}% for {{ phase }}{% if selected_week_global_num %} — through Week {{ selected_week_global_num }}{% else %} — cumulative through {{ phase }}{% endif %}.
-    {% if log_week_global_num %}
-    Saves attach to <strong>WEEK-{{ log_week_global_num }}</strong> on the admin export (when &ldquo;All (cumulative)&rdquo; is selected, that is the last week of {{ phase }}).
-    {% endif %}
-    {% else %}
-    {% if mode == 'daily' %}
-    Showing date-wise daily risky rows for <strong>{{ selected_risk_date|date:'d-M-Y' }}</strong>. If a student is absent in 2 lectures, that student appears in 2 rows (subject + lecture time).
-    {% else %}
-    Showing mentees with marks below 9 in {{ phase }}, same as Risk students Excel.
-    {% endif %}
-    {% endif %}
-    Date, time, call duration (type e.g. <strong>5:30</strong> for 5 min 30 sec), faculty remarks, and parent remarks are optional; contact defaults to Father.
-    {% if not is_admin_proxy %}
-    After &ldquo;Apply to all&rdquo;, use <strong>Save</strong> on each row you want stored — or your bulk date is remembered in this browser until you change week/phase.
-    {% endif %}
-</p>
-
-{% if not risk_rows %}
-<div class="risk-empty card border-0 shadow-sm">
-    <div class="card-body">
-        {% if needs_faculty_pick %}
-        <p class="mb-0">Select a <strong>faculty (mentor)</strong> above to load at-risk mentees for that mentor.</p>
-        {% elif not has_mentees %}
-        <p class="mb-0">
-            {% if is_admin_proxy %}This faculty has no assigned mentorship students in this division.{% else %}No mentorship students assigned.{% endif %}
-        </p>
-        {% elif mode == 'marks' %}
-        <p class="mb-0">No at-risk marks rows for these mentees in this phase.</p>
-        {% elif mode == 'daily' %}
-        <p class="mb-0">No daily risky rows found for {{ selected_risk_date|date:'d-M-Y' }}.</p>
-        {% elif mode == 'introduction' %}
-        <p class="mb-0">No mentorship students to show.</p>
-        {% else %}
-        <p class="mb-0">No at-risk attendance rows for this selection (cumulative % is at or above {{ att_risk_min_pct|floatformat:2 }}%).</p>
-        {% endif %}
-    </div>
-</div>
-{% else %}
-
-{% if mode == 'attendance' and log_week_idx == None %}
-<div class="alert alert-warning">Term weeks are not configured for this phase — attendance contact logs cannot be saved until weeks exist.</div>
-{% endif %}
-<div class="risk-bulk-bar" id="riskBulkBar">
-    <div class="mb-2">
-        <div class="bulk-title"><i class="fas fa-calendar-day me-2 text-primary"></i>Calling date for all rows (this view)</div>
-        <div class="bulk-hint mt-1">
-            {% if mode == 'introduction' %}
-            Introduction call: optionally set one <strong>date</strong> (and duration in each row) for all students, then <strong>Apply to all</strong> for dates only — save each row you need.
-            {% elif mode == 'attendance' %}
-            {{ phase }}{% if selected_week_global_num %} — Week {{ selected_week_global_num }}{% elif selected_week == 'all' or not selected_week %} — all weeks (cumulative){% endif %}: pick a date, <strong>Apply to all</strong>, then save each row you need. The same date is restored in this browser after a save until you change filters.
-            {% elif mode == 'daily' %}
-            {{ selected_risk_date|date:'d-M-Y' }} daily risky rows: pick a calling date, <strong>Apply to all</strong>, then save each row.
-            {% else %}
-            {{ phase }} (marks): apply one date to all fields shown, then save per row.
-            {% endif %}
-        </div>
-    </div>
-    <div class="d-flex flex-column flex-sm-row flex-wrap align-items-stretch align-items-sm-end gap-2 bulk-actions">
-        <div class="flex-grow-1 flex-sm-grow-0 w-100 w-sm-auto">
-            <label for="riskBulkCallDate" class="form-label small text-secondary mb-1">Date of call</label>
-            <input type="date" id="riskBulkCallDate" class="form-control form-control-sm w-100" aria-label="Bulk calling date for all students" autocomplete="off">
-        </div>
-        <button type="button" class="btn btn-sm btn-apply-bulk px-3 flex-shrink-0" id="riskBulkApplyDate" title="Copy this date into every student's Date of call field">
-            Apply to all
-        </button>
-        {% if mode != 'introduction' and mode != 'daily' %}
-        {% if mode != 'attendance' or log_week_idx != None %}
-        <form method="post" action="{% if is_admin_proxy %}{% url 'core:admin_risk_student_info_save_to_sif' %}{% else %}{% url 'core:faculty_risk_student_info_save_to_sif' %}{% endif %}" class="d-grid d-sm-inline-flex">
-            {% csrf_token %}
-            <input type="hidden" name="next_qs" value="{{ request.GET.urlencode }}">
-            <input type="hidden" name="mode" value="{{ mode }}">
-            <input type="hidden" name="phase" value="{{ phase }}">
-            <input type="hidden" name="log_week_idx" value="{% if log_week_idx != None %}{{ log_week_idx }}{% endif %}">
-            {% if is_admin_proxy and scope_faculty %}
-            <input type="hidden" name="context_faculty_id" value="{{ scope_faculty.pk }}">
-            {% endif %}
-            <button type="submit" class="btn btn-sm btn-success px-3 flex-shrink-0" title="Push current selected phase/week logs to SIF">
-                Save to SIF
-            </button>
-        </form>
-        {% endif %}
-        {% endif %}
-    </div>
-</div>
-
-<div id="riskStudentCards" class="risk-student-cards">
-{% for row in risk_rows %}
-<div class="risk-card">
-    <div class="student-strip d-flex justify-content-between align-items-center gap-2">
-        <div class="student-strip-main min-w-0">
-            <span class="opacity-75 roll-label">Roll {{ row.roll }}</span>
-            <span class="student-name">{{ row.name }}</span>
-            <span class="opacity-75 student-div">· {{ row.div }}</span>
-            {% if mode == 'daily' %}
-            <span class="student-strip-phones">
-            {% if row.parent_phone %}
-            <a class="phone-badge parent" href="tel:{{ row.parent_phone }}" title="Call parent: {{ row.parent_phone }}" aria-label="Call parent {{ row.parent_phone }}">P</a>
-            {% else %}
-            <span class="phone-badge parent" title="Parent number not available" aria-label="Parent number not available">P</span>
-            {% endif %}
-            {% if row.student_phone %}
-            <a class="phone-badge student" href="tel:{{ row.student_phone }}" title="Call student: {{ row.student_phone }}" aria-label="Call student {{ row.student_phone }}">S</a>
-            {% else %}
-            <span class="phone-badge student" title="Student number not available" aria-label="Student number not available">S</span>
-            {% endif %}
-            {% if row.log %}
-            <span class="saved-at-badge" title="Saved on portal">
-                <i class="fas fa-check-circle" aria-hidden="true"></i>
-                {{ row.log.updated_at|localtime|date:"d M Y, g:i A" }}
-            </span>
-            {% endif %}
-            </span>
-            {% endif %}
-        </div>
-        <div class="student-strip-meta">
-        {% if mode == 'attendance' %}
-        <span class="pct-badge">{{ row.pct|floatformat:2 }}% · {{ row.attended }}/{{ row.held }}</span>
-        {% elif mode == 'daily' %}
-        <span class="mark-badge">{{ row.subject }} · {{ row.lecture_slot }}</span>
-        {% else %}
-        <span class="mark-badge">{{ row.subject }} · mark {{ row.mark }}</span>
-        {% endif %}
-        </div>
-    </div>
-    <div class="card-body py-3">
-        <form method="post" action="{% if is_admin_proxy %}{% url 'core:admin_risk_student_info_save' %}{% else %}{% url 'core:faculty_risk_student_info_save' %}{% endif %}" class="row g-3 align-items-end{% if mode == 'daily' %} risk-daily-fields{% endif %}">
-            {% csrf_token %}
-            <input type="hidden" name="next_qs" value="{{ request.GET.urlencode }}">
-            {% if is_admin_proxy and scope_faculty %}
-            <input type="hidden" name="context_faculty_id" value="{{ scope_faculty.pk }}">
-            {% endif %}
-            <input type="hidden" name="student_id" value="{{ row.student_id }}">
-            {% if mode == 'introduction' %}
-            <input type="hidden" name="kind" value="introduction_call">
-            <input type="hidden" name="phase" value="INTRO">
-            {% elif mode == 'daily' %}
-            <input type="hidden" name="kind" value="attendance_daily">
-            <input type="hidden" name="phase" value="{{ row.phase_for_log }}">
-            <input type="hidden" name="subject_name" value="{{ row.daily_key }}">
-            {% else %}
-            <input type="hidden" name="phase" value="{{ phase }}">
-            {% if mode == 'attendance' %}
-            <input type="hidden" name="kind" value="attendance_week">
-            <input type="hidden" name="week_index" value="{{ log_week_idx }}">
-            {% else %}
-            <input type="hidden" name="kind" value="marks_subject">
-            <input type="hidden" name="subject_name" value="{{ row.subject }}">
-            {% endif %}
-            {% endif %}
-            <div class="col-12 col-md-6 col-xl-3">
-                <label class="form-label">Contact person</label>
-                <select name="contact_person" class="form-select form-select-sm">
-                    {% for val, label in contact_choices %}
-                    <option value="{{ val }}" {% if row.log and row.log.contact_person == val %}selected{% elif not row.log and val == 'Father' %}selected{% endif %}>{{ label }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="col-12 col-sm-6 col-xl-3">
-                <label class="form-label">Date of call</label>
-                <input type="date" name="call_date" class="form-control form-control-sm risk-row-call-date" value="{% if row.log and row.log.call_date %}{{ row.log.call_date|date:'Y-m-d' }}{% endif %}" autocomplete="off">
-            </div>
-            <div class="col-12 col-sm-6 col-md-4 col-lg-3 col-xl-2 col-time">
-                <label class="form-label">Time</label>
-                <input type="time" name="call_time" class="form-control form-control-sm" value="{% if row.log and row.log.call_time %}{{ row.log.call_time|time:'H:i' }}{% endif %}" autocomplete="off">
-            </div>
-            {% if mode == 'daily' %}
-            <div class="col-12 col-sm-6 col-md-4 col-lg-3 col-xl-2 col-duration">
-                <label class="form-label">Call duration</label>
-                <input type="text" name="call_duration" class="form-control form-control-sm call-duration-input" placeholder="5:30"
-                    value="{% if row.log %}{% if row.log.duration_minutes != None or row.log.duration_seconds != None %}{% if row.log.duration_minutes != None %}{{ row.log.duration_minutes }}{% else %}0{% endif %}:{% if row.log.duration_seconds != None %}{{ row.log.duration_seconds|stringformat:'02d' }}{% else %}00{% endif %}{% endif %}{% endif %}"
-                    autocomplete="off" inputmode="numeric" pattern="[0-9:. msh]*" aria-label="Call duration, minutes and seconds e.g. 5:30">
-                <div class="form-text text-muted" style="font-size:0.7rem;">Type <strong>5:30</strong> or <strong>5</strong> (minutes only)</div>
-            </div>
-            <div class="col-12 col-md-6 risk-daily-remarks">
-                <label class="form-label">Faculty remarks</label>
-                <textarea name="faculty_remarks" class="form-control form-control-sm" rows="2" placeholder="Faculty notes (optional)">{% if row.log %}{% if row.log.faculty_remarks %}{{ row.log.faculty_remarks }}{% else %}{{ row.log.remarks }}{% endif %}{% endif %}</textarea>
-            </div>
-            <div class="col-12 col-md-6 risk-daily-remarks">
-                <label class="form-label">Parent remarks</label>
-                <textarea name="parent_remarks" class="form-control form-control-sm" rows="2" placeholder="Parent / guardian notes (optional)">{% if row.log %}{{ row.log.parent_remarks }}{% endif %}</textarea>
-            </div>
-            {% elif mode == 'introduction' %}
-            <div class="col-12 col-sm-6 col-xl-2">
-                <label class="form-label">Duration (min)</label>
-                <input type="number" name="duration_minutes" class="form-control form-control-sm risk-row-duration" min="0" max="32767" step="1" placeholder="Total"
-                    value="{% if row.log and row.log.duration_minutes != None %}{{ row.log.duration_minutes }}{% endif %}" autocomplete="off" inputmode="numeric" aria-label="Call duration in minutes">
-            </div>
-            <div class="col-12 col-xl-3">
-                <label class="form-label">Remarks</label>
-                <textarea name="remarks" class="form-control form-control-sm" rows="2" placeholder="Optional">{% if row.log %}{{ row.log.remarks }}{% endif %}</textarea>
-            </div>
-            {% else %}
-            <div class="col-12 col-xl-4">
-                <label class="form-label">Remarks</label>
-                <textarea name="remarks" class="form-control form-control-sm" rows="2" placeholder="Optional">{% if row.log %}{{ row.log.remarks }}{% endif %}</textarea>
-            </div>
-            {% endif %}
-            <div class="col-12 col-md-auto ms-md-auto d-grid d-md-block">
-                {% if mode == 'attendance' and log_week_idx == None %}
-                <button type="button" class="btn btn-secondary btn-sm" disabled title="No week index">Save</button>
-                {% else %}
-                <button type="submit" class="btn btn-save btn-sm text-white">Save</button>
-                {% endif %}
-            </div>
-        </form>
-    </div>
-</div>
-{% endfor %}
-</div>
-{% endif %}
-</div>
 {% endblock %}
 
 {% block extra_js %}
 <script>
 (function() {
+    var filterForm = document.getElementById('riskFilterForm');
+    var dataUrlEl = document.getElementById('riskDataApiUrl');
+    var dynamicRegion = document.getElementById('riskDynamicRegion');
+    var loadTimer = null;
+    var inflight = null;
+
+    function getCsrf() {
+        var m = document.cookie.match(/csrftoken=([^;]+)/);
+        return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    function syncWeekOptions(weekOptions, selectedWeek) {
+        var weekSel = document.getElementById('riskWeekSelect');
+        if (!weekSel || !weekOptions) { return; }
+        var prev = weekSel.value || 'all';
+        weekSel.innerHTML = '';
+        var allOpt = document.createElement('option');
+        allOpt.value = 'all';
+        allOpt.textContent = 'All (cumulative)';
+        weekSel.appendChild(allOpt);
+        weekOptions.forEach(function (w) {
+            var opt = document.createElement('option');
+            opt.value = String(w.idx);
+            opt.textContent = 'Week ' + w.num;
+            weekSel.appendChild(opt);
+        });
+        var want = selectedWeek != null ? String(selectedWeek) : prev;
+        if (want && weekSel.querySelector('option[value="' + want.replace(/"/g, '') + '"]')) {
+            weekSel.value = want;
+        } else {
+            weekSel.value = 'all';
+        }
+    }
+
+    function bindBulkBar() {
+        var btn = document.getElementById('riskBulkApplyDate');
+        if (btn && !btn.dataset.bound) {
+            btn.dataset.bound = '1';
+            btn.addEventListener('click', applyBulkCallDate);
+        }
+        restoreBulkDateToEmptyRows();
+    }
+
+    function loadRiskData() {
+        if (!filterForm || !dataUrlEl || !dynamicRegion) { return; }
+        var apiUrl = dataUrlEl.value;
+        if (!apiUrl) { return; }
+        var params = new URLSearchParams(new FormData(filterForm));
+        var pageUrl = window.location.pathname + '?' + params.toString();
+        history.replaceState(null, '', pageUrl);
+        if (inflight) { inflight.abort(); }
+        inflight = new AbortController();
+        dynamicRegion.classList.add('is-loading');
+        if (window.showReportExportBusy) {
+            window.showReportExportBusy(
+                'Loading students…',
+                'Updating the list for your filters. Please wait.'
+            );
+        }
+        fetch(apiUrl + '?' + params.toString(), {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+            signal: inflight.signal,
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                if (!data.ok) { throw new Error(data.error || 'Load failed'); }
+                dynamicRegion.innerHTML = data.html;
+                syncWeekOptions(data.week_options, data.selected_week);
+                var sk = document.getElementById('riskSessionKey');
+                if (sk && data.risk_session_key) {
+                    sk.setAttribute('data-key', data.risk_session_key);
+                }
+                bindBulkBar();
+                if (window.bindReportExportBusy) {
+                    window.bindReportExportBusy(dynamicRegion);
+                }
+            })
+            .catch(function (err) {
+                if (err && err.name === 'AbortError') { return; }
+                filterForm.submit();
+            })
+            .finally(function () {
+                dynamicRegion.classList.remove('is-loading');
+                if (window.hideReportExportBusy) { window.hideReportExportBusy(); }
+                inflight = null;
+            });
+    }
+
+    function scheduleLoad() {
+        if (loadTimer) { clearTimeout(loadTimer); }
+        loadTimer = setTimeout(loadRiskData, 120);
+    }
+
+    if (filterForm && filterForm.getAttribute('data-risk-ajax') === '1') {
+        filterForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            scheduleLoad();
+        });
+        filterForm.querySelectorAll('.risk-filter-auto').forEach(function (el) {
+            el.addEventListener('change', scheduleLoad);
+        });
+        filterForm.querySelectorAll('.risk-filter-mode').forEach(function (el) {
+            el.addEventListener('change', function () {
+                var modeInput = document.getElementById('modeInput');
+                if (modeInput) { modeInput.value = el.getAttribute('data-mode') || 'attendance'; }
+                scheduleLoad();
+            });
+        });
+    }
+
     var SESSION_PREFIX = 'riskBulkCallDate_v1_';
     function sessionKey() {
         var el = document.getElementById('riskSessionKey');
@@ -791,9 +701,12 @@
             if (!el.value) el.value = val;
         });
     }
-    document.addEventListener('DOMContentLoaded', restoreBulkDateToEmptyRows);
-    var btn = document.getElementById('riskBulkApplyDate');
-    if (btn) btn.addEventListener('click', applyBulkCallDate);
+    document.addEventListener('DOMContentLoaded', function () {
+        bindBulkBar();
+        if (window.bindReportExportBusy) {
+            window.bindReportExportBusy(document.getElementById('riskDynamicRegion'));
+        }
+    });
 
 })();
 </script>

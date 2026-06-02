@@ -190,6 +190,19 @@ def sidebar_links(request):
             ),
             _make_link(
                 request,
+                'Risk info (individual + overall)',
+                'core:admin_risk_student_info_dual',
+                'fa-layer-group',
+                'admin_risk_student_info_dual',
+                active_name_extra=(
+                    'admin_risk_student_info_dual_data',
+                    'admin_risk_student_info_dual_excel',
+                    'admin_risk_student_info_save',
+                    'admin_risk_student_info_save_to_sif',
+                ),
+            ),
+            _make_link(
+                request,
                 'Performance Students',
                 'core:admin_performance_students',
                 'fa-chart-pie',
@@ -239,6 +252,15 @@ def sidebar_links(request):
                 ),
             )
         if is_super_admin:
+            links.append(
+                _make_link(
+                    request,
+                    'Suggestions & Reviews',
+                    'core:admin_faculty_feedback_inbox',
+                    'fa-comments',
+                    'admin_faculty_feedback_inbox',
+                )
+            )
             links.insert(
                 2,
                 _make_link(
@@ -435,6 +457,15 @@ def sidebar_links(request):
                 'admin_daily_risk_student_info',
             }
         )
+        _risk_admin_dual_nav = frozenset(
+            {
+                'admin_risk_student_info_dual',
+                'admin_risk_student_info_dual_data',
+                'admin_risk_student_info_dual_excel',
+                'admin_risk_student_info_save',
+                'admin_risk_student_info_save_to_sif',
+            }
+        )
         _admin_dept_nav = _safe_admin_department(request)
         if _admin_dept_nav and not getattr(_admin_dept_nav, 'faculty_show_risk_student_info', True):
 
@@ -452,6 +483,14 @@ def sidebar_links(request):
                 return not any(x in _risk_admin_daily_nav for x in (lk.get('active_name_extra') or []))
 
             links = [lk for lk in links if _keep_admin_daily_nav_item(lk)]
+        if _admin_dept_nav and not getattr(_admin_dept_nav, 'faculty_show_risk_student_info_dual', False):
+
+            def _keep_admin_dual_nav_item(lk):
+                if lk.get('active_name') in _risk_admin_dual_nav:
+                    return False
+                return not any(x in _risk_admin_dual_nav for x in (lk.get('active_name_extra') or []))
+
+            links = [lk for lk in links if _keep_admin_dual_nav_item(lk)]
         return {
             'sidebar_links': links,
             'is_super_admin': is_super_admin,
@@ -936,7 +975,11 @@ def sidebar_links(request):
             else False,
             'show_student_analytics_nav': getattr(dept, 'faculty_show_student_analytics', False) if dept else False,
             'show_risk_student_info': getattr(dept, 'faculty_show_risk_student_info', True) if dept else True,
+            'show_risk_student_info_dual': getattr(dept, 'faculty_show_risk_student_info_dual', False)
+            if dept
+            else False,
             'show_daily_risky_student': getattr(dept, 'faculty_show_daily_risky_student', True) if dept else True,
+            'show_suggestion_feedback': getattr(dept, 'faculty_show_suggestion_feedback', False) if dept else False,
             'show_exam_history_nav': faculty_has_exam_portal_history_rows(faculty) if faculty else False,
             'show_sif': _sif_sem_on,
         }
@@ -1011,6 +1054,22 @@ def sidebar_links(request):
                         active_name_extra=(),
                     )
                 )
+        if flags['show_risk_student_info_dual']:
+            links.append(
+                _make_link(
+                    request,
+                    'Risk info (individual + overall)',
+                    'core:faculty_risk_student_info_dual',
+                    'fa-layer-group',
+                    'faculty_risk_student_info_dual',
+                    active_name_extra=(
+                        'faculty_risk_student_info_dual_data',
+                        'faculty_risk_student_info_dual_excel',
+                        'faculty_risk_student_info_save',
+                        'faculty_risk_student_info_save_to_sif',
+                    ),
+                )
+            )
         if flags['show_exam_duties']:
             links.append(
                 _make_link(
@@ -1067,6 +1126,16 @@ def sidebar_links(request):
             links.append(_make_link(request, 'Marks Report', 'core:faculty_marks_report', 'fa-file-alt', 'faculty_marks_report'))
         if flags['show_student_marksheet']:
             links.append(_make_link(request, 'Student Marksheet', 'core:faculty_student_marksheet', 'fa-award', 'faculty_student_marksheet'))
+        if flags['show_suggestion_feedback']:
+            links.append(
+                _make_link(
+                    request,
+                    'Suggestion & Feedback',
+                    'core:faculty_feedback',
+                    'fa-comment-dots',
+                    'faculty_feedback',
+                )
+            )
         if user_can_manage_faculty_portal_settings(request):
             links.append(
                 _make_link(

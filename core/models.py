@@ -311,6 +311,18 @@ class Department(models.Model):
         default=False,
         help_text='If off, Daily risky student sidebar/tools (faculty + admin/HOD) are hidden and blocked.',
     )
+    faculty_show_risk_student_info_dual = models.BooleanField(
+        default=False,
+        help_text=(
+            'If on, faculty see an extra sidebar item: Risk student info (individual + overall) — '
+            'shows cumulative at-risk students and those at-risk for the selected week only (badges). '
+            'The original Risk student info page is unchanged.'
+        ),
+    )
+    faculty_show_suggestion_feedback = models.BooleanField(
+        default=False,
+        help_text='If off, Suggestion & Feedback sidebar and page are hidden for faculty in this department.',
+    )
     faculty_portal_enabled = models.BooleanField(
         default=False,
         help_text='Master switch: when off, this department is hidden from faculty portal (attendance, mentorship, etc.). HOD / super admin dashboards are unchanged. Enable in Management when this division should use the faculty portal.',
@@ -421,6 +433,38 @@ class Faculty(models.Model):
         blank=True,
         help_text='e.g. M.Tech, Ph.D.',
     )
+    pan_no = models.CharField(max_length=20, blank=True)
+    biometric_no = models.CharField(max_length=30, blank=True)
+    employee_code = models.CharField(max_length=40, blank=True)
+    qualification_degree = models.CharField(max_length=120, blank=True)
+    qualification_university = models.CharField(max_length=200, blank=True)
+    qualification_attained_date = models.CharField(
+        max_length=80,
+        blank=True,
+        help_text='Date/month/year of highest qualification (as in HR sheet)',
+    )
+    designation_norms = models.CharField(max_length=200, blank=True)
+    date_designated_professor = models.DateField(
+        null=True,
+        blank=True,
+        help_text='Date designated Professor / Associate Professor',
+    )
+    profile_department_code = models.CharField(
+        max_length=50,
+        blank=True,
+        help_text='Current department code in LJIET system (e.g. SY1)',
+    )
+    department_as_per_qualification = models.CharField(max_length=100, blank=True)
+    ljiet_role = models.CharField(
+        max_length=80,
+        blank=True,
+        help_text='HOD / faculty / admin as per LJIET system',
+    )
+    current_hod_name = models.CharField(max_length=30, blank=True)
+    specialization = models.CharField(max_length=200, blank=True)
+    research_paper_publication = models.CharField(max_length=300, blank=True)
+    phd_guidance = models.CharField(max_length=50, blank=True)
+    faculty_receiving_phd = models.CharField(max_length=50, blank=True)
     user = models.OneToOneField(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name='faculty_profile'
     )
@@ -439,6 +483,70 @@ class Faculty(models.Model):
 
     def __str__(self):
         return f"{self.full_name} ({self.short_name})"
+
+
+class FacultyPortalReview(models.Model):
+    """Faculty star rating + written review of the attendance portal (super admin inbox)."""
+
+    faculty = models.ForeignKey(
+        Faculty,
+        on_delete=models.CASCADE,
+        related_name='portal_reviews',
+    )
+    department = models.ForeignKey(
+        'Department',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='faculty_portal_reviews',
+    )
+    website_rating = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        help_text='1–5 star rating for the portal',
+    )
+    website_review = models.TextField(blank=True, help_text='Written review of the website / portal')
+    developer_review = models.TextField(
+        blank=True,
+        default='',
+        help_text='Legacy field; no longer collected in the portal UI',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Faculty portal review'
+        verbose_name_plural = 'Faculty portal reviews'
+
+    def __str__(self):
+        return f'Review by {self.faculty} @ {self.created_at:%Y-%m-%d %H:%M}'
+
+
+class FacultyPortalSuggestion(models.Model):
+    """Faculty suggestion for portal improvements (super admin inbox)."""
+
+    faculty = models.ForeignKey(
+        Faculty,
+        on_delete=models.CASCADE,
+        related_name='portal_suggestions',
+    )
+    department = models.ForeignKey(
+        'Department',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='faculty_portal_suggestions',
+    )
+    suggestion_text = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Faculty portal suggestion'
+        verbose_name_plural = 'Faculty portal suggestions'
+
+    def __str__(self):
+        return f'Suggestion by {self.faculty} @ {self.created_at:%Y-%m-%d %H:%M}'
 
 
 class FacultyDepartmentMembership(models.Model):

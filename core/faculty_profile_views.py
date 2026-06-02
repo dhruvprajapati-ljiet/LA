@@ -5,6 +5,7 @@ import re
 from datetime import datetime
 from io import BytesIO
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
@@ -21,12 +22,14 @@ from core.faculty_scope import (
     faculty_queryset_for_department_listing,
     portal_faculty_root,
 )
-from core.models import Department, Faculty
+from core.faculty_profile_excel_import import import_faculty_profiles_from_excel
+from core.models import Department, Faculty, InstituteSemester
 from core.semester_scope import (
     departments_for_admin_request,
     departments_for_institute_semester,
     get_active_institute_semester,
     get_managed_institute_semester,
+    is_full_institute_super_admin,
     is_semester_super_admin,
 )
 from core.views import (
@@ -76,7 +79,189 @@ def _departments_for_profile_picker(request):
     return departments_for_admin_request(request)
 
 
-def _resolve_target_faculty(request, pk: int | None, department: Department | None) -> Faculty | None:
+def _profile_browse_scope(request, get_params=None) -> dict | None:
+    """
+    Admin browse scope: super admin → semester (incl. all) + department (incl. all);
+    semester admin → all departments in managed semester; HOD → fixed department.
+    """
+    if not user_can_admin(request) or user_can_faculty(request):
+        return None
+    getp = get_params if get_params is not None else request.GET
+
+    try:
+        rp = request.user.role_profile
+        role_dept_id = rp.department_id if rp.role in ('admin', 'hod') else None
+    except Exception:
+        role_dept_id = None
+
+    managed = get_managed_institute_semester(request)
+    if role_dept_id and not managed:
+        dept = (
+            Department.objects.filter(pk=role_dept_id)
+            .select_related('institute_semester')
+            .first()
+        )
+        if not dept:
+            return {
+                'departments': [],
+                'semester_choices': [],
+                'selected_semester_id': '',
+                'selected_department_id': '',
+                'effective_department': None,
+                'all_departments': False,
+                'show_semester_dropdown': False,
+                'show_department_dropdown': False,
+                'show_all_semesters_option': False,
+                'show_all_departments_option': False,
+                'scope_label': '',
+            }
+        return {
+            'departments': [dept],
+            'semester_choices': [],
+            'managed_semester': getattr(dept, 'institute_semester', None),
+            'selected_semester_id': str(dept.institute_semester_id or ''),
+            'selected_department_id': str(dept.pk),
+            'effective_department': dept,
+            'all_departments': False,
+            'show_semester_dropdown': False,
+            'show_department_dropdown': False,
+            'show_all_semesters_option': False,
+            'show_all_departments_option': False,
+            'scope_label': dept.name,
+        }
+
+    full_super = is_full_institute_super_admin(request)
+    semester_options: list[InstituteSemester] = []
+
+    if full_super:
+        semester_options = list(InstituteSemester.objects.order_by('-sort_order', '-pk'))
+        sem_raw = (getp.get('institute_semester_id') or '').strip()
+        if sem_raw == 'all':
+            departments = list(
+                Department.objects.select_related('institute_semester').order_by(
+                    '-institute_semester__sort_order', 'institute_semester_id', 'name'
+                )
+            )
+            selected_semester_id = 'all'
+        else:
+            sel_sem = None
+            if sem_raw.isdigit():
+                sel_sem = InstituteSemester.objects.filter(pk=int(sem_raw)).first()
+            if not sel_sem:
+                sel_sem = get_active_institute_semester(request)
+            selected_semester_id = str(sel_sem.pk) if sel_sem else ''
+            departments = list(departments_for_institute_semester(sel_sem)) if sel_sem else []
+    elif managed:
+        semester_options = [managed]
+        selected_semester_id = str(managed.pk)
+        departments = list(departments_for_institute_semester(managed))
+    else:
+        sel_sem = get_active_institute_semester(request)
+        semester_options = list(InstituteSemester.objects.order_by('-sort_order', '-pk'))
+        selected_semester_id = str(sel_sem.pk) if sel_sem else ''
+        departments = list(departments_for_institute_semester(sel_sem)) if sel_sem else []
+
+    dept_ids_scope = {d.pk for d in departments}
+    dept_raw = (getp.get('department_id') or '').strip()
+    all_depts = (
+        dept_raw == 'all'
+        and (full_super or managed is not None)
+        and len(departments) > 0
+    )
+
+    effective = None
+    selected_department_id = ''
+    if all_depts:
+        effective = sorted(departments, key=lambda x: x.name)[0]
+        selected_department_id = 'all'
+    elif dept_raw.isdigit():
+        did = int(dept_raw)
+        if did in dept_ids_scope:
+            effective = next((d for d in departments if d.pk == did), None)
+            selected_department_id = str(did)
+    if not effective and departments and not all_depts:
+        sid_sess = request.session.get('admin_department_id')
+        effective = next((d for d in departments if str(d.pk) == str(sid_sess)), None)
+    if not effective and departments and not all_depts:
+        effective = departments[0]
+    if effective and selected_department_id != 'all':
+        selected_department_id = str(effective.pk)
+
+    if all_depts:
+        if selected_semester_id == 'all':
+            scope_label = 'All semesters · all departments'
+        elif managed:
+            scope_label = f'{managed.label} · all departments'
+        else:
+            sem_obj = next(
+                (s for s in semester_options if str(s.pk) == selected_semester_id),
+                None,
+            )
+            scope_label = (
+                f'{(sem_obj.label if sem_obj else "Semester")} · all departments'
+            )
+    elif effective:
+        scope_label = effective.name
+    else:
+        scope_label = ''
+
+    return {
+        'departments': departments,
+        'semester_choices': semester_options,
+        'managed_semester': managed,
+        'selected_semester_id': selected_semester_id,
+        'selected_department_id': selected_department_id,
+        'effective_department': effective,
+        'all_departments': all_depts,
+        'show_semester_dropdown': full_super,
+        'show_department_dropdown': len(departments) > 1 or all_depts,
+        'show_all_semesters_option': full_super,
+        'show_all_departments_option': bool(full_super or managed) and len(departments) > 1,
+        'scope_label': scope_label,
+    }
+
+
+def _profile_scope_query(scope: dict | None) -> dict:
+    if not scope:
+        return {}
+    q: dict = {}
+    if scope.get('show_semester_dropdown') and scope.get('selected_semester_id'):
+        q['institute_semester_id'] = scope['selected_semester_id']
+    if scope.get('selected_department_id'):
+        q['department_id'] = scope['selected_department_id']
+    return q
+
+
+def _faculty_queryset_for_scope(scope: dict | None):
+    if not scope:
+        return Faculty.objects.none()
+    if scope.get('all_departments'):
+        dept_ids = [d.pk for d in scope.get('departments', [])]
+        if not dept_ids:
+            return Faculty.objects.none()
+        return (
+            Faculty.objects.filter(
+                Q(department_id__in=dept_ids)
+                | Q(department_memberships__department_id__in=dept_ids)
+            )
+            .select_related('department', 'user')
+            .distinct()
+            .order_by('department__name', 'full_name')
+        )
+    dept = scope.get('effective_department')
+    if dept:
+        return faculty_queryset_for_department_listing(dept).select_related(
+            'department', 'user'
+        )
+    return Faculty.objects.none()
+
+
+def _resolve_target_faculty(
+    request,
+    pk: int | None,
+    department: Department | None,
+    scope: dict | None = None,
+) -> Faculty | None:
     mode = _profile_role_mode(request)
     if mode == 'faculty':
         own = get_faculty_user(request)
@@ -92,6 +277,13 @@ def _resolve_target_faculty(request, pk: int | None, department: Department | No
 
     if pk is not None:
         fac = get_object_or_404(Faculty, pk=pk)
+        if scope:
+            in_scope = _faculty_queryset_for_scope(scope).filter(
+                pk=portal_faculty_root(fac).pk
+            ).exists()
+            if not in_scope:
+                return None
+            return portal_faculty_root(fac)
         if department and not faculty_has_department_access(fac, department):
             return None
         if not department:
@@ -104,7 +296,10 @@ def _resolve_target_faculty(request, pk: int | None, department: Department | No
                 sem = get_managed_institute_semester(request) or get_active_institute_semester(request)
                 if sem and fac.department.institute_semester_id != sem.pk:
                     return None
-        return fac
+        return portal_faculty_root(fac)
+
+    if scope and scope.get('all_departments'):
+        return None
 
     if department:
         return faculty_queryset_for_department_listing(department).first()
@@ -117,6 +312,38 @@ def _resolve_target_faculty(request, pk: int | None, department: Department | No
     if first_dept:
         return faculty_queryset_for_department_listing(first_dept).first()
     return None
+
+
+FACULTY_PROFILE_SAVE_FIELDS = (
+    'full_name',
+    'short_name',
+    'email',
+    'mobile_no',
+    'date_of_joining',
+    'designation',
+    'qualification',
+    'pan_no',
+    'biometric_no',
+    'employee_code',
+    'qualification_degree',
+    'qualification_university',
+    'qualification_attained_date',
+    'designation_norms',
+    'date_designated_professor',
+    'profile_department_code',
+    'department_as_per_qualification',
+    'ljiet_role',
+    'current_hod_name',
+    'specialization',
+    'research_paper_publication',
+    'phd_guidance',
+    'faculty_receiving_phd',
+)
+
+
+def _can_upload_profile_excel(request) -> bool:
+    """HOD, super admin, and semester admin (admin portal only)."""
+    return user_can_admin(request) and not user_can_faculty(request)
 
 
 def _can_edit_profile(request, faculty: Faculty) -> bool:
@@ -174,6 +401,27 @@ def _parse_profile_post(request, faculty: Faculty) -> dict:
         if detected:
             short_name = detected[: Faculty._meta.get_field('short_name').max_length]
 
+    def clip(field_name: str, post_key: str | None = None) -> str:
+        key = post_key or field_name
+        lim = Faculty._meta.get_field(field_name).max_length
+        return (request.POST.get(key) or '').strip()[:lim]
+
+    raw_dprof = (request.POST.get('date_designated_professor') or '').strip()
+    date_designated_professor = faculty.date_designated_professor
+    if raw_dprof:
+        try:
+            date_designated_professor = datetime.strptime(raw_dprof, '%Y-%m-%d').date()
+        except ValueError:
+            date_designated_professor = None
+    else:
+        date_designated_professor = None
+
+    qual_degree = clip('qualification_degree')
+    qual_uni = clip('qualification_university')
+    qual_date = clip('qualification_attained_date')
+    if not qualification and (qual_degree or qual_uni or qual_date):
+        qualification = ', '.join(p for p in (qual_degree, qual_uni, qual_date) if p)[:300]
+
     return {
         'full_name': full_name or faculty.full_name,
         'short_name': short_name,
@@ -182,7 +430,32 @@ def _parse_profile_post(request, faculty: Faculty) -> dict:
         'date_of_joining': date_of_joining,
         'designation': designation,
         'qualification': qualification,
+        'pan_no': clip('pan_no'),
+        'biometric_no': clip('biometric_no'),
+        'employee_code': clip('employee_code'),
+        'qualification_degree': qual_degree,
+        'qualification_university': qual_uni,
+        'qualification_attained_date': qual_date,
+        'designation_norms': clip('designation_norms'),
+        'date_designated_professor': date_designated_professor,
+        'profile_department_code': clip('profile_department_code'),
+        'department_as_per_qualification': clip('department_as_per_qualification'),
+        'ljiet_role': clip('ljiet_role'),
+        'current_hod_name': clip('current_hod_name'),
+        'specialization': clip('specialization'),
+        'research_paper_publication': clip('research_paper_publication'),
+        'phd_guidance': clip('phd_guidance'),
+        'faculty_receiving_phd': clip('faculty_receiving_phd'),
     }
+
+
+def _merged_scope_params(request):
+    """GET query with POST overrides for semester/department (Excel upload)."""
+    q = request.GET.copy()
+    for key in ('institute_semester_id', 'department_id'):
+        if request.POST.get(key):
+            q[key] = request.POST[key]
+    return q
 
 
 @login_required
@@ -191,17 +464,19 @@ def faculty_profile(request, pk=None):
     if not mode:
         return redirect('accounts:role_redirect')
 
+    profile_scope = _profile_browse_scope(request) if mode == 'admin' else None
     dept_picker_qs = _departments_for_profile_picker(request)
-    raw_dept = (request.GET.get('department_id') or '').strip()
     department = None
-    if raw_dept.isdigit():
-        department = dept_picker_qs.filter(pk=int(raw_dept)).first()
-    if not department and mode == 'admin':
-        department = get_admin_department(request)
-    if not department and mode == 'faculty':
-        from core.faculty_scope import get_faculty_working_department
+    if profile_scope:
+        department = profile_scope.get('effective_department')
+    else:
+        raw_dept = (request.GET.get('department_id') or '').strip()
+        if raw_dept.isdigit():
+            department = dept_picker_qs.filter(pk=int(raw_dept)).first()
+        if not department and mode == 'faculty':
+            from core.faculty_scope import get_faculty_working_department
 
-        department = get_faculty_working_department(request)
+            department = get_faculty_working_department(request)
 
     faculty_pk = pk
     if faculty_pk is None:
@@ -209,7 +484,7 @@ def faculty_profile(request, pk=None):
         if raw_f.isdigit():
             faculty_pk = int(raw_f)
 
-    target = _resolve_target_faculty(request, faculty_pk, department)
+    target = _resolve_target_faculty(request, faculty_pk, department, profile_scope)
     if not target:
         if mode == 'faculty':
             messages.error(request, 'No faculty profile is linked to your login.')
@@ -221,13 +496,18 @@ def faculty_profile(request, pk=None):
             {
                 'browse_mode': True,
                 'profile_mode': mode,
-                'departments': dept_picker_qs,
+                'departments': profile_scope['departments'] if profile_scope else dept_picker_qs,
                 'department': department,
+                'profile_scope': profile_scope,
                 'faculty_choices': [],
                 'target': None,
                 'can_edit': False,
                 'detected_short_name': '',
                 'back_url': _profile_back_url(request),
+                'can_upload_profile_excel': _can_upload_profile_excel(request),
+                'profile_excel_template_url': reverse('core:faculty_profile_excel_template'),
+                'profile_excel_upload_url': _profile_excel_upload_url(request, profile_scope),
+                'excel_url': _profile_excel_url(request, profile_scope),
             },
         )
 
@@ -238,32 +518,20 @@ def faculty_profile(request, pk=None):
         if not data['full_name']:
             messages.error(request, 'Full name is required.')
         else:
-            target.full_name = data['full_name']
+            for field in FACULTY_PROFILE_SAVE_FIELDS:
+                setattr(target, field, data[field])
             target.short_name = data['short_name'] or target.short_name
-            target.email = data['email']
-            target.mobile_no = data['mobile_no']
-            target.date_of_joining = data['date_of_joining']
-            target.designation = data['designation']
-            target.qualification = data['qualification']
-            target.save(
-                update_fields=[
-                    'full_name',
-                    'short_name',
-                    'email',
-                    'mobile_no',
-                    'date_of_joining',
-                    'designation',
-                    'qualification',
-                ]
-            )
+            target.save(update_fields=list(FACULTY_PROFILE_SAVE_FIELDS))
             messages.success(request, 'Profile saved successfully.')
-        return redirect(_profile_redirect_url(request, target, department))
+        return redirect(_profile_redirect_url(request, target, profile_scope))
 
     faculty_choices = []
-    if mode == 'admin' and department:
-        faculty_choices = list(
-            faculty_queryset_for_department_listing(department).select_related('user', 'department')
-        )
+    if mode == 'admin' and profile_scope:
+        faculty_choices = list(_faculty_queryset_for_scope(profile_scope))
+
+    display_department = department or target.department
+    if profile_scope and profile_scope.get('all_departments'):
+        display_department = None
 
     return render(
         request,
@@ -271,8 +539,9 @@ def faculty_profile(request, pk=None):
         {
             'browse_mode': mode == 'admin',
             'profile_mode': mode,
-            'departments': dept_picker_qs,
-            'department': department or target.department,
+            'departments': profile_scope['departments'] if profile_scope else dept_picker_qs,
+            'department': display_department,
+            'profile_scope': profile_scope,
             'faculty_choices': faculty_choices,
             'target': target,
             'can_edit': _can_edit_profile(request, target),
@@ -280,7 +549,10 @@ def faculty_profile(request, pk=None):
             'short_name_readonly': mode == 'faculty',
             'login_username': target.user.username if target.user_id else '',
             'back_url': _profile_back_url(request),
-            'excel_url': _profile_excel_url(request, department or target.department),
+            'excel_url': _profile_excel_url(request, profile_scope),
+            'can_upload_profile_excel': _can_upload_profile_excel(request),
+            'profile_excel_template_url': reverse('core:faculty_profile_excel_template'),
+            'profile_excel_upload_url': _profile_excel_upload_url(request, profile_scope),
         },
     )
 
@@ -291,33 +563,44 @@ def _profile_back_url(request) -> str:
     return reverse('core:faculty_list')
 
 
-def _profile_redirect_url(request, faculty: Faculty, department: Department | None) -> str:
+def _profile_redirect_url(
+    request, faculty: Faculty, scope: dict | None = None
+) -> str:
     if user_can_faculty(request):
         return reverse('core:faculty_profile')
-    q = {'faculty_id': faculty.pk}
-    if department:
-        q['department_id'] = department.pk
-    base = reverse('core:faculty_profile', kwargs={'pk': faculty.pk})
     from urllib.parse import urlencode
 
+    q = {'faculty_id': faculty.pk}
+    q.update(_profile_scope_query(scope))
+    base = reverse('core:faculty_profile', kwargs={'pk': faculty.pk})
     return f'{base}?{urlencode(q)}'
 
 
-def _profile_excel_url(request, department: Department | None) -> str:
+def _profile_excel_upload_url(request, scope: dict | None) -> str:
+    from urllib.parse import urlencode
+
+    if not _can_upload_profile_excel(request):
+        return ''
+    q = _profile_scope_query(scope)
+    url = reverse('core:faculty_profile_excel_upload')
+    if q:
+        return f'{url}?{urlencode(q)}'
+    return url
+
+
+def _profile_excel_url(request, scope: dict | None) -> str:
     from urllib.parse import urlencode
 
     if not user_can_admin(request):
         return ''
-    q = {}
-    if department:
-        q['department_id'] = department.pk
+    q = _profile_scope_query(scope)
     url = reverse('core:admin_faculty_profile_excel')
     if q:
         return f'{url}?{urlencode(q)}'
     return url
 
 
-def _faculties_for_excel_export(request, department: Department | None):
+def _faculties_for_excel_export(request, scope: dict | None = None):
     mode = _profile_role_mode(request)
     if mode == 'faculty':
         fac = get_faculty_user(request)
@@ -328,29 +611,25 @@ def _faculties_for_excel_export(request, department: Department | None):
     if not user_can_admin(request):
         return Faculty.objects.none()
 
-    if department:
-        return faculty_queryset_for_department_listing(department).select_related(
-            'department', 'user'
-        )
-
-    if is_super_admin(request) or is_semester_super_admin(request):
-        sem = get_managed_institute_semester(request) or get_active_institute_semester(request)
-        dept_ids = list(departments_for_institute_semester(sem).values_list('pk', flat=True))
-        if not dept_ids:
-            return Faculty.objects.none()
-        return (
-            Faculty.objects.filter(
-                Q(department_id__in=dept_ids) | Q(department_memberships__department_id__in=dept_ids)
-            )
-            .select_related('department', 'user')
-            .distinct()
-            .order_by('department__name', 'full_name')
-        )
+    if scope:
+        return _faculty_queryset_for_scope(scope)
 
     dept = get_admin_department(request)
     if dept:
         return faculty_queryset_for_department_listing(dept).select_related('department', 'user')
-    return Faculty.objects.none()
+    sem = get_managed_institute_semester(request) or get_active_institute_semester(request)
+    dept_ids = list(departments_for_institute_semester(sem).values_list('pk', flat=True))
+    if not dept_ids:
+        return Faculty.objects.none()
+    return (
+        Faculty.objects.filter(
+            Q(department_id__in=dept_ids)
+            | Q(department_memberships__department_id__in=dept_ids)
+        )
+        .select_related('department', 'user')
+        .distinct()
+        .order_by('department__name', 'full_name')
+    )
 
 
 @login_required
@@ -358,15 +637,8 @@ def faculty_profile_excel(request):
     if not user_can_admin(request):
         return HttpResponseForbidden('Not allowed.')
 
-    dept_picker_qs = departments_for_admin_request(request)
-    raw_dept = (request.GET.get('department_id') or '').strip()
-    department = None
-    if raw_dept.isdigit():
-        department = dept_picker_qs.filter(pk=int(raw_dept)).first()
-    if not department:
-        department = get_admin_department(request)
-
-    qs = _faculties_for_excel_export(request, department)
+    scope = _profile_browse_scope(request)
+    qs = _faculties_for_excel_export(request, scope)
     if not qs.exists():
         messages.warning(request, 'No faculty records to export.')
         return redirect(_profile_back_url(request))
@@ -377,13 +649,28 @@ def faculty_profile_excel(request):
 
     headers = [
         'Sr.',
-        'Full name',
-        'Short name',
-        'Email',
-        'Mobile no.',
+        'Name of the Faculty',
+        'Initial',
+        'Pan No.',
+        'Biometric No.',
+        'Employee Code',
+        'Degree (highest)',
+        'University',
+        'Qualification date',
+        'Designation (Institution)',
+        'Designation (Norms)',
+        'Date designated Prof./AP',
         'Date of joining',
-        'Designation',
-        'Qualification',
+        'Dept. (our system)',
+        'Dept. (qualification)',
+        'HOD/Faculty/Admin',
+        'Current HOD',
+        'Specialization',
+        'Research papers',
+        'Ph.D. guidance',
+        'Receiving Ph.D.',
+        'Mobile',
+        'Email',
         'Department',
         'Login username',
     ]
@@ -408,15 +695,35 @@ def faculty_profile_excel(request):
         row = idx + 1
         fill = alt_fill if idx % 2 == 0 else white_fill
         doj = fac.date_of_joining.strftime('%d-%b-%Y') if fac.date_of_joining else ''
+        dprof = (
+            fac.date_designated_professor.strftime('%d-%b-%Y')
+            if fac.date_designated_professor
+            else ''
+        )
         values = [
             idx,
             fac.full_name,
             faculty_display_short_name(fac),
-            fac.email or '',
-            fac.mobile_no or '',
-            doj,
+            fac.pan_no or '',
+            fac.biometric_no or '',
+            fac.employee_code or '',
+            fac.qualification_degree or '',
+            fac.qualification_university or '',
+            fac.qualification_attained_date or '',
             fac.designation or '',
-            fac.qualification or '',
+            fac.designation_norms or '',
+            dprof,
+            doj,
+            fac.profile_department_code or '',
+            fac.department_as_per_qualification or '',
+            fac.ljiet_role or '',
+            fac.current_hod_name or '',
+            fac.specialization or '',
+            fac.research_paper_publication or '',
+            fac.phd_guidance or '',
+            fac.faculty_receiving_phd or '',
+            fac.mobile_no or '',
+            fac.email or '',
             fac.department.name if fac.department_id else '',
             fac.user.username if fac.user_id else '',
         ]
@@ -427,13 +734,13 @@ def faculty_profile_excel(request):
             c.alignment = wrap if col > 1 else center
 
     ws.freeze_panes = 'A2'
-    widths = [6, 28, 12, 32, 14, 14, 22, 24, 14, 16]
+    widths = [5, 26, 8, 14, 12, 14, 14, 22, 14, 22, 20, 14, 14, 10, 10, 14, 10, 18, 16, 10, 12, 12, 28, 14, 14]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
 
     # Title row styling on sheet — merge note row
     ws.insert_rows(1)
-    dept_label = department.name if department else 'All departments in scope'
+    dept_label = (scope or {}).get('scope_label') or 'Faculty profiles'
     title_cell = ws.cell(row=1, column=1, value=f'Faculty profiles — {dept_label}')
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
     title_cell.fill = PatternFill('solid', fgColor='2563EB')
@@ -452,6 +759,75 @@ def faculty_profile_excel(request):
     )
     resp['Content-Disposition'] = f'attachment; filename="{fname}"'
     return resp
+
+
+@login_required
+def faculty_profile_excel_template(request):
+    """Download fac.xlsx layout for bulk profile import."""
+    if not _can_upload_profile_excel(request):
+        return HttpResponseForbidden('Not allowed.')
+    path = settings.BASE_DIR / 'fac.xlsx'
+    if not path.is_file():
+        messages.error(request, 'Template file fac.xlsx is missing on the server.')
+        return redirect(_profile_back_url(request))
+    data = path.read_bytes()
+    resp = HttpResponse(
+        data,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    resp['Content-Disposition'] = 'attachment; filename="faculty_profile_template.xlsx"'
+    return resp
+
+
+@login_required
+def faculty_profile_excel_upload(request):
+    if not _can_upload_profile_excel(request):
+        return HttpResponseForbidden('Not allowed.')
+    if request.method != 'POST':
+        return redirect(reverse('core:faculty_profile_browse'))
+
+    scope = _profile_browse_scope(request, get_params=_merged_scope_params(request))
+
+    uploaded = request.FILES.get('profile_excel')
+    if not uploaded:
+        messages.error(request, 'Choose an Excel file (.xlsx) to upload.')
+        return redirect(_profile_upload_redirect(request, scope))
+
+    qs = _faculties_for_excel_export(request, scope)
+    result = import_faculty_profiles_from_excel(uploaded, qs)
+
+    for err in result.errors:
+        messages.error(request, err)
+    if result.updated:
+        messages.success(
+            request,
+            f'Updated {len(result.updated)} profile(s) matched by Initial (short name).',
+        )
+    if result.not_found:
+        sample = ', '.join(result.not_found[:8])
+        extra = f' (+{len(result.not_found) - 8} more)' if len(result.not_found) > 8 else ''
+        messages.warning(
+            request,
+            f'No matching faculty for Initial: {sample}{extra}. '
+            'Ensure Initial matches short name in the system (e.g. DVP, AAP).',
+        )
+    if result.skipped and not result.updated:
+        messages.info(request, f'{len(result.skipped)} row(s) skipped (no changes or missing Initial).')
+
+    scope_label = (scope or {}).get('scope_label') or 'selected scope'
+    messages.info(request, f'Import applied to: {scope_label}.')
+
+    return redirect(_profile_upload_redirect(request, scope))
+
+
+def _profile_upload_redirect(request, scope: dict | None) -> str:
+    from urllib.parse import urlencode
+
+    q = _profile_scope_query(scope)
+    url = reverse('core:faculty_profile_browse')
+    if q:
+        return f'{url}?{urlencode(q)}'
+    return url
 
 
 def navbar_faculty_profile_url(request) -> str | None:

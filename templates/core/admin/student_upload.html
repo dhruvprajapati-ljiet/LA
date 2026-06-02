@@ -7,7 +7,7 @@
         <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
         <div>
             <h1 class="page-title mb-1">Upload Students</h1>
-            <p class="page-subtitle mb-0">Upload CSV — include <strong>merit no.</strong> for admission SIF prefill. Include <strong>enrollment no.</strong> to move full mentor SIF from another department when it matches (e.g. SY → TY; old row cleared).</p>
+            <p class="page-subtitle mb-0">Upload CSV — updates students by <strong>roll no.</strong> without deleting mentor / daily risky call history. Include <strong>merit no.</strong> for admission SIF prefill and <strong>enrollment no.</strong> for cross-department SIF carry.</p>
         </div>
     </div>
     <div class="d-flex align-items-center gap-2">
@@ -41,7 +41,8 @@
                     </tbody>
                 </table>
                 <p class="mt-2 mb-2 small"><strong>Header aliases:</strong> <code>merit_number</code> also accepts <code>merit_no</code>, <code>merit no</code>, <code>merit</code>.</p>
-                <p class="mt-3 mb-0 small text-muted">Example: <code>roll_no,name,enrollment_no,merit_number,branch,mentor,student_phone_number,parents_contact_number</code></p>
+                <p class="mt-3 mb-2 small text-muted">Example: <code>roll_no,name,enrollment_no,merit_number,branch,mentor,student_phone_number,parents_contact_number</code></p>
+                <p class="mb-0 small"><strong>Note:</strong> Re-uploading a batch <strong>does not delete</strong> students or their <strong>daily risky student</strong> / mentor call logs. Same roll no. → fields updated; mentor can change. Rows not in the file are left in the database.</p>
             </div>
         </div>
     </div>
@@ -64,7 +65,7 @@
             <label class="form-label">CSV file</label>
             <input type="file" name="file" accept=".csv" required class="form-control form-control-app">
         </div>
-        <button type="submit" class="btn btn-primary-app"><i class="fas fa-upload me-1"></i> Upload & Replace</button>
+        <button type="submit" class="btn btn-primary-app"><i class="fas fa-upload me-1"></i> Upload &amp; Update</button>
     </form>
     </div>
 </div>

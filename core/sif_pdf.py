@@ -40,6 +40,8 @@ def sif_pdf_link_callback(uri: str, rel: str) -> str:
     from django.contrib.staticfiles import finders
 
     u = uri.strip()
+    if u.startswith('data:'):
+        return u
     if u.startswith(('http://', 'https://')):
         return u
     marker = '/static/'

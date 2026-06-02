@@ -289,6 +289,51 @@ body.fp-page-scope .main-content > * {
 .fp-empty img { height: 64px; opacity: .85; margin-bottom: 1.25rem; }
 .fp-empty p { color: #64748b; font-size: 1rem; max-width: 360px; margin: 0 auto; }
 
+/* Excel bulk import (admin) */
+.fp-upload {
+  margin-bottom: 1.25rem; padding: 0; border-radius: 16px; overflow: hidden;
+  border: 1px solid #c7d2fe;
+  background: linear-gradient(135deg, #eef2ff 0%, #faf5ff 48%, #ecfeff 100%);
+  box-shadow: 0 8px 32px rgba(79, 70, 229, 0.12);
+  animation: fpRise .5s ease .08s both;
+}
+.fp-upload-inner { display: grid; grid-template-columns: 1fr auto; gap: 1.25rem; align-items: center; padding: 1.25rem 1.5rem; }
+@media (max-width: 767px) { .fp-upload-inner { grid-template-columns: 1fr; } }
+.fp-upload-badge {
+  display: inline-flex; align-items: center; gap: .35rem; font-size: .68rem; font-weight: 800;
+  text-transform: uppercase; letter-spacing: .06em; color: #4338ca;
+  background: rgba(255,255,255,.75); border: 1px solid #c7d2fe; border-radius: 999px; padding: .2rem .65rem;
+  margin-bottom: .5rem;
+}
+.fp-upload h3 { margin: 0 0 .35rem; font-size: 1.05rem; font-weight: 800; color: #1e1b4b; }
+.fp-upload p { margin: 0; font-size: .82rem; color: #475569; line-height: 1.45; max-width: 520px; }
+.fp-upload p strong { color: #4338ca; }
+.fp-upload-actions { display: flex; flex-direction: column; gap: .5rem; align-items: stretch; min-width: 200px; }
+.fp-upload-file {
+  position: relative; border: 2px dashed #a5b4fc; border-radius: 12px; padding: .85rem 1rem;
+  background: rgba(255,255,255,.85); text-align: center; cursor: pointer; transition: border-color .2s, background .2s;
+}
+.fp-upload-file:hover { border-color: #6366f1; background: #fff; }
+.fp-upload-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.fp-upload-file-label { font-size: .78rem; font-weight: 700; color: #4f46e5; pointer-events: none; }
+.fp-btn-template {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  padding: .5rem 1rem; border-radius: 10px; font-size: .8rem; font-weight: 700;
+  border: 1.5px solid #818cf8; color: #4338ca; background: #fff; text-decoration: none;
+}
+.fp-btn-template:hover { background: #eef2ff; color: #3730a3; }
+.fp-btn-upload {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+  padding: .55rem 1.1rem; border-radius: 10px; font-size: .85rem; font-weight: 700;
+  border: none; color: #fff; cursor: pointer;
+  background: linear-gradient(135deg, #6366f1 0%, #7c3aed 100%);
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.4);
+}
+.fp-btn-upload:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(99, 102, 241, 0.5); }
+.fp-panel-head-ico--hr { background: linear-gradient(135deg, #f59e0b, #d97706); }
+.fp-panel-head-ico--dept { background: linear-gradient(135deg, #14b8a6, #0d9488); }
+.fp-panel-head-ico--research { background: linear-gradient(135deg, #ec4899, #db2777); }
+
 @media (max-width: 575px) {
   .fp-brand-logos img { height: 40px; }
   .fp-meta-grid { grid-template-columns: 1fr; }
@@ -319,11 +364,41 @@ body.fp-page-scope .main-content > * {
     </div>
   </header>
 
-  {% if browse_mode and departments %}
+  {% if browse_mode %}
   <section class="fp-browse">
     <div class="fp-browse-title"><i class="fas fa-search"></i> Browse faculty profiles</div>
     <form method="get" class="row g-3 align-items-end">
-      {% if departments.count > 1 %}
+      {% if profile_scope and profile_scope.show_semester_dropdown %}
+      <div class="col-12 col-md-4">
+        <label class="form-label small fw-bold text-secondary">Academic semester</label>
+        <select name="institute_semester_id" class="form-select" onchange="this.form.submit()">
+          {% if profile_scope.show_all_semesters_option %}
+          <option value="all" {% if profile_scope.selected_semester_id == 'all' %}selected{% endif %}>All semesters</option>
+          {% endif %}
+          {% for sem in profile_scope.semester_choices %}
+          <option value="{{ sem.pk }}" {% if profile_scope.selected_semester_id == sem.pk|stringformat:"s" %}selected{% endif %}>{{ sem.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      {% if profile_scope and profile_scope.show_department_dropdown %}
+      <div class="col-12 col-md-4">
+        <label class="form-label small fw-bold text-secondary">Department</label>
+        <select name="department_id" class="form-select" onchange="this.form.submit()">
+          {% if profile_scope.show_all_departments_option %}
+          <option value="all" {% if profile_scope.selected_department_id == 'all' %}selected{% endif %}>All departments</option>
+          {% endif %}
+          {% for d in profile_scope.departments %}
+          <option value="{{ d.pk }}" {% if profile_scope.selected_department_id == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% elif profile_scope and profile_scope.effective_department %}
+      <input type="hidden" name="department_id" value="{{ profile_scope.effective_department.pk }}">
+      {% if profile_scope.selected_semester_id and profile_scope.show_semester_dropdown %}
+      <input type="hidden" name="institute_semester_id" value="{{ profile_scope.selected_semester_id }}">
+      {% endif %}
+      {% elif departments.count > 1 %}
       <div class="col-12 col-md-4">
         <label class="form-label small fw-bold text-secondary">Department</label>
         <select name="department_id" class="form-select" onchange="this.form.submit()">
@@ -340,9 +415,47 @@ body.fp-page-scope .main-content > * {
         <select name="faculty_id" class="form-select" onchange="this.form.submit()">
           <option value="">— Select faculty —</option>
           {% for f in faculty_choices %}
-          <option value="{{ f.pk }}" {% if target and target.pk == f.pk %}selected{% endif %}>{{ f.full_name }} ({{ f.short_name }})</option>
+          <option value="{{ f.pk }}" {% if target and target.pk == f.pk %}selected{% endif %}>
+            {{ f.full_name }} ({{ f.short_name }}){% if profile_scope and profile_scope.all_departments %} — {{ f.department.name }}{% endif %}
+          </option>
           {% endfor %}
         </select>
+      </div>
+      {% if profile_scope and profile_scope.scope_label %}
+      <div class="col-12">
+        <p class="small text-muted mb-0">Scope: <strong>{{ profile_scope.scope_label }}</strong></p>
+      </div>
+      {% endif %}
+    </form>
+  </section>
+  {% endif %}
+
+  {% if can_upload_profile_excel and profile_excel_upload_url %}
+  <section class="fp-upload">
+    <form method="post" action="{{ profile_excel_upload_url }}" enctype="multipart/form-data" class="fp-upload-inner">
+      {% csrf_token %}
+      {% if profile_scope %}
+        {% if profile_scope.show_semester_dropdown and profile_scope.selected_semester_id %}
+        <input type="hidden" name="institute_semester_id" value="{{ profile_scope.selected_semester_id }}">
+        {% endif %}
+        {% if profile_scope.selected_department_id %}
+        <input type="hidden" name="department_id" value="{{ profile_scope.selected_department_id }}">
+        {% endif %}
+      {% elif department %}
+        <input type="hidden" name="department_id" value="{{ department.pk }}">
+      {% endif %}
+      <div>
+        <span class="fp-upload-badge"><i class="fas fa-file-excel"></i> Bulk import</span>
+        <h3>Upload faculty profile Excel</h3>
+        <p>Upload <strong>fac.xlsx</strong> (or same layout). Rows are matched by column <strong>Initial</strong> — must equal each faculty’s <strong>short name</strong> in this system (e.g. DVP, AAP).{% if profile_scope and profile_scope.scope_label %} Applies to: <strong>{{ profile_scope.scope_label }}</strong>.{% endif %}</p>
+      </div>
+      <div class="fp-upload-actions">
+        <a href="{{ profile_excel_template_url }}" class="fp-btn-template"><i class="fas fa-download"></i> Download template</a>
+        <label class="fp-upload-file">
+          <input type="file" name="profile_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+          <span class="fp-upload-file-label"><i class="fas fa-cloud-upload-alt me-1"></i> Choose .xlsx file</span>
+        </label>
+        <button type="submit" class="fp-btn-upload"><i class="fas fa-magic"></i> Import profiles</button>
       </div>
     </form>
   </section>
@@ -366,7 +479,7 @@ body.fp-page-scope .main-content > * {
         <p class="fp-id-role">{{ target.designation|default:"Faculty Member" }}</p>
         <div class="fp-id-chips">
           <span class="fp-chip"><i class="fas fa-building"></i>
-            {% if department %}{{ department.name }}{% elif target.department %}{{ target.department.name }}{% endif %}
+            {% if profile_scope and profile_scope.all_departments %}{{ profile_scope.scope_label }}{% elif department %}{{ department.name }}{% elif target.department %}{{ target.department.name }}{% endif %}
           </span>
           <span class="fp-chip"><i class="fas fa-id-badge"></i> {{ detected_short_name|default:"—" }}</span>
           {% if login_username %}
@@ -503,12 +616,160 @@ body.fp-page-scope .main-content > * {
                          {% if not can_edit %}readonly{% endif %}>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fp-panel mt-3">
+          <div class="fp-panel-head">
+            <div class="fp-panel-head-title">
+              <span class="fp-panel-head-ico fp-panel-head-ico--hr"><i class="fas fa-id-card-alt"></i></span>
+              Employment &amp; HR
+            </div>
+          </div>
+          <div class="fp-panel-body">
+            <div class="row g-4">
+              <div class="col-12 col-md-4 fp-field">
+                <label>PAN no.</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-fingerprint"></i></span>
+                  <input type="text" name="pan_no" maxlength="20" value="{{ target.pan_no }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-4 fp-field">
+                <label>Biometric no.</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-hashtag"></i></span>
+                  <input type="text" name="biometric_no" maxlength="30" value="{{ target.biometric_no }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-4 fp-field">
+                <label>Employee code</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-barcode"></i></span>
+                  <input type="text" name="employee_code" maxlength="40" value="{{ target.employee_code }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-6 fp-field">
+                <label>Designation (as per norms)</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-briefcase"></i></span>
+                  <input type="text" name="designation_norms" maxlength="200" value="{{ target.designation_norms }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-6 fp-field">
+                <label>Date designated Prof. / AP</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-calendar"></i></span>
+                  <input type="date" name="date_designated_professor"
+                         value="{% if target.date_designated_professor %}{{ target.date_designated_professor|date:'Y-m-d' }}{% endif %}"
+                         {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fp-panel mt-3">
+          <div class="fp-panel-head">
+            <div class="fp-panel-head-title">
+              <span class="fp-panel-head-ico"><i class="fas fa-award"></i></span>
+              Qualification details
+            </div>
+          </div>
+          <div class="fp-panel-body">
+            <div class="row g-4">
+              <div class="col-12 col-md-4 fp-field">
+                <label>Degree (highest)</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-graduation-cap"></i></span>
+                  <input type="text" name="qualification_degree" maxlength="120" value="{{ target.qualification_degree }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-4 fp-field">
+                <label>University</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-university"></i></span>
+                  <input type="text" name="qualification_university" maxlength="200" value="{{ target.qualification_university }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-4 fp-field">
+                <label>Qualification date</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-calendar-day"></i></span>
+                  <input type="text" name="qualification_attained_date" maxlength="80" value="{{ target.qualification_attained_date }}" placeholder="dd/mm/yyyy" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
               <div class="col-12 fp-field">
-                <label>Qualification</label>
-                <div class="fi-wrap">
-                  <span class="fi-ico"><i class="fas fa-award"></i></span>
-                  <input type="text" name="qualification" maxlength="300" value="{{ target.qualification }}"
-                         placeholder="M.Tech (CSE), Ph.D." {% if not can_edit %}readonly{% endif %}>
+                <label>Qualification (summary)</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-award"></i></span>
+                  <input type="text" name="qualification" maxlength="300" value="{{ target.qualification }}" placeholder="M.Tech, Ph.D." {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fp-panel mt-3">
+          <div class="fp-panel-head">
+            <div class="fp-panel-head-title">
+              <span class="fp-panel-head-ico fp-panel-head-ico--dept"><i class="fas fa-sitemap"></i></span>
+              Department &amp; role
+            </div>
+          </div>
+          <div class="fp-panel-body">
+            <div class="row g-4">
+              <div class="col-12 col-md-4 fp-field">
+                <label>Dept. (our system)</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-building"></i></span>
+                  <input type="text" name="profile_department_code" maxlength="50" value="{{ target.profile_department_code }}" placeholder="e.g. SY1" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-4 fp-field">
+                <label>Dept. (as per qualification)</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-book"></i></span>
+                  <input type="text" name="department_as_per_qualification" maxlength="100" value="{{ target.department_as_per_qualification }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-4 fp-field">
+                <label>HOD / Faculty / Admin</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-user-tag"></i></span>
+                  <input type="text" name="ljiet_role" maxlength="80" value="{{ target.ljiet_role }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-6 fp-field">
+                <label>Current HOD (Initial)</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-user-tie"></i></span>
+                  <input type="text" name="current_hod_name" maxlength="30" value="{{ target.current_hod_name }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-6 fp-field">
+                <label>Specialization</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-flask"></i></span>
+                  <input type="text" name="specialization" maxlength="200" value="{{ target.specialization }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fp-panel mt-3">
+          <div class="fp-panel-head">
+            <div class="fp-panel-head-title">
+              <span class="fp-panel-head-ico fp-panel-head-ico--research"><i class="fas fa-microscope"></i></span>
+              Academic research
+            </div>
+          </div>
+          <div class="fp-panel-body">
+            <div class="row g-4">
+              <div class="col-12 fp-field">
+                <label>Research paper publication</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-file-alt"></i></span>
+                  <input type="text" name="research_paper_publication" maxlength="300" value="{{ target.research_paper_publication }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-6 fp-field">
+                <label>Ph.D. guidance</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-user-graduate"></i></span>
+                  <input type="text" name="phd_guidance" maxlength="50" value="{{ target.phd_guidance }}" {% if not can_edit %}readonly{% endif %}>
+                </div>
+              </div>
+              <div class="col-12 col-md-6 fp-field">
+                <label>Faculty receiving Ph.D. (assessment years)</label>
+                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-certificate"></i></span>
+                  <input type="text" name="faculty_receiving_phd" maxlength="50" value="{{ target.faculty_receiving_phd }}" {% if not can_edit %}readonly{% endif %}>
                 </div>
               </div>
             </div>
@@ -535,7 +796,7 @@ body.fp-page-scope .main-content > * {
       <img src="{% static 'images/lju-logo.png' %}" alt="LJ University" class="fp-logo-lju" style="max-height:56px;">
       <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="fp-logo-ljiet">
     </div>
-    <p>{% if browse_mode %}Select a department and faculty member above.{% else %}No faculty profile is linked to your login.{% endif %}</p>
+    <p>{% if browse_mode %}Select semester/department scope (if shown) and a faculty member above.{% else %}No faculty profile is linked to your login.{% endif %}</p>
   </div>
   {% endif %}
 

@@ -1,0 +1,218 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Suggestion &amp; Feedback · LJIET{% endblock %}
+{% block content %}
+<style>
+.fb-hero {
+  background: linear-gradient(135deg, #0f172a 0%, #312e81 45%, #4f46e5 100%);
+  border-radius: 16px; padding: 1.35rem 1.5rem; margin-bottom: 1.35rem; color: #fff;
+  box-shadow: 0 12px 40px rgba(79, 70, 229, 0.25);
+}
+.fb-hero .page-title { color: #fff !important; font-size: 1.45rem; margin-bottom: 0.35rem !important; }
+.fb-hero .page-subtitle { color: #c7d2fe !important; font-size: 0.92rem; margin: 0; }
+.fb-panel {
+  border: none; border-radius: 16px; box-shadow: 0 4px 24px rgba(15, 23, 42, 0.08);
+  overflow: hidden; height: 100%;
+}
+.fb-panel .card-header {
+  font-weight: 700; padding: 1rem 1.25rem; border: none;
+  display: flex; align-items: center; gap: 0.5rem;
+}
+.fb-panel--review .card-header {
+  background: linear-gradient(90deg, #1e40af 0%, #3b82f6 100%); color: #fff;
+}
+.fb-panel--suggest .card-header {
+  background: linear-gradient(90deg, #047857 0%, #10b981 100%); color: #fff;
+}
+.fb-panel .card-body { padding: 1.25rem 1.35rem; }
+.fb-panel textarea { min-height: 120px; resize: vertical; border-radius: 10px; }
+.fb-btn-submit {
+  border: none; border-radius: 10px; font-weight: 700; padding: 0.55rem 1.25rem;
+  color: #fff; transition: transform 0.2s, box-shadow 0.2s;
+}
+.fb-btn-submit--review {
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+}
+.fb-btn-submit--suggest {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
+}
+.fb-btn-submit:hover { transform: translateY(-1px); color: #fff; }
+.fb-history { margin-top: 1.5rem; }
+.fb-history-item {
+  border-left: 3px solid #6366f1; padding: 0.65rem 0 0.65rem 0.85rem;
+  margin-bottom: 0.75rem; background: #f8fafc; border-radius: 0 8px 8px 0;
+}
+.fb-history-item small { color: #64748b; }
+.fb-star-rating {
+  display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap;
+}
+.fb-star-rating input[type="radio"] {
+  position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none;
+}
+.fb-star-rating label {
+  cursor: pointer; font-size: 1.75rem; line-height: 1; color: #cbd5e1;
+  transition: color 0.15s, transform 0.15s; margin: 0;
+}
+.fb-star-rating label:hover,
+.fb-star-rating label.is-lit {
+  color: #f59e0b;
+  transform: scale(1.05);
+}
+.fb-star-rating-hint { font-size: 0.85rem; color: #64748b; margin-left: 0.25rem; }
+.fb-stars-display { color: #f59e0b; letter-spacing: 0.05em; }
+</style>
+
+<div class="fb-hero d-flex flex-wrap align-items-center gap-3">
+  <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" style="height:44px;width:auto;">
+  <div>
+    <h1 class="page-title">Suggestion &amp; Feedback</h1>
+    <p class="page-subtitle mb-0">
+      Share your experience with the <strong>LJIET Attendance Portal</strong>.
+      Reviews and suggestions are sent to the institute super admin.
+      {% if department %}<span class="d-block mt-1 opacity-75">{{ department.name }}</span>{% endif %}
+    </p>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card fb-panel fb-panel--review">
+      <div class="card-header">
+        <i class="fas fa-star"></i> Review (website)
+      </div>
+      <div class="card-body">
+        <p class="text-secondary small mb-3">
+          Rate the portal and tell us what works well and what could improve.
+        </p>
+        <form method="post" id="review-form" class="report-export-busy-on-submit"
+              data-report-export-title="Submitting review…"
+              data-report-export-detail="Saving your feedback. Please wait.">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="submit_review">
+          <div class="mb-3">
+            <label class="form-label fw-semibold d-block">Rating for the website</label>
+            <div class="fb-star-rating" id="website-star-rating" role="group" aria-label="Website rating 1 to 5 stars">
+              {% for n in star_choices %}
+              <input type="radio" name="website_rating" id="website_rating_{{ n }}" value="{{ n }}" required>
+              <label for="website_rating_{{ n }}" title="{{ n }} star{% if n != 1 %}s{% endif %}" data-value="{{ n }}">
+                <i class="fas fa-star" aria-hidden="true"></i>
+              </label>
+              {% endfor %}
+              <span class="fb-star-rating-hint" id="website-rating-label">Select 1–5 stars</span>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="website_review">Review about the website</label>
+            <textarea class="form-control" id="website_review" name="website_review" rows="5"></textarea>
+          </div>
+          <button type="submit" class="fb-btn-submit fb-btn-submit--review">
+            <i class="fas fa-paper-plane me-1"></i> Submit review
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card fb-panel fb-panel--suggest">
+      <div class="card-header">
+        <i class="fas fa-lightbulb"></i> Suggestion
+      </div>
+      <div class="card-body">
+        <p class="text-secondary small mb-3">
+          Propose a new feature, workflow change, or improvement for a future update.
+        </p>
+        <form method="post" class="report-export-busy-on-submit"
+              data-report-export-title="Submitting suggestion…"
+              data-report-export-detail="Saving your suggestion. Please wait.">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="submit_suggestion">
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="suggestion_text">Your suggestion</label>
+            <textarea class="form-control" id="suggestion_text" name="suggestion_text" rows="8" required></textarea>
+          </div>
+          <button type="submit" class="fb-btn-submit fb-btn-submit--suggest">
+            <i class="fas fa-paper-plane me-1"></i> Submit suggestion
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if my_reviews or my_suggestions %}
+<div class="fb-history row g-4 mt-1">
+  {% if my_reviews %}
+  <div class="col-lg-6">
+    <h2 class="h6 fw-bold text-secondary text-uppercase mb-3">Your recent reviews</h2>
+    {% for r in my_reviews %}
+    <div class="fb-history-item">
+      <small>{{ r.created_at|date:"d M Y, g:i A" }}</small>
+      {% if r.website_rating %}
+      <p class="mb-1 mt-1 small">
+        <span class="fb-stars-display" aria-label="{{ r.website_rating }} out of 5">
+          {% for n in star_choices %}{% if n <= r.website_rating %}<i class="fas fa-star"></i>{% else %}<i class="far fa-star text-muted"></i>{% endif %}{% endfor %}
+        </span>
+        <span class="text-muted">({{ r.website_rating }}/5)</span>
+      </p>
+      {% endif %}
+      {% if r.website_review %}
+      <p class="mb-0 mt-1 small">{{ r.website_review|linebreaksbr }}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if my_suggestions %}
+  <div class="col-lg-6">
+    <h2 class="h6 fw-bold text-secondary text-uppercase mb-3">Your recent suggestions</h2>
+    {% for s in my_suggestions %}
+    <div class="fb-history-item" style="border-left-color:#10b981;">
+      <small>{{ s.created_at|date:"d M Y, g:i A" }}</small>
+      <p class="mb-0 mt-1 small">{{ s.suggestion_text|linebreaksbr }}</p>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<script>
+(function () {
+  var group = document.getElementById('website-star-rating');
+  if (!group) return;
+  var labels = group.querySelectorAll('label[data-value]');
+  var inputs = group.querySelectorAll('input[name="website_rating"]');
+  var hint = document.getElementById('website-rating-label');
+
+  function paint(upTo) {
+    var n = parseInt(upTo, 10) || 0;
+    labels.forEach(function (lbl) {
+      var v = parseInt(lbl.getAttribute('data-value'), 10);
+      lbl.classList.toggle('is-lit', v <= n);
+    });
+    if (hint) {
+      hint.textContent = n ? (n + ' star' + (n === 1 ? '' : 's') + ' selected') : 'Select 1–5 stars';
+    }
+  }
+
+  labels.forEach(function (lbl) {
+    lbl.addEventListener('mouseenter', function () { paint(lbl.getAttribute('data-value')); });
+    lbl.addEventListener('click', function () { paint(lbl.getAttribute('data-value')); });
+  });
+  group.addEventListener('mouseleave', function () {
+    var checked = group.querySelector('input[name="website_rating"]:checked');
+    paint(checked ? checked.value : 0);
+  });
+  inputs.forEach(function (inp) {
+    inp.addEventListener('change', function () { paint(inp.value); });
+  });
+  var init = group.querySelector('input[name="website_rating"]:checked');
+  if (init) paint(init.value);
+})();
+</script>
+
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
+{% endblock %}

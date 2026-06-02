@@ -181,6 +181,15 @@
                             <td class="text-muted small">Controls only the daily risky sidebar/tools.</td>
                         </tr>
                         <tr>
+                            <td>Risk student info (individual + overall)</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_risk_student_info_dual" name="faculty_show_risk_student_info_dual" {% if department.faculty_show_risk_student_info_dual %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small">Extra page: cumulative <strong>and</strong> selected-week at-risk badges. Classic Risk student info stays separate.</td>
+                        </tr>
+                        <tr>
                             <td>Student Analytics</td>
                             <td class="text-center">
                                 <div class="form-check form-switch d-inline-block mb-0">
@@ -197,6 +206,15 @@
                                 </div>
                             </td>
                             <td class="text-muted small"></td>
+                        </tr>
+                        <tr>
+                            <td>Suggestion &amp; Feedback</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_suggestion_feedback" name="faculty_show_suggestion_feedback" {% if department.faculty_show_suggestion_feedback %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small">Shows the feedback page at the bottom of the faculty sidebar.</td>
                         </tr>
                     </tbody>
                 </table>

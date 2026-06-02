@@ -1,0 +1,315 @@
+(function () {
+    var saveUrl = '{{ signature_save_url|escapejs }}';
+    if (!saveUrl) { return; }
+
+    var modal = document.getElementById('adm-sig-modal');
+    var canvas = document.getElementById('adm-sig-canvas');
+    if (!modal || !canvas) { return; }
+
+    var ctx = canvas.getContext('2d');
+    var existingWrap = document.getElementById('adm-sig-existing-wrap');
+    var drawWrap = document.getElementById('adm-sig-draw-wrap');
+    var existingImg = document.getElementById('adm-sig-existing-img');
+    var titleEl = document.getElementById('adm-sig-modal-title');
+    var errEl = document.getElementById('adm-sig-error');
+    var btnSave = document.getElementById('adm-sig-btn-save');
+    var btnClear = document.getElementById('adm-sig-btn-clear');
+    var btnReplace = document.getElementById('adm-sig-btn-replace');
+    var btnRemove = document.getElementById('adm-sig-btn-remove');
+
+    var currentRole = '';
+    var drawing = false;
+    var hasStroke = false;
+    var labels = { father: "Father's signature", mother: "Mother's signature", student: "Student's signature" };
+
+    function getCsrf() {
+        var m = document.cookie.match(/csrftoken=([^;]+)/);
+        return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    function showError(msg) {
+        if (!errEl) { return; }
+        if (msg) {
+            errEl.textContent = msg;
+            errEl.hidden = false;
+        } else {
+            errEl.textContent = '';
+            errEl.hidden = true;
+        }
+    }
+
+    function fitCanvas() {
+        var wrap = canvas.parentElement;
+        if (!wrap) { return; }
+        var isMobile = window.innerWidth < 768;
+        var wrapW = wrap.clientWidth || (isMobile ? window.innerWidth - 24 : 880);
+        var w = Math.max(320, Math.floor(wrapW - 4));
+        var wrapH = wrap.clientHeight || 0;
+        var h;
+        if (wrapH > 80) {
+            h = Math.floor(wrapH - 4);
+        } else if (isMobile) {
+            h = Math.max(280, Math.round(window.innerHeight * 0.5));
+        } else {
+            h = Math.max(300, Math.round(w * 0.42));
+        }
+        canvas.width = w;
+        canvas.height = h;
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = Math.max(2.5, Math.round(w / 200));
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        hasStroke = false;
+    }
+
+    function clearCanvas() {
+        fitCanvas();
+        showError('');
+    }
+
+    function pointerPos(e) {
+        var rect = canvas.getBoundingClientRect();
+        var scaleX = canvas.width / rect.width;
+        var scaleY = canvas.height / rect.height;
+        var clientX = e.clientX;
+        var clientY = e.clientY;
+        if (e.touches && e.touches.length) {
+            clientX = e.touches[0].clientX;
+            clientY = e.touches[0].clientY;
+        }
+        return {
+            x: (clientX - rect.left) * scaleX,
+            y: (clientY - rect.top) * scaleY
+        };
+    }
+
+    function startDraw(e) {
+        e.preventDefault();
+        drawing = true;
+        var p = pointerPos(e);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+    }
+
+    function moveDraw(e) {
+        if (!drawing) { return; }
+        e.preventDefault();
+        var p = pointerPos(e);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+        hasStroke = true;
+    }
+
+    function endDraw(e) {
+        if (!drawing) { return; }
+        e.preventDefault();
+        drawing = false;
+    }
+
+    canvas.addEventListener('mousedown', startDraw);
+    canvas.addEventListener('mousemove', moveDraw);
+    canvas.addEventListener('mouseup', endDraw);
+    canvas.addEventListener('mouseleave', endDraw);
+    canvas.addEventListener('touchstart', startDraw, { passive: false });
+    canvas.addEventListener('touchmove', moveDraw, { passive: false });
+    canvas.addEventListener('touchend', endDraw, { passive: false });
+
+    function setPreview(role, dataUrl) {
+        document.querySelectorAll('[data-adm-sig-preview="' + role + '"]').forEach(function (el) {
+            if (dataUrl) {
+                el.innerHTML = '<img src="' + dataUrl.replace(/"/g, '&quot;') + '" alt="Signature">';
+                el.classList.add('has-sig');
+            } else {
+                el.innerHTML = '<span class="adm-sig-preview-empty">—</span>';
+                el.classList.remove('has-sig');
+            }
+        });
+        document.querySelectorAll('[data-adm-sig-open="' + role + '"]').forEach(function (btn) {
+            var has = !!dataUrl;
+            btn.textContent = has ? 'View / Replace' : 'Add signature';
+            btn.classList.remove('btn-primary', 'btn-outline-primary', 'btn-success');
+            if (btn.classList.contains('adm-sig-action-btn')) {
+                btn.classList.toggle('is-saved', has);
+            } else if (has) {
+                btn.classList.add('btn-success');
+            } else {
+                btn.classList.add('btn-outline-primary');
+            }
+        });
+        var card = document.querySelector('[data-adm-sig-card="' + role + '"]');
+        if (card) {
+            var thumb = card.querySelector('.adm-sig-card__thumb');
+            if (thumb) {
+                if (dataUrl) {
+                    thumb.innerHTML = '<img src="' + dataUrl.replace(/"/g, '&quot;') + '" alt="">';
+                    card.classList.add('is-done');
+                } else {
+                    thumb.innerHTML = '<span class="text-muted small">Not saved</span>';
+                    card.classList.remove('is-done');
+                }
+            }
+            var badge = card.querySelector('.adm-sig-card__status');
+            if (badge) {
+                badge.textContent = dataUrl ? 'Saved' : 'Pending';
+                badge.className = 'badge adm-sig-card__status ' + (dataUrl ? 'bg-success' : 'bg-secondary');
+            }
+        }
+        var prog = document.getElementById('adm-sig-progress-text');
+        if (prog && window.__admSigFilledCount !== undefined) {
+            prog.textContent = window.__admSigFilledCount + ' / 3 signatures saved';
+        }
+    }
+
+    function updateLastUpdated(display) {
+        var el = document.getElementById('adm-draft-last-updated');
+        if (!el || !display) { return; }
+        el.innerHTML = '<i class="fas fa-clock me-1" aria-hidden="true"></i> Last updated: ' +
+            display + ' <span class="text-muted">(signatures)</span>';
+    }
+
+    function afterSignatureSaved(data) {
+        window.__admSigFilledCount = data.filled_count;
+        applyAllSignatures(data.signatures || {});
+        if (data.signatures_updated_display) {
+            updateLastUpdated(data.signatures_updated_display);
+        } else if (data.draft_updated_display) {
+            updateLastUpdated(data.draft_updated_display);
+        }
+        closeModal();
+    }
+
+    function applyAllSignatures(sigMap) {
+        ['father', 'mother', 'student'].forEach(function (r) {
+            setPreview(r, (sigMap && sigMap[r]) || '');
+        });
+    }
+
+    function openModal(role, existingUrl) {
+        currentRole = role;
+        showError('');
+        titleEl.textContent = labels[role] || 'Draw signature';
+        modal.hidden = false;
+        modal.setAttribute('aria-hidden', 'false');
+        document.body.classList.add('adm-sig-modal-open');
+        if (existingUrl) {
+            existingWrap.hidden = false;
+            drawWrap.hidden = true;
+            existingImg.src = existingUrl;
+        } else {
+            existingWrap.hidden = true;
+            drawWrap.hidden = false;
+            requestAnimationFrame(function () {
+                clearCanvas();
+            });
+        }
+    }
+
+    function showDrawArea() {
+        existingWrap.hidden = true;
+        drawWrap.hidden = false;
+        requestAnimationFrame(function () {
+            clearCanvas();
+        });
+    }
+
+    function closeModal() {
+        modal.hidden = true;
+        modal.setAttribute('aria-hidden', 'true');
+        document.body.classList.remove('adm-sig-modal-open');
+        currentRole = '';
+        showError('');
+    }
+
+    function postSignature(action, imageData) {
+        var fd = new FormData();
+        fd.append('action', action);
+        fd.append('role', currentRole);
+        if (imageData) { fd.append('image_data', imageData); }
+        btnSave.disabled = true;
+        if (btnRemove) { btnRemove.disabled = true; }
+        return fetch(saveUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'X-CSRFToken': getCsrf() },
+            body: fd
+        }).then(function (res) {
+            return res.json().then(function (data) {
+                if (!res.ok || !data.ok) {
+                    throw new Error((data && data.error) || 'Could not save signature.');
+                }
+                return data;
+            });
+        }).finally(function () {
+            btnSave.disabled = false;
+            if (btnRemove) { btnRemove.disabled = false; }
+        });
+    }
+
+    document.querySelectorAll('[data-adm-sig-open]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var role = btn.getAttribute('data-adm-sig-open');
+            var prev = document.querySelector('[data-adm-sig-preview="' + role + '"] img');
+            openModal(role, prev ? prev.src : '');
+        });
+    });
+
+    modal.querySelectorAll('[data-adm-sig-close]').forEach(function (el) {
+        el.addEventListener('click', closeModal);
+    });
+
+    if (btnReplace) {
+        btnReplace.addEventListener('click', showDrawArea);
+    }
+
+    if (btnClear) {
+        btnClear.addEventListener('click', clearCanvas);
+    }
+
+    if (btnRemove) {
+        btnRemove.addEventListener('click', function () {
+            if (!currentRole || !confirm('Remove this saved signature?')) { return; }
+            showError('');
+            postSignature('clear', '')
+                .then(function (data) {
+                    afterSignatureSaved(data);
+                })
+                .catch(function (err) {
+                    showError(err.message || 'Remove failed.');
+                });
+        });
+    }
+
+    if (btnSave) {
+        btnSave.addEventListener('click', function () {
+            if (!currentRole) { return; }
+            if (!hasStroke) {
+                showError('Please draw your signature before saving.');
+                return;
+            }
+            showError('');
+            var dataUrl = canvas.toDataURL('image/png');
+            postSignature('save', dataUrl)
+                .then(afterSignatureSaved)
+                .catch(function (err) {
+                    showError(err.message || 'Save failed.');
+                });
+        });
+    }
+
+    window.addEventListener('resize', function () {
+        if (!modal.hidden && drawWrap && !drawWrap.hidden) {
+            requestAnimationFrame(clearCanvas);
+        }
+    });
+
+    var initial = document.getElementById('adm-sig-initial-json');
+    if (initial && initial.textContent) {
+        try {
+            var sigs = JSON.parse(initial.textContent);
+            window.__admSigFilledCount = Object.keys(sigs).filter(function (k) { return sigs[k]; }).length;
+            applyAllSignatures(sigs);
+        } catch (e) { /* ignore */ }
+    }
+})();

@@ -452,6 +452,182 @@
 
 .adm-nav-grid a .nav-label-short { font-size: 0.72rem; opacity: 0.9; }
 
+.admission-photo-strip .adm-sig-slot-label {
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    margin-bottom: 0.25rem;
+}
+.adm-sig-preview {
+    min-height: 52px;
+    border: 1px solid #000;
+    background: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    margin-bottom: 0.35rem;
+}
+.adm-sig-preview img {
+    max-width: 100%;
+    max-height: 48px;
+    object-fit: contain;
+    filter: contrast(280%) brightness(0.4);
+}
+.adm-sig-card__thumb img {
+    max-height: 64px;
+    max-width: 100%;
+    filter: contrast(280%) brightness(0.4);
+}
+.adm-sig-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    width: 100%;
+    font-weight: 600;
+    font-size: 0.85rem;
+    color: #fff !important;
+    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%) !important;
+    border: none !important;
+    border-radius: 8px;
+    padding: 0.5rem 0.75rem;
+    min-height: 2.35rem;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+}
+.adm-sig-action-btn:hover,
+.adm-sig-action-btn:focus {
+    color: #fff !important;
+    filter: brightness(1.05);
+}
+.adm-sig-action-btn.is-saved {
+    background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%) !important;
+    box-shadow: 0 2px 8px rgba(22, 163, 74, 0.35);
+}
+.adm-draft-last-updated {
+    font-size: 0.78rem;
+    color: #64748b;
+    margin-top: 0.25rem;
+}
+.adm-sig-preview-empty { color: #94a3b8; font-size: 0.75rem; }
+.adm-sig-page7-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+    padding: 0 0.75rem 1rem;
+}
+.adm-sig-card {
+    border: 2px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 1rem;
+    background: #fff;
+}
+.adm-sig-card.is-done { border-color: #16a34a; }
+.adm-sig-card__thumb {
+    min-height: 72px;
+    border: 1px dashed #cbd5e1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0.5rem 0;
+    background: #f8fafc;
+}
+.adm-sig-card__thumb img {
+    max-height: 64px;
+    max-width: 100%;
+    filter: contrast(280%) brightness(0.4);
+}
+.adm-sig-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1080;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+.adm-sig-modal[hidden] { display: none !important; }
+body.adm-sig-modal-open { overflow: hidden; }
+.adm-sig-modal__backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.65);
+}
+.adm-sig-modal__panel {
+    position: relative;
+    z-index: 1;
+    width: min(920px, 96vw);
+    max-height: 94vh;
+    overflow: auto;
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+    display: flex;
+    flex-direction: column;
+}
+.adm-sig-modal__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid #e2e8f0;
+    flex-shrink: 0;
+}
+.adm-sig-modal__body {
+    padding: 1rem 1.25rem 1.5rem;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+#adm-sig-draw-wrap {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+.adm-sig-canvas-wrap {
+    border: 2px solid #0f172a;
+    border-radius: 8px;
+    background: #fff;
+    touch-action: none;
+    flex: 1;
+    min-height: 280px;
+    height: min(52vh, 440px);
+    width: 100%;
+    box-sizing: border-box;
+}
+.adm-sig-canvas-wrap canvas {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+    cursor: crosshair;
+}
+@media (max-width: 768px) {
+    .adm-sig-modal {
+        padding: 0;
+        align-items: stretch;
+    }
+    .adm-sig-modal__panel {
+        width: 100%;
+        max-width: 100%;
+        max-height: 100%;
+        height: 100%;
+        border-radius: 0;
+    }
+    .adm-sig-canvas-wrap {
+        min-height: 50vh;
+        height: min(62vh, 520px);
+    }
+    .adm-sig-modal__body { padding: 0.85rem 1rem 1.25rem; }
+}
+.adm-sig-existing__img {
+    max-width: 100%;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background: #fff;
+}
+
 @media print {
     .admission-photo-strip td { border: 1px solid #000 !important; background: #fff !important; }
     .adm-nav-grid, .adm-hero .btn, .adm-hero .adm-btn-cta, .adm-hero .adm-btn-ghost-light, .sif-action-bar .btn-outline-secondary { display: none !important; }
@@ -491,15 +667,15 @@
 
     <nav class="adm-nav-grid" aria-label="SIF pages">
         {% for nav in nav_sections %}
-        <a href="?section={{ nav.key }}" class="adm-sif-nav-page {% if nav.key == selected_key %}is-active{% endif %}" title="{{ nav.display_heading }}" data-page-index="{{ nav.index }}">
+        <a href="?section={{ nav.key }}" class="adm-sif-nav-page {% if nav.key == selected_key %}is-active{% endif %}" title="{{ nav.display_heading }}" data-page-index="{{ nav.index }}"{% if nav.key == 'admission_signatures_page7' %} data-adm-esign-nav="1"{% endif %}>
             <span class="n">{{ nav.index }}</span>
-            <span class="nav-label-short">Page {{ nav.index }}</span>
+            <span class="nav-label-short">{% if nav.short_label %}{{ nav.short_label }}{% else %}Page {{ nav.index }}{% endif %}</span>
         </a>
         {% endfor %}
     </nav>
 
     <div class="sif-panel{% if is_extra_page6 or sif_layout_preset == 'personal' %} sif-preset-personal{% elif sif_layout_preset == 'mentor' %} sif-preset-mentor{% endif %}{% if not is_extra_page6 %}{% if 'mooc' in selected_key or 'apology' in selected_key or 'assurance' in selected_key or 'hostel_data' in selected_key %} sif-clean-grid-page{% endif %}{% endif %}">
-        {% if is_locked_page and not is_page_unlocked and not is_extra_page6 %}
+        {% if is_locked_page and not is_page_unlocked and not is_extra_page6 and not is_signatures_page7 %}
         <div class="alert alert-warning m-3 mb-0">
             <strong>Page {{ selected_lock_page_no }} is locked.</strong> After approval, this page is read-only.
             {% if lock_password_set %}Enter unlock password to edit in this session.{% else %}Unlock password is not configured. Super admin: set the <strong>common SIF unlock password</strong> under <strong>Admin → SIF lock/unlock</strong> (optional semester or department overrides).{% endif %}
@@ -525,18 +701,71 @@
             <p class="sif-section-sub">{{ selected_display_subheading }}</p>
             {% endif %}
             <p class="page-progress mb-0">— {{ page_index }} of {{ page_total }} — · {{ filled_key_count }} / {{ total_editable_keys }} fields filled</p>
+            <p class="adm-draft-last-updated mb-0" id="adm-draft-last-updated">
+                <i class="fas fa-clock me-1" aria-hidden="true"></i>
+                Last updated:
+                {% if is_signatures_page7 and signatures_updated_at %}
+                    {{ signatures_updated_at|date:"d M Y, g:i A" }} <span class="text-muted">(signatures)</span>
+                {% else %}
+                    {{ draft_last_updated|date:"d M Y, g:i A" }}
+                {% endif %}
+            </p>
         </div>
 
         {% if show_admission_photo_placeholder %}
-        <table class="admission-photo-strip" aria-label="Passport photographs">
+        <table class="admission-photo-strip" aria-label="Passport photographs and signatures">
             <tr>
                 <td>Father<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
                 <td>Mother<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
                 <td>Student<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
             </tr>
+            <tr>
+                <td>
+                    <span class="adm-sig-slot-label">Father's signature</span>
+                    <div class="adm-sig-preview" data-adm-sig-preview="father">{% if admission_signatures.father %}<img src="{{ admission_signatures.father }}" alt="Father signature">{% else %}<span class="adm-sig-preview-empty">—</span>{% endif %}</div>
+                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.father %} is-saved{% endif %}" data-adm-sig-open="father">{% if admission_signatures.father %}View / Replace{% else %}Add signature{% endif %}</button>
+                </td>
+                <td>
+                    <span class="adm-sig-slot-label">Mother's signature</span>
+                    <div class="adm-sig-preview" data-adm-sig-preview="mother">{% if admission_signatures.mother %}<img src="{{ admission_signatures.mother }}" alt="Mother signature">{% else %}<span class="adm-sig-preview-empty">—</span>{% endif %}</div>
+                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.mother %} is-saved{% endif %}" data-adm-sig-open="mother">{% if admission_signatures.mother %}View / Replace{% else %}Add signature{% endif %}</button>
+                </td>
+                <td>
+                    <span class="adm-sig-slot-label">Student's signature</span>
+                    <div class="adm-sig-preview" data-adm-sig-preview="student">{% if admission_signatures.student %}<img src="{{ admission_signatures.student }}" alt="Student signature">{% else %}<span class="adm-sig-preview-empty">—</span>{% endif %}</div>
+                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.student %} is-saved{% endif %}" data-adm-sig-open="student">{% if admission_signatures.student %}View / Replace{% else %}Add signature{% endif %}</button>
+                </td>
+            </tr>
         </table>
+        <p class="small text-muted px-3 mb-2">Signatures are saved on <a href="?section=admission_signatures_page7">E-SIGN</a> and appear here and in print/PDF.</p>
         {% endif %}
 
+        {% if is_signatures_page7 %}
+        <p id="adm-sig-progress-text" class="px-3 mb-2 small fw-semibold text-secondary">{{ filled_key_count }} / {{ total_editable_keys }} signatures saved</p>
+        <div class="adm-sig-page7-grid">
+            {% for card in signature_cards %}
+            <div class="adm-sig-card {% if card.has_signature %}is-done{% endif %}" data-adm-sig-card="{{ card.role }}">
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <strong>{{ card.label }}</strong>
+                    <span class="badge adm-sig-card__status {% if card.has_signature %}bg-success{% else %}bg-secondary{% endif %}">{% if card.has_signature %}Saved{% else %}Pending{% endif %}</span>
+                </div>
+                <div class="adm-sig-card__thumb">
+                    {% if card.has_signature %}<img src="{{ card.data_url }}" alt="">{% else %}<span class="text-muted small">Not saved</span>{% endif %}
+                </div>
+                <button type="button" class="btn btn-sm adm-sig-action-btn{% if card.has_signature %} is-saved{% endif %}" data-adm-sig-open="{{ card.role }}">{% if card.has_signature %}View / Replace{% else %}Add signature{% endif %}</button>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="sif-action-bar d-flex flex-wrap gap-2 p-3 border-top" style="background:#ececec;border-color:#000!important;">
+            {% if prev_key %}
+            <a href="?section={{ prev_key }}" class="btn btn-outline-dark btn-sm">← Previous</a>
+            {% endif %}
+            {% if next_key %}
+            <a href="?section={{ next_key }}" class="btn btn-outline-dark btn-sm">Next →</a>
+            {% endif %}
+            <a href="?section=1_personal_info1_l" class="btn btn-outline-primary btn-sm ms-auto"><i class="fas fa-image me-1"></i>View on Page 1</a>
+        </div>
+        {% else %}
         <form method="post" id="admission-sif-section-form" novalidate>
             {% csrf_token %}
             <input type="hidden" name="section_key" value="{{ selected_key }}">
@@ -617,8 +846,12 @@
                 <a href="?section={{ prev_key }}" class="btn btn-outline-dark btn-sm">← Previous</a>
                 {% endif %}
                 {% if next_key %}
+                    {% if next_key == 'admission_signatures_page7' %}
+                <a href="?section={{ next_key }}" class="btn btn-outline-dark btn-sm">Next → E-SIGN</a>
+                    {% else %}
                 <input type="hidden" name="next_section" value="{{ next_key }}">
                 <button type="submit" name="action" value="save_and_next" class="btn btn-outline-dark btn-sm">Next →</button>
+                    {% endif %}
                 {% endif %}
                 {% if not is_locked_page or is_page_unlocked %}
                 <button type="submit" name="action" value="delete_section" class="btn btn-outline-danger ms-auto"
@@ -628,11 +861,19 @@
                 {% endif %}
             </div>
         </form>
+        {% endif %}
     </div>
 </div>
+{% if signature_save_url %}
+{{ admission_signatures|json_script:"adm-sig-initial-json" }}
+{% include "core/includes/admission_sif_signature_capture.inc.html" %}
+{% endif %}
 {% endblock %}
 {% block extra_js %}
 {{ block.super }}
+{% if signature_save_url %}
+<script>{% include "core/includes/admission_sif_signatures.js.inc" %}</script>
+{% endif %}
 <script>
 (function () {
     var MSG_AADHAR = 'Aadhar number must be exactly 12 digits.';
@@ -641,6 +882,7 @@
     var MSG_DOB = 'Date of birth must be dd-Mon-yyyy (e.g. 09-Sept-1998).';
     var REQ_FIELD_MSG_SUFFIX = ' — This is a required field. Please enter a value.';
     var selectedSectionKey = '{{ selected_key|escapejs }}';
+    var admissionEsignSectionKey = 'admission_signatures_page7';
     var admissionRequiredFieldKeys = [];
     try {
         var _reqKeysEl = document.getElementById('admission-sif-required-keys');
@@ -803,6 +1045,9 @@
         'Self Employed (IT Industry)',
         'Self Employed (Core Engineering such as Civil, Mechanical, Electrical, etc.)',
         'Business/Self Employed (Non Engineering)',
+        'Doctor- Govt Job',
+        'Doctor- Private Job',
+        'Doctor- Private Clinic/Hospital',
         'Housewife',
         'Other'
     ];
@@ -1450,6 +1695,7 @@
     }
     function fillEmptyOptionalFieldsWithDash(f) {
         if (!f) { return; }
+        if (selectedSectionKey === '5_5_mentor_details_u') { return; }
         var reqSet = {};
         if (admissionRequiredFieldKeys && admissionRequiredFieldKeys.length) {
             admissionRequiredFieldKeys.forEach(function (k) {
@@ -1638,6 +1884,14 @@
             if (act !== 'save' && act !== 'save_and_next') {
                 return;
             }
+            if (act === 'save_and_next') {
+                var nextSecEl = form.querySelector('input[name="next_section"]');
+                var nextSec = nextSecEl ? (nextSecEl.value || '').trim() : '';
+                if (nextSec === admissionEsignSectionKey) {
+                    window.location.href = '?section=' + encodeURIComponent(nextSec);
+                    return;
+                }
+            }
             fillEmptyOptionalFieldsWithDash(form);
             if (!admissionValidatePageForSaveOrNext(form)) {
                 return;
@@ -1692,6 +1946,13 @@
         }
         document.querySelectorAll('a.adm-sif-nav-page[href*="section="]').forEach(function (a) {
             a.addEventListener('click', function (e) {
+                if (a.getAttribute('data-adm-esign-nav') === '1') {
+                    return;
+                }
+                var href = a.getAttribute('href') || '';
+                if (href.indexOf('section=' + admissionEsignSectionKey) !== -1) {
+                    return;
+                }
                 var targetIdx = parseInt(a.getAttribute('data-page-index') || '0', 10);
                 if (!isNaN(targetIdx) && targetIdx > pageIdx) {
                     if (!admissionSifCurrentPageValid()) {

@@ -12,7 +12,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
 from django.db.models import Max, Q
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -20,6 +20,18 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from core import sif_template
+from core.admission_sif_signatures import (
+    ADMISSION_SIGNATURE_ROLES,
+    ADMISSION_SIGNATURES_NAV_HEADING,
+    ADMISSION_SIGNATURES_NAV_LABEL,
+    ADMISSION_SIGNATURES_PAGE7_KEY,
+    clear_signature_in_payloads,
+    get_admission_signatures_from_payloads,
+    get_signatures_updated_at,
+    save_signature_in_payloads,
+    signature_cards_for_ui,
+    signatures_filled_count,
+)
 from core.admission_extra_page6 import (
     ADMISSION_EXTRA_PAGE6_CELL_PREFIX,
     ADMISSION_EXTRA_PAGE6_FIELDS,
@@ -558,6 +570,14 @@ def _admission_form_title_for_draft(draft: AdmissionSifDraft) -> str:
     return f"Student's Information Form ( L J I E T - {year or '20__'} Batch )"
 
 
+def _admission_draft_timestamp_context(draft: AdmissionSifDraft) -> dict:
+    sigs_at = get_signatures_updated_at(draft.payloads)
+    return {
+        'signatures_updated_at': sigs_at,
+        'draft_last_updated': timezone.localtime(draft.updated_at),
+    }
+
+
 def _apply_batch_year_in_rows(rows: list, batch_year: str) -> None:
     """Replace workbook hardcoded '20__ Batch' text in row labels/headers."""
     token = (batch_year or '').strip() or '20__'
@@ -764,6 +784,7 @@ def admission_draft_sif_pdf_context(draft: AdmissionSifDraft) -> dict:
         'admission_sif_form_title': _admission_form_title_for_draft(draft),
         'admission_sif_page_total': ADMISSION_SIF_PAGE_TOTAL,
         'blocks': _admission_draft_blocks(draft),
+        'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
     }
 
 
@@ -808,6 +829,7 @@ def admission_draft_portrait_pdf_context(draft: AdmissionSifDraft) -> dict:
             keys=keys,
             batch_year=_admission_batch_year_for_draft(draft),
         ),
+        'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
     }
 
 
@@ -917,10 +939,13 @@ def student_sif_admission_first_five_pdf_context(
     selected = keys if keys is not None else ADMISSION_SIF_SECTION_KEYS
     ay = admission_year_for_student_portal_sif(student, dept)
     batch_year = _admission_batch_year_for_intake(ay)
-    if not batch_year and dept:
+    from core.student_sif_signatures import get_student_portal_signatures
+
+    if dept:
         draft = find_admission_draft(dept, student.merit_number or '')
-        if draft:
+        if draft and not batch_year:
             batch_year = _admission_batch_year_for_draft(draft)
+    signatures = get_student_portal_signatures(student, sync_from_draft=True)
     title = f"Student's Information Form ( L J I E T - {batch_year or '20__'} Batch )"
     return {
         'masthead_merit': student.merit_number or '—',
@@ -932,6 +957,7 @@ def student_sif_admission_first_five_pdf_context(
         'blocks': build_student_sif_admission_style_blocks(
             payload_by_key, keys=selected, batch_year=batch_year
         ),
+        'admission_signatures': signatures,
     }
 
 
@@ -1000,6 +1026,9 @@ def copy_admission_draft_to_student(student: Student, draft: AdmissionSifDraft |
     if n and draft.linked_student_id != student.id:
         draft.linked_student_id = student.id
         draft.save(update_fields=['linked_student_id'])
+    from core.student_sif_signatures import copy_admission_signatures_to_student
+
+    copy_admission_signatures_to_student(student, draft.payloads)
     return n
 
 
@@ -1460,6 +1489,16 @@ def admission_draft_edit(request, pk):
             'theme_idx': len(workbook_sections) % 8,
         }
     )
+    nav.append(
+        {
+            'key': ADMISSION_SIGNATURES_PAGE7_KEY,
+            'label': ADMISSION_SIGNATURES_NAV_LABEL,
+            'display_heading': ADMISSION_SIGNATURES_NAV_HEADING,
+            'short_label': ADMISSION_SIGNATURES_NAV_LABEL,
+            'index': len(workbook_sections) + 2,
+            'theme_idx': (len(workbook_sections) + 1) % 8,
+        }
+    )
     nav_keys = {n['key'] for n in nav}
 
     selected_key = (request.GET.get('section') or nav[0]['key']).strip()
@@ -1574,7 +1613,7 @@ def admission_draft_edit(request, pk):
                     out[key] = sif_template.sif_normalize_field_value_for_save(
                         label_map_save.get(key, ''), raw
                     )
-                elif key not in required_keys_save:
+                elif key not in required_keys_save and posted_key != '5_5_mentor_details_u':
                     out[key] = '-'
             val_errs = sif_template.sif_validate_payload_for_section(selected_section, out)
             rules = sif_template.sif_section_validation_rules(selected_section)
@@ -1688,6 +1727,68 @@ def admission_draft_edit(request, pk):
                         ADMISSION_EXTRA_PAGE6_KEY, draft.admission_year
                     )
                 ),
+                'is_signatures_page7': False,
+                'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
+                'signature_cards': [],
+                'signature_save_url': reverse(
+                    'core:admission_draft_signature', args=[draft.pk]
+                ),
+                **_admission_draft_timestamp_context(draft),
+            },
+        )
+
+    if selected_key == ADMISSION_SIGNATURES_PAGE7_KEY:
+        signatures = get_admission_signatures_from_payloads(draft.payloads)
+        filled = signatures_filled_count(signatures)
+        total_keys = len(ADMISSION_SIGNATURE_ROLES)
+        nav_index = next((i for i, n in enumerate(nav) if n['key'] == selected_key), 0)
+        prev_key = nav[nav_index - 1]['key'] if nav_index > 0 else None
+        next_key = nav[nav_index + 1]['key'] if nav_index + 1 < len(nav) else None
+        batch_year_value = _admission_batch_year_for_draft(draft)
+        return render(
+            request,
+            'core/admission/draft_edit.html',
+            {
+                'draft': draft,
+                'nav_sections': nav,
+                'is_extra_page6': False,
+                'is_signatures_page7': True,
+                'selected_key': selected_key,
+                'selected_display_heading': ADMISSION_SIGNATURES_NAV_HEADING,
+                'selected_display_subheading': (
+                    'Draw each signature on a blank screen, then Save. '
+                    'Saved signatures appear under the photos on Page 1 and in print/PDF. '
+                    'Open again to view or Replace. No form fields on this page — you can open E-SIGN anytime.'
+                ),
+                'sif_layout_preset': '',
+                '_sif_grid_cap': 3,
+                'filled_key_count': filled,
+                'total_editable_keys': total_keys,
+                'prev_key': prev_key,
+                'next_key': next_key,
+                'page_index': nav_index + 1,
+                'page_total': len(nav),
+                'show_admission_photo_placeholder': False,
+                'admission_sif_form_title': _admission_form_title_for_draft(draft),
+                'admission_batch_year_value': batch_year_value,
+                'important_field_keys': (),
+                'aadhar_field_keys': (),
+                'mobile10_field_keys': (),
+                'field_error_map': field_error_map,
+                'selected_lock_page_no': None,
+                'is_locked_page': False,
+                'is_page_unlocked': False,
+                'lock_password_set': False,
+                'selected_section': None,
+                'selected_rows': [],
+                'admission_required_field_keys': [],
+                'admission_most_important_field_keys': [],
+                'admission_signatures': signatures,
+                'signature_cards': signature_cards_for_ui(signatures),
+                'signature_save_url': reverse(
+                    'core:admission_draft_signature', args=[draft.pk]
+                ),
+                **_admission_draft_timestamp_context(draft),
             },
         )
 
@@ -1754,8 +1855,69 @@ def admission_draft_edit(request, pk):
             'is_page_unlocked': is_page_unlocked,
             'lock_password_set': lock_password_set,
             'is_extra_page6': False,
+            'is_signatures_page7': False,
+            'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
+            'signature_cards': [],
+            'signature_save_url': reverse(
+                'core:admission_draft_signature', args=[draft.pk]
+            ),
+            **_admission_draft_timestamp_context(draft),
         },
     )
+
+
+@admission_login_required
+def admission_draft_signature(request, pk):
+    """AJAX: save or clear father / mother / student signature on draft meta."""
+    if err := _admission_guard(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'POST required.'}, status=405)
+    draft = _get_admission_draft_for_request(request, pk)
+    action = (request.POST.get('action') or 'save').strip().lower()
+    role = (request.POST.get('role') or '').strip().lower()
+    if action == 'clear':
+        payloads = clear_signature_in_payloads(dict(draft.payloads or {}), role)
+        draft.payloads = payloads
+        draft.save(update_fields=['payloads', 'updated_at'])
+        draft.refresh_from_db()
+        signatures = get_admission_signatures_from_payloads(payloads)
+        updated_display = timezone.localtime(draft.updated_at).strftime('%d %b %Y, %I:%M %p')
+        return JsonResponse(
+            {
+                'ok': True,
+                'role': role,
+                'signatures': signatures,
+                'filled_count': signatures_filled_count(signatures),
+                'draft_updated_display': updated_display,
+                'signatures_updated_display': updated_display,
+            }
+        )
+    if action != 'save':
+        return JsonResponse({'ok': False, 'error': 'Invalid action.'}, status=400)
+    data_url = (request.POST.get('image_data') or '').strip()
+    payloads, err = save_signature_in_payloads(dict(draft.payloads or {}), role, data_url)
+    if err:
+        return JsonResponse({'ok': False, 'error': err}, status=400)
+    draft.payloads = payloads
+    draft.save(update_fields=['payloads', 'updated_at'])
+    draft.refresh_from_db()
+    signatures = get_admission_signatures_from_payloads(payloads)
+    sigs_at = get_signatures_updated_at(payloads)
+    updated_display = timezone.localtime(draft.updated_at).strftime('%d %b %Y, %I:%M %p')
+    sigs_display = (
+        timezone.localtime(sigs_at).strftime('%d %b %Y, %I:%M %p') if sigs_at else updated_display
+    )
+    payload = {
+        'ok': True,
+        'role': role,
+        'data_url': signatures.get(role) or '',
+        'signatures': signatures,
+        'filled_count': signatures_filled_count(signatures),
+        'draft_updated_display': updated_display,
+        'signatures_updated_display': sigs_display,
+    }
+    return JsonResponse(payload)
 
 
 @admission_login_required

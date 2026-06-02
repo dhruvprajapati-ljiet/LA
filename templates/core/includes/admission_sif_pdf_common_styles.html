@@ -159,12 +159,24 @@
             min-height: 12mm !important;
             border: 1px solid #000 !important;
             box-sizing: border-box !important;
-            padding: 0 !important;
+            padding: 1mm 0.5mm !important;
             vertical-align: middle !important;
+            text-align: center !important;
             background: #fff !important;
             font-size: 0 !important;
             line-height: 0 !important;
             -pdf-keep-in-frame-mode: overflow !important;
+        }
+        .sif-photo-strip .sif-photo-sign-area img.sif-signature-img {
+            max-width: 100% !important;
+            max-height: 10mm !important;
+            width: auto !important;
+            height: auto !important;
+            display: block !important;
+            margin: 0 auto !important;
+            object-fit: contain !important;
+            filter: contrast(320%) brightness(0.35) !important;
+            -webkit-filter: contrast(320%) brightness(0.35) !important;
         }
 
         table.sif {

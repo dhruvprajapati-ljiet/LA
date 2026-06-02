@@ -52,9 +52,15 @@
         title: 'Uploading marksheet…',
         detail: 'Reading your Excel file and saving marks by enrollment number. Large files can take a minute or more. The page will reload when finished—do not close this tab or use Back.'
     };
+    var defaultSubmit = {
+        title: 'Saving…',
+        detail: 'Your changes are being saved. Please wait for the page to reload—do not close this tab.',
+    };
 
     function readMessages(el, kind) {
-        var base = kind === 'upload' ? defaultUpload : defaultDownload;
+        var base = defaultDownload;
+        if (kind === 'upload') { base = defaultUpload; }
+        else if (kind === 'submit') { base = defaultSubmit; }
         return {
             title: (el && el.getAttribute('data-report-export-title')) || base.title,
             detail: (el && el.getAttribute('data-report-export-detail')) || base.detail
@@ -139,54 +145,92 @@
         fetchDownload(url, readMessages(el, 'download'));
     };
 
-    document.querySelectorAll('a.report-export-busy').forEach(function (a) {
-        a.addEventListener('click', function (ev) {
-            if (a.getAttribute('data-report-export-skip') === '1') return;
-            var href = a.getAttribute('href');
-            if (!href || href === '#' || href.indexOf('javascript:') === 0) return;
-            if (a.hasAttribute('download')) return;
-            ev.preventDefault();
-            ev.stopPropagation();
-            fetchDownload(new URL(href, window.location.href).href, readMessages(a, 'download'));
+    window.showReportExportBusy = function (title, detail) {
+        show({
+            title: title || defaultDownload.title,
+            detail: detail || defaultDownload.detail,
         });
-    });
+    };
+    window.hideReportExportBusy = hide;
 
-    document.querySelectorAll('form.report-export-busy-form').forEach(function (form) {
-        var method = (form.getAttribute('method') || 'get').toLowerCase();
-        if (method !== 'get') return;
-        form.addEventListener(
-            'submit',
-            function (ev) {
+    function bindReportExportBusy(root) {
+        var scope = root && root.querySelectorAll ? root : document;
+
+        scope.querySelectorAll('a.report-export-busy').forEach(function (a) {
+            if (a.dataset.reportExportBound === '1') { return; }
+            a.dataset.reportExportBound = '1';
+            a.addEventListener('click', function (ev) {
+                if (a.getAttribute('data-report-export-skip') === '1') { return; }
+                var href = a.getAttribute('href');
+                if (!href || href === '#' || href.indexOf('javascript:') === 0) { return; }
+                if (a.hasAttribute('download')) { return; }
                 ev.preventDefault();
                 ev.stopPropagation();
-                var action = form.getAttribute('action') || window.location.pathname;
-                var fd = new FormData(form);
-                var qs = new URLSearchParams(fd).toString();
-                var join = action.indexOf('?') >= 0 ? '&' : '?';
-                var url = qs ? action + join + qs : action;
-                var sub = ev.submitter;
-                fetchDownload(url, readMessages(sub || form, 'download'));
-            },
-            true
-        );
-    });
+                fetchDownload(new URL(href, window.location.href).href, readMessages(a, 'download'));
+            });
+        });
 
-    document.querySelectorAll('form.report-export-busy-upload-form').forEach(function (form) {
-        form.addEventListener(
-            'submit',
-            function (ev) {
-                var fileInput = form.querySelector('input[type="file"][name="marksheet_file"], input[type="file"]');
-                if (fileInput && (!fileInput.files || !fileInput.files.length)) {
-                    return;
-                }
-                var sub = ev.submitter;
-                show(readMessages(sub || form, 'upload'));
-                form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (btn) {
-                    btn.disabled = true;
-                });
-            },
-            true
-        );
-    });
+        scope.querySelectorAll('form.report-export-busy-form').forEach(function (form) {
+            if (form.dataset.reportExportFormBound === '1') { return; }
+            var method = (form.getAttribute('method') || 'get').toLowerCase();
+            if (method !== 'get') { return; }
+            form.dataset.reportExportFormBound = '1';
+            form.addEventListener(
+                'submit',
+                function (ev) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    var action = form.getAttribute('action') || window.location.pathname;
+                    var fd = new FormData(form);
+                    var qs = new URLSearchParams(fd).toString();
+                    var join = action.indexOf('?') >= 0 ? '&' : '?';
+                    var url = qs ? action + join + qs : action;
+                    var sub = ev.submitter;
+                    fetchDownload(url, readMessages(sub || form, 'download'));
+                },
+                true
+            );
+        });
+
+        scope.querySelectorAll('form.report-export-busy-upload-form').forEach(function (form) {
+            if (form.dataset.reportExportUploadBound === '1') { return; }
+            form.dataset.reportExportUploadBound = '1';
+            form.addEventListener(
+                'submit',
+                function (ev) {
+                    var fileInput = form.querySelector('input[type="file"][name="marksheet_file"], input[type="file"]');
+                    if (fileInput && (!fileInput.files || !fileInput.files.length)) {
+                        return;
+                    }
+                    var sub = ev.submitter;
+                    show(readMessages(sub || form, 'upload'));
+                    form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (btn) {
+                        btn.disabled = true;
+                    });
+                },
+                true
+            );
+        });
+
+        scope.querySelectorAll('form.report-export-busy-on-submit').forEach(function (form) {
+            if (form.dataset.reportExportSubmitBound === '1') { return; }
+            form.dataset.reportExportSubmitBound = '1';
+            form.addEventListener(
+                'submit',
+                function (ev) {
+                    var sub = ev.submitter;
+                    show(readMessages(sub || form, 'submit'));
+                    form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (btn) {
+                        btn.disabled = true;
+                    });
+                },
+                true
+            );
+        });
+    }
+
+    window.bindReportExportBusy = bindReportExportBusy;
+
+    bindReportExportBusy(document);
 })();
 </script>
