@@ -69,6 +69,71 @@
         showError('');
     }
 
+    /** Crop empty canvas margins so previews and PDFs show the stroke at full width. */
+    function trimCanvasToDataUrl(sourceCanvas) {
+        var sctx = sourceCanvas.getContext('2d');
+        var w = sourceCanvas.width;
+        var h = sourceCanvas.height;
+        if (!w || !h) {
+            return sourceCanvas.toDataURL('image/png');
+        }
+        var imgData = sctx.getImageData(0, 0, w, h);
+        var data = imgData.data;
+        var minX = w;
+        var minY = h;
+        var maxX = -1;
+        var maxY = -1;
+        for (var y = 0; y < h; y++) {
+            for (var x = 0; x < w; x++) {
+                var i = (y * w + x) * 4;
+                if (data[i] < 248 || data[i + 1] < 248 || data[i + 2] < 248) {
+                    if (x < minX) { minX = x; }
+                    if (x > maxX) { maxX = x; }
+                    if (y < minY) { minY = y; }
+                    if (y > maxY) { maxY = y; }
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) {
+            return sourceCanvas.toDataURL('image/png');
+        }
+        var pad = Math.max(6, Math.round(Math.max(maxX - minX, maxY - minY) * 0.04));
+        minX = Math.max(0, minX - pad);
+        minY = Math.max(0, minY - pad);
+        maxX = Math.min(w - 1, maxX + pad);
+        maxY = Math.min(h - 1, maxY + pad);
+        var cw = maxX - minX + 1;
+        var ch = maxY - minY + 1;
+        var out = document.createElement('canvas');
+        out.width = cw;
+        out.height = ch;
+        var octx = out.getContext('2d');
+        octx.fillStyle = '#ffffff';
+        octx.fillRect(0, 0, cw, ch);
+        octx.drawImage(sourceCanvas, minX, minY, cw, ch, 0, 0, cw, ch);
+        return out.toDataURL('image/png');
+    }
+
+    function trimDataUrlForDisplay(dataUrl, done) {
+        if (!dataUrl || dataUrl.indexOf('data:image/') !== 0) {
+            done(dataUrl || '');
+            return;
+        }
+        var img = new Image();
+        img.onload = function () {
+            var c = document.createElement('canvas');
+            c.width = img.naturalWidth || img.width;
+            c.height = img.naturalHeight || img.height;
+            var ictx = c.getContext('2d');
+            ictx.fillStyle = '#ffffff';
+            ictx.fillRect(0, 0, c.width, c.height);
+            ictx.drawImage(img, 0, 0);
+            done(trimCanvasToDataUrl(c));
+        };
+        img.onerror = function () { done(dataUrl); };
+        img.src = dataUrl;
+    }
+
     function pointerPos(e) {
         var rect = canvas.getBoundingClientRect();
         var scaleX = canvas.width / rect.width;
@@ -119,8 +184,10 @@
     function setPreview(role, dataUrl) {
         document.querySelectorAll('[data-adm-sig-preview="' + role + '"]').forEach(function (el) {
             if (dataUrl) {
-                el.innerHTML = '<img src="' + dataUrl.replace(/"/g, '&quot;') + '" alt="Signature">';
-                el.classList.add('has-sig');
+                trimDataUrlForDisplay(dataUrl, function (trimmed) {
+                    el.innerHTML = '<img src="' + trimmed.replace(/"/g, '&quot;') + '" alt="Signature">';
+                    el.classList.add('has-sig');
+                });
             } else {
                 el.innerHTML = '<span class="adm-sig-preview-empty">—</span>';
                 el.classList.remove('has-sig');
@@ -143,7 +210,9 @@
             var thumb = card.querySelector('.adm-sig-card__thumb');
             if (thumb) {
                 if (dataUrl) {
-                    thumb.innerHTML = '<img src="' + dataUrl.replace(/"/g, '&quot;') + '" alt="">';
+                    trimDataUrlForDisplay(dataUrl, function (trimmed) {
+                        thumb.innerHTML = '<img src="' + trimmed.replace(/"/g, '&quot;') + '" alt="">';
+                    });
                     card.classList.add('is-done');
                 } else {
                     thumb.innerHTML = '<span class="text-muted small">Not saved</span>';
@@ -196,7 +265,9 @@
         if (existingUrl) {
             existingWrap.hidden = false;
             drawWrap.hidden = true;
-            existingImg.src = existingUrl;
+            trimDataUrlForDisplay(existingUrl, function (trimmed) {
+                existingImg.src = trimmed;
+            });
         } else {
             existingWrap.hidden = true;
             drawWrap.hidden = false;
@@ -289,7 +360,7 @@
                 return;
             }
             showError('');
-            var dataUrl = canvas.toDataURL('image/png');
+            var dataUrl = trimCanvasToDataUrl(canvas);
             postSignature('save', dataUrl)
                 .then(afterSignatureSaved)
                 .catch(function (err) {
