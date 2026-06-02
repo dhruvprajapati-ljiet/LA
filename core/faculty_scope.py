@@ -168,6 +168,40 @@ def faculty_exam_eligible_departments_qs(faculty):
     )
 
 
+def get_faculty_sidebar_department(request):
+    """
+    Division shown in the navbar picker — used for Management sidebar toggles.
+
+    Unlike ``get_faculty_working_department``, this honours the faculty session
+    selection even when the academic semester portal is closed, so FY_1 toggles
+    apply when FY_1 is selected (not a fallback SY division).
+    """
+    if not getattr(request, 'user', None) or not request.user.is_authenticated:
+        return None
+    faculty = getattr(request.user, 'faculty_profile', None)
+    if not faculty:
+        return None
+    qs = faculty_portal_member_departments_qs(faculty)
+    if not qs.exists():
+        return None
+    raw = request.session.get(SESSION_KEY_FACULTY_DEPARTMENT)
+    if raw is not None:
+        try:
+            did = int(raw)
+        except (TypeError, ValueError):
+            did = None
+        if did:
+            d = qs.filter(pk=did).first()
+            if d:
+                return d
+    root = portal_faculty_root(faculty)
+    if root.department_id:
+        d = qs.filter(pk=root.department_id).first()
+        if d:
+            return d
+    return qs.first()
+
+
 def get_faculty_working_department(request):
     """Department context for attendance & closed-semester features: open academic semester only."""
     if not getattr(request, 'user', None) or not request.user.is_authenticated:

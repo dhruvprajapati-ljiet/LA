@@ -607,6 +607,28 @@ def _add_batch_schedule_pairs_for_attendance(dept, batch, dates_iter, target_set
 
 # ----------
 
+def get_admin_department_for_sidebar_nav(request):
+    """
+    Department whose faculty-portal toggles gate admin sidebar risk items.
+
+    Honors ``admin_department_id`` from Management even when the active institute
+    semester picker differs (so FY_1 settings apply when managing FY_1).
+    """
+    try:
+        if request.user.is_authenticated and hasattr(request.user, 'role_profile'):
+            rp = request.user.role_profile
+            if rp.role in ('admin', 'hod') and rp.department_id:
+                return rp.department
+    except Exception:
+        pass
+    dept_id = request.session.get('admin_department_id')
+    if dept_id:
+        d = Department.objects.filter(pk=dept_id).first()
+        if d:
+            return d
+    return get_admin_department(request)
+
+
 def get_admin_department(request, *, super_admin_session_only=False):
     """Department for admin/HOD: departmental admin or HOD has fixed dept; super admin uses session or first.
 
@@ -783,7 +805,9 @@ def faculty_portal_feature_allowed(request, url_name):
     if url_name in _exam_urls:
         d = get_faculty_exam_context_department(request)
     else:
-        d = get_faculty_working_department(request)
+        from core.faculty_scope import get_faculty_sidebar_department
+
+        d = get_faculty_sidebar_department(request) or get_faculty_working_department(request)
     if not d:
         if url_name in _exam_urls:
             return False
@@ -856,16 +880,16 @@ def admin_daily_risk_student_features_allowed(request) -> bool:
 
 
 def faculty_risk_student_info_dual_allowed(request) -> bool:
-    from core.faculty_scope import get_faculty_working_department
+    from core.faculty_scope import get_faculty_sidebar_department
 
-    dept = get_faculty_working_department(request)
+    dept = get_faculty_sidebar_department(request)
     if not dept:
         return False
     return getattr(dept, 'faculty_show_risk_student_info_dual', False)
 
 
 def admin_risk_student_info_dual_allowed(request) -> bool:
-    dept = get_admin_department(request)
+    dept = get_admin_department_for_sidebar_nav(request)
     if not dept:
         return False
     return getattr(dept, 'faculty_show_risk_student_info_dual', False)

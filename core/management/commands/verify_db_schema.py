@@ -6,6 +6,8 @@ from django.db import connection
 
 CHECKS = [
     ('core_department', 'faculty_show_daily_risky_student'),
+    ('core_department', 'faculty_show_risk_student_info_dual'),
+    ('core_department', 'faculty_show_suggestion_feedback'),
     ('core_faculty', 'designation'),
     ('core_faculty', 'qualification'),
     ('core_faculty', 'mobile_no'),

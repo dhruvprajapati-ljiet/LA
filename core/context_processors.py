@@ -446,10 +446,7 @@ def sidebar_links(request):
         _risk_admin_nav = frozenset(
             {
                 'admin_risk_students_export',
-                'admin_risk_students_excel',
                 'admin_risk_student_info',
-                'admin_risk_student_info_save',
-                'admin_risk_student_info_excel',
             }
         )
         _risk_admin_daily_nav = frozenset(
@@ -460,35 +457,27 @@ def sidebar_links(request):
         _risk_admin_dual_nav = frozenset(
             {
                 'admin_risk_student_info_dual',
-                'admin_risk_student_info_dual_data',
-                'admin_risk_student_info_dual_excel',
-                'admin_risk_student_info_save',
-                'admin_risk_student_info_save_to_sif',
             }
         )
-        _admin_dept_nav = _safe_admin_department(request)
+        from core.views import get_admin_department_for_sidebar_nav
+
+        _admin_dept_nav = get_admin_department_for_sidebar_nav(request)
         if _admin_dept_nav and not getattr(_admin_dept_nav, 'faculty_show_risk_student_info', True):
 
             def _keep_admin_nav_item(lk):
-                if lk.get('active_name') in _risk_admin_nav:
-                    return False
-                return not any(x in _risk_admin_nav for x in (lk.get('active_name_extra') or []))
+                return lk.get('active_name') not in _risk_admin_nav
 
             links = [lk for lk in links if _keep_admin_nav_item(lk)]
         if _admin_dept_nav and not getattr(_admin_dept_nav, 'faculty_show_daily_risky_student', True):
 
             def _keep_admin_daily_nav_item(lk):
-                if lk.get('active_name') in _risk_admin_daily_nav:
-                    return False
-                return not any(x in _risk_admin_daily_nav for x in (lk.get('active_name_extra') or []))
+                return lk.get('active_name') not in _risk_admin_daily_nav
 
             links = [lk for lk in links if _keep_admin_daily_nav_item(lk)]
         if _admin_dept_nav and not getattr(_admin_dept_nav, 'faculty_show_risk_student_info_dual', False):
 
             def _keep_admin_dual_nav_item(lk):
-                if lk.get('active_name') in _risk_admin_dual_nav:
-                    return False
-                return not any(x in _risk_admin_dual_nav for x in (lk.get('active_name_extra') or []))
+                return lk.get('active_name') not in _risk_admin_dual_nav
 
             links = [lk for lk in links if _keep_admin_dual_nav_item(lk)]
         return {
@@ -948,38 +937,41 @@ def sidebar_links(request):
         from core.faculty_scope import (
             faculty_portal_member_departments_qs,
             get_faculty_exam_context_department,
+            get_faculty_sidebar_department,
             get_faculty_working_department,
         )
         from core.views import get_faculty_user, user_can_manage_faculty_portal_settings
 
         faculty = get_faculty_user(request)
         dept = get_faculty_working_department(request) if faculty else None
+        sidebar_dept = get_faculty_sidebar_department(request) if faculty else None
         exam_dept = get_faculty_exam_context_department(request) if faculty else None
         dept_choices = list(faculty_portal_member_departments_qs(faculty)) if faculty else []
-        dept_selected = dept or exam_dept
+        dept_selected = sidebar_dept or dept or exam_dept
+        nav_dept = sidebar_dept or dept
         _sem = getattr(dept, 'institute_semester', None) if dept else None
         _sif_sem_on = getattr(_sem, 'faculty_sif_enabled', True) if _sem else True
         flags = {
-            'show_mark_attendance': getattr(dept, 'faculty_show_mark_attendance', True) if dept else True,
-            'show_extra_lecture_requests': getattr(dept, 'faculty_show_extra_lecture_requests', True) if dept else True,
-            'show_mentorship': getattr(dept, 'faculty_show_mentorship', True) if dept else True,
-            'show_doubt': getattr(dept, 'faculty_show_doubt_solving', True) if dept else True,
-            'show_project': getattr(dept, 'faculty_show_project_solving', False) if dept else False,
-            'show_dr_load': getattr(dept, 'faculty_show_dr_weekly_load', True) if dept else True,
-            'show_mark_analytics': getattr(dept, 'faculty_show_mark_analytics', True) if dept else True,
-            'show_marks_report': getattr(dept, 'faculty_show_marks_report', True) if dept else True,
-            'show_student_marksheet': getattr(dept, 'faculty_show_student_marksheet', True) if dept else True,
+            'show_mark_attendance': getattr(nav_dept, 'faculty_show_mark_attendance', True) if nav_dept else True,
+            'show_extra_lecture_requests': getattr(nav_dept, 'faculty_show_extra_lecture_requests', True) if nav_dept else True,
+            'show_mentorship': getattr(nav_dept, 'faculty_show_mentorship', True) if nav_dept else True,
+            'show_doubt': getattr(nav_dept, 'faculty_show_doubt_solving', True) if nav_dept else True,
+            'show_project': getattr(nav_dept, 'faculty_show_project_solving', False) if nav_dept else False,
+            'show_dr_load': getattr(nav_dept, 'faculty_show_dr_weekly_load', True) if nav_dept else True,
+            'show_mark_analytics': getattr(nav_dept, 'faculty_show_mark_analytics', True) if nav_dept else True,
+            'show_marks_report': getattr(nav_dept, 'faculty_show_marks_report', True) if nav_dept else True,
+            'show_student_marksheet': getattr(nav_dept, 'faculty_show_student_marksheet', True) if nav_dept else True,
             'show_exam_duties': getattr(exam_dept, 'faculty_show_exam_duties', False) if exam_dept else False,
             'show_exam_credits': getattr(exam_dept, 'faculty_show_exam_credits_analytics', False)
             if exam_dept
             else False,
-            'show_student_analytics_nav': getattr(dept, 'faculty_show_student_analytics', False) if dept else False,
-            'show_risk_student_info': getattr(dept, 'faculty_show_risk_student_info', True) if dept else True,
-            'show_risk_student_info_dual': getattr(dept, 'faculty_show_risk_student_info_dual', False)
-            if dept
+            'show_student_analytics_nav': getattr(nav_dept, 'faculty_show_student_analytics', False) if nav_dept else False,
+            'show_risk_student_info': getattr(nav_dept, 'faculty_show_risk_student_info', True) if nav_dept else True,
+            'show_risk_student_info_dual': getattr(nav_dept, 'faculty_show_risk_student_info_dual', False)
+            if nav_dept
             else False,
-            'show_daily_risky_student': getattr(dept, 'faculty_show_daily_risky_student', True) if dept else True,
-            'show_suggestion_feedback': getattr(dept, 'faculty_show_suggestion_feedback', False) if dept else False,
+            'show_daily_risky_student': getattr(nav_dept, 'faculty_show_daily_risky_student', True) if nav_dept else True,
+            'show_suggestion_feedback': getattr(nav_dept, 'faculty_show_suggestion_feedback', False) if nav_dept else False,
             'show_exam_history_nav': faculty_has_exam_portal_history_rows(faculty) if faculty else False,
             'show_sif': _sif_sem_on,
         }
@@ -1043,17 +1035,17 @@ def sidebar_links(request):
                     ),
                 )
             )
-            if flags['show_daily_risky_student']:
-                links.append(
-                    _make_link(
-                        request,
-                        'Daily risky student',
-                        'core:faculty_daily_risk_student_info',
-                        'fa-calendar-day',
-                        'faculty_daily_risk_student_info',
-                        active_name_extra=(),
-                    )
+        if flags['show_daily_risky_student']:
+            links.append(
+                _make_link(
+                    request,
+                    'Daily risky student',
+                    'core:faculty_daily_risk_student_info',
+                    'fa-calendar-day',
+                    'faculty_daily_risk_student_info',
+                    active_name_extra=(),
                 )
+            )
         if flags['show_risk_student_info_dual']:
             links.append(
                 _make_link(
