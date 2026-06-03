@@ -72,21 +72,21 @@ Expects: admission_sif_form_title, blocks, admission_sif_page_total (merit/name/
             <td class="sif-photo-slot sif-photo-sign-slot" width="25%">
                 <table class="sif-photo-sign-stack" cellspacing="0" cellpadding="0"><tbody>
                     <tr><td class="sif-photo-sign-label">Father's Signature</td></tr>
-                    <tr><td class="sif-photo-sign-area">{% if admission_signatures.father %}<img class="sif-signature-img" src="{{ admission_signatures.father }}" alt="Father signature"/>{% endif %}</td></tr>
+                    <tr><td class="sif-photo-sign-area">{% if admission_signatures.father %}<img class="sif-signature-img" src="{{ admission_signatures.father }}" alt="Father signature" width="132" height="64"/>{% endif %}</td></tr>
                 </tbody></table>
             </td>
             <td class="sif-photo-gutter" width="8.333%">&#8203;</td>
             <td class="sif-photo-slot sif-photo-sign-slot" width="25%">
                 <table class="sif-photo-sign-stack" cellspacing="0" cellpadding="0"><tbody>
                     <tr><td class="sif-photo-sign-label">Mother's Signature</td></tr>
-                    <tr><td class="sif-photo-sign-area">{% if admission_signatures.mother %}<img class="sif-signature-img" src="{{ admission_signatures.mother }}" alt="Mother signature"/>{% endif %}</td></tr>
+                    <tr><td class="sif-photo-sign-area">{% if admission_signatures.mother %}<img class="sif-signature-img" src="{{ admission_signatures.mother }}" alt="Mother signature" width="132" height="64"/>{% endif %}</td></tr>
                 </tbody></table>
             </td>
             <td class="sif-photo-gutter" width="8.333%">&#8203;</td>
             <td class="sif-photo-slot sif-photo-sign-slot" width="25%">
                 <table class="sif-photo-sign-stack" cellspacing="0" cellpadding="0"><tbody>
                     <tr><td class="sif-photo-sign-label">Student's Signature</td></tr>
-                    <tr><td class="sif-photo-sign-area">{% if admission_signatures.student %}<img class="sif-signature-img" src="{{ admission_signatures.student }}" alt="Student signature"/>{% endif %}</td></tr>
+                    <tr><td class="sif-photo-sign-area">{% if admission_signatures.student %}<img class="sif-signature-img" src="{{ admission_signatures.student }}" alt="Student signature" width="132" height="64"/>{% endif %}</td></tr>
                 </tbody></table>
             </td>
             <td class="sif-photo-gutter" width="4.167%">&#8203;</td>
@@ -113,7 +113,7 @@ Expects: admission_sif_form_title, blocks, admission_sif_page_total (merit/name/
                 {% elif cell.editable %}
                 <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}"{% if cell.pdf_col_width %} width="{{ cell.pdf_col_width }}"{% endif %}{% if cell.pdf_td_style %} style="{{ cell.pdf_td_style }}"{% endif %} class="value-cell sif-excel-col-{{ cell.c }}{% if cell.adm_print_personal_cls %} {{ cell.adm_print_personal_cls }}{% endif %}">{{ cell.value|default:""|sif_multivalue_lines }}</td>
                 {% elif cell.has_border or cell.text %}
-                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}"{% if cell.pdf_col_width %} width="{{ cell.pdf_col_width }}"{% endif %}{% if cell.pdf_td_style %} style="{{ cell.pdf_td_style }}"{% endif %} class="{% if cell.text and not cell.editable %}label-cell{% else %}plain-cell{% endif %} sif-excel-col-{{ cell.c }}{% if cell.adm_print_personal_cls %} {{ cell.adm_print_personal_cls }}{% endif %}">{{ cell.text }}</td>
+                <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}"{% if cell.pdf_col_width %} width="{{ cell.pdf_col_width }}"{% endif %}{% if cell.adm_print_personal_cls and 'sif-print-form-title-row' in cell.adm_print_personal_cls %} align="center" width="100%"{% endif %}{% if cell.pdf_td_style %} style="{{ cell.pdf_td_style }}"{% endif %} class="{% if cell.adm_print_personal_cls and 'sif-print-form-title-row' in cell.adm_print_personal_cls %}plain-cell sif-print-form-title-row sif-print-fullrow{% elif cell.text and not cell.editable %}label-cell{% else %}plain-cell{% endif %} sif-excel-col-{{ cell.c }}{% if cell.adm_print_personal_cls %} {{ cell.adm_print_personal_cls }}{% endif %}">{% if cell.adm_print_personal_cls and 'sif-print-form-title-row' in cell.adm_print_personal_cls %}<center><b><font color="#1e40af" style="font-size: 14pt;">{{ cell.text }}</font></b></center>{% else %}{{ cell.text }}{% endif %}</td>
                 {% else %}
                 <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}"{% if cell.pdf_col_width %} width="{{ cell.pdf_col_width }}"{% endif %}{% if cell.pdf_td_style %} style="{{ cell.pdf_td_style }}"{% endif %} class="sif-excel-col-{{ cell.c }}{% if cell.adm_print_personal_cls %} {{ cell.adm_print_personal_cls }}{% endif %}">{{ cell.text }}</td>
                 {% endif %}

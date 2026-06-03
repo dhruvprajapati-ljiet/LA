@@ -46,6 +46,14 @@ _MAX_DATA_URL_CHARS = 280_000
 _SIGNATURE_INK_RGB = (37, 99, 235)
 
 
+def _encode_rgba_png(img) -> str:
+    import io
+
+    buf = io.BytesIO()
+    img.save(buf, format='PNG', optimize=True)
+    return f'data:image/png;base64,{base64.b64encode(buf.getvalue()).decode("ascii")}'
+
+
 def _blueify_signature_data_url(data_url: str) -> str:
     """Recolor dark signature strokes to blue and slightly boost opacity for a bolder look."""
     raw = (data_url or '').strip()
@@ -70,11 +78,95 @@ def _blueify_signature_data_url(data_url: str) -> str:
                 if a > 12 and (r < 248 or g < 248 or b < 248):
                     bold_a = min(255, a + 40) if a < 230 else a
                     pixels[x, y] = (ink[0], ink[1], ink[2], bold_a)
-        buf = io.BytesIO()
-        img.save(buf, format='PNG', optimize=True)
-        return f'data:image/png;base64,{base64.b64encode(buf.getvalue()).decode("ascii")}'
+        return _encode_rgba_png(img)
     except Exception:
         return raw
+
+
+# Target pixel canvas before embed (scaled down by CSS / xhtml2pdf in the box).
+_PDF_SIGNATURE_MAX_W = 440
+_PDF_SIGNATURE_MAX_H = 170
+
+
+def _signature_ink_bbox(img) -> tuple[int, int, int, int] | None:
+    """Bounding box of actual ink strokes (ignore empty canvas margin)."""
+    from PIL import Image
+
+    mask = Image.new('L', img.size, 0)
+    mp = mask.load()
+    px = img.load()
+    for y in range(img.height):
+        for x in range(img.width):
+            r, g, b, a = px[x, y]
+            if a > 20 and (r < 245 or g < 245 or b < 245):
+                mp[x, y] = 255
+    return mask.getbbox()
+
+
+def _prepare_signature_for_pdf_export(data_url: str) -> str:
+    """
+    Crop whitespace, upscale strokes to fill the signature box, blue-tint, and
+    lightly thicken — without filling the whole rectangle (old MaxFilter+fill bug).
+    """
+    raw = (data_url or '').strip()
+    m = _DATA_URL_RE.match(raw)
+    if not m:
+        return _blueify_signature_data_url(data_url)
+    b64_part = re.sub(r'\s+', '', m.group(2))
+    try:
+        decoded = base64.b64decode(b64_part, validate=True)
+    except (binascii.Error, ValueError):
+        return _blueify_signature_data_url(data_url)
+    try:
+        from PIL import Image, ImageFilter
+        import io
+
+        img = Image.open(io.BytesIO(decoded)).convert('RGBA')
+        bbox = _signature_ink_bbox(img)
+        if not bbox:
+            return _blueify_signature_data_url(data_url)
+
+        pad = 6
+        x0 = max(0, bbox[0] - pad)
+        y0 = max(0, bbox[1] - pad)
+        x1 = min(img.width, bbox[2] + pad)
+        y1 = min(img.height, bbox[3] + pad)
+        crop = img.crop((x0, y0, x1, y1))
+
+        tw, th = _PDF_SIGNATURE_MAX_W, _PDF_SIGNATURE_MAX_H
+        crop.thumbnail((tw, th), Image.Resampling.LANCZOS)
+        canvas = Image.new('RGBA', (tw, th), (255, 255, 255, 0))
+        ox = (tw - crop.width) // 2
+        oy = (th - crop.height) // 2
+        canvas.paste(crop, (ox, oy), crop)
+
+        ink = _SIGNATURE_INK_RGB
+        px = canvas.load()
+        for y in range(canvas.height):
+            for x in range(canvas.width):
+                r, g, b, a = px[x, y]
+                if a > 12 and (r < 248 or g < 248 or b < 248):
+                    bold_a = min(255, a + 50) if a < 220 else a
+                    px[x, y] = (ink[0], ink[1], ink[2], bold_a)
+
+        a_thick = canvas.split()[3].filter(ImageFilter.MaxFilter(3))
+        out = Image.new('RGBA', canvas.size, (255, 255, 255, 0))
+        op = out.load()
+        ap = a_thick.load()
+        for y in range(canvas.height):
+            for x in range(canvas.width):
+                av = ap[x, y]
+                if av < 16:
+                    continue
+                r0, g0, b0, a0 = px[x, y]
+                strength = min(255, int(av * 1.12))
+                if a0 > 16:
+                    op[x, y] = (r0, g0, b0, strength)
+                else:
+                    op[x, y] = (ink[0], ink[1], ink[2], strength)
+        return _encode_rgba_png(out)
+    except Exception:
+        return _blueify_signature_data_url(data_url)
 
 
 def _valid_role(role: str) -> bool:
@@ -91,6 +183,16 @@ def get_admission_signatures_from_payloads(payloads: dict | None) -> dict[str, s
         if val and val.startswith('data:image/'):
             out[role] = _blueify_signature_data_url(val)
     return out
+
+
+def get_admission_signatures_for_pdf_export(payloads: dict | None) -> dict[str, str]:
+    """Signatures optimized for print/PDF (larger, thicker strokes)."""
+    base = get_admission_signatures_from_payloads(payloads)
+    return {
+        role: _prepare_signature_for_pdf_export(url)
+        for role, url in base.items()
+        if url
+    }
 
 
 def validate_signature_data_url(data_url: str) -> tuple[str | None, str | None]:

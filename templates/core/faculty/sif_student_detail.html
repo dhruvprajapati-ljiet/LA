@@ -323,6 +323,9 @@ body.adm-sig-modal-open { overflow: hidden; }
     width: 100%;
     margin: 0 auto;
 }
+.sif-official-masthead--ditto .sif-masthead-logo-cell {
+    background: #fff;
+}
 .sif-official-masthead--ditto .sif-masthead-logo {
     width: 48px;
     height: 48px;
@@ -1813,7 +1816,7 @@ tr.sif-phone-data-row--active td.value-cell {
 
     <div class="sif-topbar d-flex flex-wrap justify-content-between align-items-center gap-3">
         <div class="d-flex align-items-center gap-3 min-w-0">
-            <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" style="height:48px;max-width:96px;object-fit:contain;">
+            <img src="{% static 'images/ljiet-logo-sif.png' %}" alt="LJIET" style="height:48px;max-width:96px;object-fit:contain;">
             <div class="min-w-0">
                 <h1 class="page-title mb-1">{% if admission_sif_form_title %}{{ admission_sif_form_title }}{% else %}Student Information Form{% endif %}</h1>
                 <p class="sif-sub mb-0 text-break">{{ student.roll_no }} · {{ student.name }} · {{ student.batch.name }}</p>

@@ -26,6 +26,7 @@
             vertical-align: middle;
             text-align: center;
             padding: 0 4px;
+            background: #ffffff;
         }
         .sif-masthead-logo {
             display: block;
@@ -34,6 +35,7 @@
             max-width: 52px;
             margin: 0 auto;
             object-fit: contain;
+            background: #ffffff;
         }
         .sif-form-title-cell {
             vertical-align: middle;
@@ -42,22 +44,24 @@
         }
         .sif-masthead .sif-form-title,
         .sif-form-title-cell .sif-form-title {
-            font-size: 12.5pt;
-            font-weight: 800;
+            font-size: 15pt;
+            font-weight: bold;
             margin: 0;
-            letter-spacing: 0.4pt;
+            letter-spacing: 0.35pt;
             line-height: 1.35;
             color: #1e40af;
         }
         table.sif.sif-print-personal td.sif-print-form-title-row,
         table.sif.sif-print-personal tr.sif-form-title-row td,
-        table.sif.sif-print-personal td.sif-print-fullrow.sif-print-form-title-row {
+        table.sif.sif-print-personal td.sif-print-fullrow.sif-print-form-title-row,
+        table.sif.sif-print-personal tr.sif-form-title-row td.sif-print-fullrow {
             color: #1e40af !important;
-            font-weight: 800 !important;
-            font-size: 11pt !important;
+            font-weight: bold !important;
+            font-size: 14pt !important;
             text-align: center !important;
             background: #eff6ff !important;
             border-color: #2563eb !important;
+            padding: 4px 6px !important;
         }
 
         .block {
@@ -201,11 +205,11 @@
         }
         .sif-photo-strip .sif-photo-sign-area {
             width: 35mm !important;
-            height: 12mm !important;
-            min-height: 12mm !important;
+            height: 22mm !important;
+            min-height: 22mm !important;
             border: 1px solid #000 !important;
             box-sizing: border-box !important;
-            padding: 1mm 0.5mm !important;
+            padding: 1mm !important;
             vertical-align: middle !important;
             text-align: center !important;
             background: #fff !important;
@@ -214,16 +218,14 @@
             -pdf-keep-in-frame-mode: overflow !important;
         }
         .sif-photo-strip .sif-photo-sign-area img.sif-signature-img {
-            width: 100% !important;
-            max-width: 100% !important;
-            max-height: 14mm !important;
-            height: auto !important;
+            width: 33mm !important;
+            max-width: 33mm !important;
+            height: 20mm !important;
+            max-height: 20mm !important;
+            min-height: 18mm !important;
             display: block !important;
             margin: 0 auto !important;
-            object-fit: contain !important;
-            object-position: center bottom !important;
             background: #fff !important;
-            filter: contrast(1.12) saturate(1.08) !important;
         }
 
         table.sif {
@@ -241,6 +243,16 @@
             overflow-wrap: anywhere;
         }
         table.sif .label-cell { background: #e8e8e8; font-weight: 700; color: #000; }
+        table.sif.sif-print-personal td.label-cell.sif-print-form-title-row,
+        table.sif.sif-print-personal td.sif-print-form-title-row,
+        table.sif.sif-print-personal td.sif-print-form-title-row center,
+        table.sif.sif-print-personal td.sif-print-form-title-row font {
+            color: #1e40af !important;
+            font-weight: bold !important;
+            font-size: 14pt !important;
+            text-align: center !important;
+            background: #eff6ff !important;
+        }
         table.sif .value-cell { background: #fff; min-height: 1.1rem; font-weight: 600; }
         table.sif .plain-cell { background: #fff; font-weight: 600; }
 

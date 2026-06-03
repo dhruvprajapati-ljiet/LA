@@ -8,6 +8,7 @@ from django.utils.dateparse import parse_datetime
 from core.admission_sif_signatures import (
     ADMISSION_SIGNATURE_ROLES,
     _blueify_signature_data_url,
+    _prepare_signature_for_pdf_export,
     get_admission_signatures_from_payloads,
     validate_signature_data_url,
 )
@@ -37,6 +38,18 @@ def _payload_to_signatures(payload: dict) -> dict[str, str]:
         if val and val.startswith('data:image/'):
             out[role] = _blueify_signature_data_url(val)
     return out
+
+
+def get_student_portal_signatures_for_pdf_export(
+    student: Student, *, sync_from_draft: bool = True
+) -> dict[str, str]:
+    """Portal signatures cropped/scaled/thickened for xhtml2pdf."""
+    sigs = get_student_portal_signatures(student, sync_from_draft=sync_from_draft)
+    return {
+        role: _prepare_signature_for_pdf_export(url)
+        for role, url in sigs.items()
+        if url
+    }
 
 
 def get_student_portal_signatures(student: Student, *, sync_from_draft: bool = True) -> dict[str, str]:

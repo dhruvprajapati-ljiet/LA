@@ -35,6 +35,7 @@ from core.admission_sif_signatures import (
     ADMISSION_SIGNATURES_NAV_LABEL,
     ADMISSION_SIGNATURES_PAGE7_KEY,
     clear_signature_in_payloads,
+    get_admission_signatures_for_pdf_export,
     get_admission_signatures_from_payloads,
     get_signatures_updated_at,
     save_signature_in_payloads,
@@ -914,6 +915,12 @@ def _annotate_admission_personal_print_classes(blocks: list[dict]) -> None:
                     txt = (c.get('text') or '').strip()
                     if 'Information Form' in txt or 'L J I E T' in txt:
                         extra.append('sif-print-form-title-row')
+                        _append_pdf_td_style(
+                            c,
+                            'color: #1e40af; font-weight: bold; font-size: 14pt; '
+                            'text-align: center; background-color: #eff6ff; width: 100%;',
+                        )
+                        c['pdf_col_width'] = '100%'
                 else:
                     cc = int(c.get('c') or 0)
                     if cc == 1:
@@ -1033,7 +1040,7 @@ def admission_draft_sif_pdf_context(draft: AdmissionSifDraft) -> dict:
         'admission_sif_form_title': _admission_form_title_for_draft(draft),
         'admission_sif_page_total': ADMISSION_SIF_PAGE_TOTAL,
         'blocks': _admission_draft_blocks(draft),
-        'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
+        'admission_signatures': get_admission_signatures_for_pdf_export(draft.payloads),
         'admission_photos': get_admission_photos_from_payloads(draft.payloads),
     }
 
@@ -1079,7 +1086,7 @@ def admission_draft_portrait_pdf_context(draft: AdmissionSifDraft) -> dict:
             keys=keys,
             title_settings=sif_title_settings_for_draft(draft),
         ),
-        'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
+        'admission_signatures': get_admission_signatures_for_pdf_export(draft.payloads),
         'admission_photos': get_admission_photos_from_payloads(draft.payloads),
     }
 
@@ -1191,15 +1198,24 @@ def student_sif_admission_first_five_pdf_context(
     ay = admission_year_for_student_portal_sif(student, dept)
     title_settings = sif_title_settings_for_intake(ay)
     from core.student_sif_photos import get_student_portal_photos
-    from core.student_sif_signatures import get_student_portal_signatures
+    from core.student_sif_signatures import get_student_portal_signatures_for_pdf_export
 
+    draft = None
     if dept:
         draft = find_admission_draft(dept, student.merit_number or '')
         if draft:
             draft_settings = sif_title_settings_for_draft(draft)
             if draft_settings.is_configured():
                 title_settings = draft_settings
-    signatures = get_student_portal_signatures(student, sync_from_draft=True)
+    signatures = (
+        get_admission_signatures_for_pdf_export(draft.payloads)
+        if draft
+        else {}
+    )
+    if not any(signatures.values()):
+        signatures = get_student_portal_signatures_for_pdf_export(
+            student, sync_from_draft=True
+        )
     photos = get_student_portal_photos(student, sync_from_draft=True)
     return {
         'masthead_merit': student.merit_number or '—',
