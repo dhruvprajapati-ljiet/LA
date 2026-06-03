@@ -134,7 +134,12 @@ def _prepare_signature_for_pdf_export(data_url: str) -> str:
         crop = img.crop((x0, y0, x1, y1))
 
         tw, th = _PDF_SIGNATURE_MAX_W, _PDF_SIGNATURE_MAX_H
-        crop.thumbnail((tw, th), Image.Resampling.LANCZOS)
+        fill_w = int(tw * 0.94)
+        fill_h = int(th * 0.90)
+        scale = min(fill_w / max(crop.width, 1), fill_h / max(crop.height, 1))
+        nw = max(1, int(crop.width * scale))
+        nh = max(1, int(crop.height * scale))
+        crop = crop.resize((nw, nh), Image.Resampling.LANCZOS)
         canvas = Image.new('RGBA', (tw, th), (255, 255, 255, 0))
         ox = (tw - crop.width) // 2
         oy = (th - crop.height) // 2
@@ -146,21 +151,21 @@ def _prepare_signature_for_pdf_export(data_url: str) -> str:
             for x in range(canvas.width):
                 r, g, b, a = px[x, y]
                 if a > 12 and (r < 248 or g < 248 or b < 248):
-                    bold_a = min(255, a + 50) if a < 220 else a
+                    bold_a = min(255, a + 65) if a < 235 else a
                     px[x, y] = (ink[0], ink[1], ink[2], bold_a)
 
-        a_thick = canvas.split()[3].filter(ImageFilter.MaxFilter(3))
+        a_thick = canvas.split()[3].filter(ImageFilter.MaxFilter(5))
         out = Image.new('RGBA', canvas.size, (255, 255, 255, 0))
         op = out.load()
         ap = a_thick.load()
         for y in range(canvas.height):
             for x in range(canvas.width):
                 av = ap[x, y]
-                if av < 16:
+                if av < 14:
                     continue
                 r0, g0, b0, a0 = px[x, y]
-                strength = min(255, int(av * 1.12))
-                if a0 > 16:
+                strength = min(255, int(av * 1.22))
+                if a0 > 14:
                     op[x, y] = (r0, g0, b0, strength)
                 else:
                     op[x, y] = (ink[0], ink[1], ink[2], strength)

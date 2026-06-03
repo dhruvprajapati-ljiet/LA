@@ -83,6 +83,15 @@ def sif_pdf_url_multiline(value, max_chars: int = 26):
 
 
 @register.filter
+def sif_form_title_lines(title) -> dict:
+    """Split admission SIF masthead title into main + batch lines."""
+    from core.sif_template import split_admission_sif_form_title
+
+    main, batch = split_admission_sif_form_title(str(title or ''))
+    return {'main': main, 'batch': batch}
+
+
+@register.filter
 def sif_row_has_any_key(row, keys) -> bool:
     """True when any non-skip cell key in this row exists in keys list."""
     if not row or not keys:

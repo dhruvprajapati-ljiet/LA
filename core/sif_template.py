@@ -1132,6 +1132,16 @@ def build_admission_sif_form_title(
     return f"Student's Information Form ( L J I E T - {batch_label}- {start} - {end} )"
 
 
+def split_admission_sif_form_title(title: str) -> tuple[str, str]:
+    """Return (main line, batch line) for two-line masthead display."""
+    t = (title or '').strip()
+    main = "Student's Information Form"
+    if t.startswith(main):
+        tail = t[len(main):].strip()
+        return main, tail
+    return t, ''
+
+
 def admission_form_title_for_batch_year(batch_year: str = '') -> str:
     """Backward-compatible wrapper when only a single year is known."""
     year = re.sub(r'[^0-9]', '', (batch_year or '').strip())[:4]

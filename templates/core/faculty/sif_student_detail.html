@@ -2025,6 +2025,7 @@ tr.sif-phone-data-row--active td.value-cell {
                     {% endif %}
                     <tbody>
                     {% for row in selected_rows %}
+                    {% if row.row_css_class != 'sif-form-title-row' %}
                         {% if selected_section.is_phone_merge and not row.row_kind %}
                             {% with sr_text=row.cells.0.text|default:"" %}
                             <tr class="sif-phone-data-row{% if row|sif_row_has_any_key:important_field_keys %} important-row{% endif %}" data-phone-sr="{{ sr_text|striptags }}">
@@ -2069,6 +2070,7 @@ tr.sif-phone-data-row--active td.value-cell {
                             {% endif %}
                         {% endfor %}
                         </tr>
+                    {% endif %}
                     {% endfor %}
                     </tbody>
                 </table>

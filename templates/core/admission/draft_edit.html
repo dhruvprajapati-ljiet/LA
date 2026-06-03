@@ -591,7 +591,7 @@
     object-fit: contain;
     object-position: center bottom;
     background: #fff;
-    filter: contrast(1.12) saturate(1.08);
+    filter: contrast(1.35) brightness(0.9);
 }
 .adm-sig-card__thumb img {
     height: 72px;
@@ -900,6 +900,7 @@ body.adm-sig-modal-open { overflow: hidden; }
                     {% endif %}
                     <tbody>
                     {% for row in selected_rows %}
+                    {% if row.row_css_class != 'sif-form-title-row' %}
                     <tr{% if row.row_css_class %} class="{{ row.row_css_class }}"{% endif %}>
                         {% for cell in row.cells %}
                             {% if cell.skip %}
@@ -945,6 +946,7 @@ body.adm-sig-modal-open { overflow: hidden; }
                             {% endif %}
                         {% endfor %}
                     </tr>
+                    {% endif %}
                     {% endfor %}
                     </tbody>
                 </table>
