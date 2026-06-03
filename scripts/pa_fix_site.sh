@@ -18,6 +18,7 @@ python scripts/ensure_pythonanywhere_env.py
 python scripts/repair_sqlite_schema.py
 python manage.py migrate
 python manage.py collectstatic --noinput
+python manage.py clear_sif_pdf_cache
 mkdir -p media/faculty_profile_photos
 chmod -R u+rwX media 2>/dev/null || true
 python manage.py show_database_path
