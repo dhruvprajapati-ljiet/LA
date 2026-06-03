@@ -7,14 +7,26 @@ If the app is already deployed and you want to pull the latest changes:
 ```bash
 cd ~/attendance_portal
 git pull origin main
-source venv/bin/activate   # use the same venv as the Web tab (see Virtualenv path there)
-pip install -r requirements.txt
-python -c "import fpdf2; print('fpdf2 OK')"
+source /home/LJIET/.virtualenvs/myenv/bin/activate   # NOT venv/ — copy path from Web tab → Virtualenv
+bash scripts/pa_fix_site.sh
+```
+
+Or step by step (LJIET example):
+
+```bash
+cd /home/LJIET/attendance_portal
+source /home/LJIET/.virtualenvs/myenv/bin/activate
+git pull origin main
+python scripts/ensure_pythonanywhere_env.py
+python scripts/repair_sqlite_schema.py
 python manage.py migrate
 python manage.py collectstatic --noinput
+mkdir -p media/faculty_profile_photos
 ```
 
 Then go to **Web** tab → click **Reload** to restart the app.
+
+If the site shows **Something went wrong**, see `docs/PYTHONANYWHERE_LJIET_FIX.md` and check **Web** → **Log files** → error log.
 
 ---
 

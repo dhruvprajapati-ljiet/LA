@@ -24,9 +24,12 @@ PATCHES = [
     ('core_faculty', 'date_of_joining', 'date NULL'),
     ('core_faculty', 'designation', 'varchar(200) NOT NULL DEFAULT ""'),
     ('core_faculty', 'qualification', 'varchar(300) NOT NULL DEFAULT ""'),
+    ('core_faculty', 'profile_photo', 'varchar(100) NULL'),
     ('core_department', 'faculty_show_daily_risky_student', 'bool NOT NULL DEFAULT 0'),
     ('core_department', 'faculty_show_risk_student_info_dual', 'bool NOT NULL DEFAULT 0'),
     ('core_department', 'faculty_show_suggestion_feedback', 'bool NOT NULL DEFAULT 0'),
+    ('core_admissionyear', 'sif_batch_end_year', 'varchar(4) NOT NULL DEFAULT ""'),
+    ('core_admissionyear', 'sif_admission_type', 'varchar(10) NOT NULL DEFAULT "regular"'),
 ]
 
 

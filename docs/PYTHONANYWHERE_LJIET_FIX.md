@@ -1,5 +1,39 @@
 # PythonAnywhere fix for LJIET (admin dashboard crash)
 
+## Site shows "Something went wrong" after git pull (Mar 2026 update)
+
+**Wrong venv:** There is no `venv/` folder on LJIET. Always use:
+
+```bash
+source /home/LJIET/.virtualenvs/myenv/bin/activate
+```
+
+(Path is on **Web** tab → **Virtualenv** — copy yours if different.)
+
+**One-shot fix** (after `git pull`):
+
+```bash
+cd /home/LJIET/attendance_portal
+bash scripts/pa_fix_site.sh
+```
+
+Then **Web** → **Reload**.
+
+Confirm new migrations applied:
+
+```bash
+python manage.py showmigrations core | grep -E "010[34]"
+```
+
+Both should show `[X]`:
+
+```text
+ [X] 0103_admissionyear_sif_title_settings
+ [X] 0104_faculty_profile_photo
+```
+
+---
+
 ## Site still errors after migrate? (web uses wrong SQLite)
 
 Run **both** in Bash:
