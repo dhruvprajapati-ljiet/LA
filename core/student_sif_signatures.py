@@ -7,6 +7,7 @@ from django.utils.dateparse import parse_datetime
 
 from core.admission_sif_signatures import (
     ADMISSION_SIGNATURE_ROLES,
+    _blueify_signature_data_url,
     get_admission_signatures_from_payloads,
     validate_signature_data_url,
 )
@@ -34,7 +35,7 @@ def _payload_to_signatures(payload: dict) -> dict[str, str]:
     for role in ADMISSION_SIGNATURE_ROLES:
         val = str(payload.get(role) or '').strip()
         if val and val.startswith('data:image/'):
-            out[role] = val
+            out[role] = _blueify_signature_data_url(val)
     return out
 
 

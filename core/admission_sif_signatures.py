@@ -42,6 +42,40 @@ _DATA_URL_RE = re.compile(
 _MAX_DECODED_BYTES = 180_000
 _MAX_DATA_URL_CHARS = 280_000
 
+# Blue ink matching admission portal buttons (#2563eb)
+_SIGNATURE_INK_RGB = (37, 99, 235)
+
+
+def _blueify_signature_data_url(data_url: str) -> str:
+    """Recolor dark signature strokes to blue and slightly boost opacity for a bolder look."""
+    raw = (data_url or '').strip()
+    m = _DATA_URL_RE.match(raw)
+    if not m:
+        return raw
+    b64_part = re.sub(r'\s+', '', m.group(2))
+    try:
+        decoded = base64.b64decode(b64_part, validate=True)
+    except (binascii.Error, ValueError):
+        return raw
+    try:
+        from PIL import Image
+        import io
+
+        img = Image.open(io.BytesIO(decoded)).convert('RGBA')
+        pixels = img.load()
+        ink = _SIGNATURE_INK_RGB
+        for y in range(img.height):
+            for x in range(img.width):
+                r, g, b, a = pixels[x, y]
+                if a > 12 and (r < 248 or g < 248 or b < 248):
+                    bold_a = min(255, a + 40) if a < 230 else a
+                    pixels[x, y] = (ink[0], ink[1], ink[2], bold_a)
+        buf = io.BytesIO()
+        img.save(buf, format='PNG', optimize=True)
+        return f'data:image/png;base64,{base64.b64encode(buf.getvalue()).decode("ascii")}'
+    except Exception:
+        return raw
+
 
 def _valid_role(role: str) -> bool:
     return (role or '').strip().lower() in ADMISSION_SIGNATURE_ROLES
@@ -55,7 +89,7 @@ def get_admission_signatures_from_payloads(payloads: dict | None) -> dict[str, s
     for role in ADMISSION_SIGNATURE_ROLES:
         val = str(raw.get(role) or '').strip()
         if val and val.startswith('data:image/'):
-            out[role] = val
+            out[role] = _blueify_signature_data_url(val)
     return out
 
 
@@ -84,6 +118,8 @@ def validate_signature_data_url(data_url: str) -> tuple[str | None, str | None]:
         return None, 'Signature file is too large. Use a simpler stroke and save again.'
     mime = 'image/png' if fmt == 'png' else 'image/jpeg'
     normalized = f'data:{mime};base64,{b64_part}'
+    if mime == 'image/png':
+        normalized = _blueify_signature_data_url(normalized)
     return normalized, None
 
 

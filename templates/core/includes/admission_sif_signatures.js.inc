@@ -21,6 +21,7 @@
     var drawing = false;
     var hasStroke = false;
     var labels = { father: "Father's signature", mother: "Mother's signature", student: "Student's signature" };
+    var SIG_INK = '#2563eb';
 
     function getCsrf() {
         var m = document.cookie.match(/csrftoken=([^;]+)/);
@@ -57,8 +58,8 @@
         canvas.height = h;
         ctx.fillStyle = '#fff';
         ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = '#000000';
-        ctx.lineWidth = Math.max(2.5, Math.round(w / 200));
+        ctx.strokeStyle = SIG_INK;
+        ctx.lineWidth = Math.max(3.5, Math.round(w / 135));
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         hasStroke = false;
@@ -67,6 +68,29 @@
     function clearCanvas() {
         fitCanvas();
         showError('');
+    }
+
+    /** Recolor dark pixels to blue ink (matches saved PNG processing on server). */
+    function blueifySignatureCanvas(sourceCanvas) {
+        var sctx = sourceCanvas.getContext('2d');
+        var w = sourceCanvas.width;
+        var h = sourceCanvas.height;
+        if (!w || !h) { return; }
+        var imgData = sctx.getImageData(0, 0, w, h);
+        var data = imgData.data;
+        for (var i = 0; i < data.length; i += 4) {
+            var r = data[i];
+            var g = data[i + 1];
+            var b = data[i + 2];
+            var a = data[i + 3];
+            if (a > 12 && (r < 248 || g < 248 || b < 248)) {
+                data[i] = 37;
+                data[i + 1] = 99;
+                data[i + 2] = 235;
+                data[i + 3] = a < 230 ? Math.min(255, a + 40) : a;
+            }
+        }
+        sctx.putImageData(imgData, 0, 0);
     }
 
     /** Crop empty canvas margins so previews and PDFs show the stroke at full width. */
@@ -111,6 +135,7 @@
         octx.fillStyle = '#ffffff';
         octx.fillRect(0, 0, cw, ch);
         octx.drawImage(sourceCanvas, minX, minY, cw, ch, 0, 0, cw, ch);
+        blueifySignatureCanvas(out);
         return out.toDataURL('image/png');
     }
 
@@ -185,7 +210,7 @@
         document.querySelectorAll('[data-adm-sig-preview="' + role + '"]').forEach(function (el) {
             if (dataUrl) {
                 trimDataUrlForDisplay(dataUrl, function (trimmed) {
-                    el.innerHTML = '<img src="' + trimmed.replace(/"/g, '&quot;') + '" alt="Signature">';
+                    el.innerHTML = '<img class="sif-signature-img" src="' + trimmed.replace(/"/g, '&quot;') + '" alt="Signature">';
                     el.classList.add('has-sig');
                 });
             } else {
@@ -211,7 +236,7 @@
             if (thumb) {
                 if (dataUrl) {
                     trimDataUrlForDisplay(dataUrl, function (trimmed) {
-                        thumb.innerHTML = '<img src="' + trimmed.replace(/"/g, '&quot;') + '" alt="">';
+                        thumb.innerHTML = '<img class="sif-signature-img" src="' + trimmed.replace(/"/g, '&quot;') + '" alt="">';
                     });
                     card.classList.add('is-done');
                 } else {
