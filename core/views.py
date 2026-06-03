@@ -20915,7 +20915,7 @@ def _sif_student_detail_workspace(
             else:
                 messages.info(request, 'There was no saved data to remove for this section.')
             return redirect(
-                f'{_sif_route_reverse(routes, student, 'detail')}?section={selected_key}'
+                f'{_sif_route_reverse(routes, student, "detail")}?section={selected_key}'
             )
         if action == 'fetch':
             sem_no_selected = _sif_semester_marksheet_number_from_key(selected_key)
@@ -20955,7 +20955,7 @@ def _sif_student_detail_workspace(
                         f'No uploaded marks found for Sem-{sem_no_target} (T1/T2/T3/SEE).',
                     )
                 return redirect(
-                    f'{_sif_route_reverse(routes, student, 'detail')}?section={target_key}'
+                    f'{_sif_route_reverse(routes, student, "detail")}?section={target_key}'
                 )
             out = _sif_fetch_phone_workbook_payload(
                 request,
@@ -20968,7 +20968,7 @@ def _sif_student_detail_workspace(
             )
             if out is None:
                 return redirect(
-                    f'{_sif_route_reverse(routes, student, 'detail')}?section={selected_key}'
+                    f'{_sif_route_reverse(routes, student, "detail")}?section={selected_key}'
                 )
             student_sif_record_update_or_create_retry(
                 student=student,
@@ -20982,7 +20982,7 @@ def _sif_student_detail_workspace(
             )
             messages.success(request, f'Fetched DB details into "{selected_section["label"]}".')
             return redirect(
-                f'{_sif_route_reverse(routes, student, 'detail')}?section={selected_key}'
+                f'{_sif_route_reverse(routes, student, "detail")}?section={selected_key}'
             )
 
         label_map_save = sif_template.sif_section_editable_label_map(selected_section)
@@ -21050,7 +21050,7 @@ def _sif_student_detail_workspace(
                 },
             )
             messages.success(request, f'SIF section "{selected_section["label"]}" saved.')
-            return redirect(f'{_sif_route_reverse(routes, student, 'detail')}?section={selected_key}')
+            return redirect(f'{_sif_route_reverse(routes, student, "detail")}?section={selected_key}')
 
     detail_url_base = _sif_route_reverse(routes, student, 'detail')
     q_strip = request.GET.copy()
