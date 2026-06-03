@@ -20666,8 +20666,18 @@ def _merged_sif_page_lock_for_student(dept, student, section_key: str):
     return base
 
 
-def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch_faculty, routes):
-    """Shared SIF editor/reader for faculty and admin; routes maps detail/list/pdf URL names."""
+def _sif_route_reverse(routes, student, route_key: str):
+    """Resolve detail/pdf/view (and optional signature/photo) URLs; student portal omits PK."""
+    name = routes[route_key]
+    if routes.get('no_pk') and route_key in ('detail', 'pdf', 'view', 'signature', 'photo'):
+        return reverse(name)
+    return reverse(name, args=[student.id])
+
+
+def _sif_student_detail_workspace(
+    request, student, dept, save_updated_by, fetch_faculty, routes, *, read_only: bool = False
+):
+    """Shared SIF editor/reader for faculty, admin, and read-only student portal."""
     sif_form_field_error_map: dict[str, str] = {}
     sif_form_payload_override: dict[str, str] | None = None
     sif_form_override_section_key: str | None = None
@@ -20762,12 +20772,18 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
     detail_base_pk = routes['detail']
 
     if request.method == 'POST':
+        if read_only:
+            messages.error(request, 'This form is read-only.')
+            sk = (request.POST.get('section_key') or request.GET.get('section') or '').strip()
+            if sk and sk in nav_key_set:
+                return redirect(f'{_sif_route_reverse(routes, student, "detail")}?section={sk}')
+            return redirect(_sif_route_reverse(routes, student, 'detail'))
         action = (request.POST.get('action') or 'save').strip().lower()
         posted_key = (request.POST.get('section_key') or '').strip()
         if posted_key not in nav_key_set:
             messages.error(request, 'Invalid SIF section selected.')
             return redirect(
-                f'{reverse(detail_base_pk, args=[student.id])}?section={sif_nav_sections[0]["key"]}'
+                f'{_sif_route_reverse(routes, student, "detail")}?section={sif_nav_sections[0]["key"]}'
             )
 
         lock_ctx = _merged_sif_page_lock_for_student(dept, student, posted_key)
@@ -20787,16 +20803,16 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
                 messages.success(request, 'SIF page unlocked for this session.')
             else:
                 messages.error(request, 'Invalid unlock password.')
-            return redirect(f'{reverse(detail_base_pk, args=[student.id])}?section={posted_key}')
+            return redirect(f'{_sif_route_reverse(routes, student, "detail")}?section={posted_key}')
 
         if page_locked and not page_unlocked and action in {'save', 'delete_section', 'fetch'}:
             messages.error(request, 'This SIF page is locked. Enter unlock password first.')
-            return redirect(f'{reverse(detail_base_pk, args=[student.id])}?section={posted_key}')
+            return redirect(f'{_sif_route_reverse(routes, student, "detail")}?section={posted_key}')
 
         merge_meta = sif_template.sif_phone_merge_ui_meta(posted_key)
         if merge_meta:
             slug, group_keys, merge_label = merge_meta
-            detail_base = f'{reverse(detail_base_pk, args=[student.id])}?section={posted_key}'
+            detail_base = f'{_sif_route_reverse(routes, student, "detail")}?section={posted_key}'
             if action == 'delete_section':
                 deleted, _ = student_sif_queryset_delete_retry(
                     StudentSifRecord.objects.filter(
@@ -20899,7 +20915,7 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
             else:
                 messages.info(request, 'There was no saved data to remove for this section.')
             return redirect(
-                f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}'
+                f'{_sif_route_reverse(routes, student, 'detail')}?section={selected_key}'
             )
         if action == 'fetch':
             sem_no_selected = _sif_semester_marksheet_number_from_key(selected_key)
@@ -20939,7 +20955,7 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
                         f'No uploaded marks found for Sem-{sem_no_target} (T1/T2/T3/SEE).',
                     )
                 return redirect(
-                    f'{reverse(detail_base_pk, args=[student.id])}?section={target_key}'
+                    f'{_sif_route_reverse(routes, student, 'detail')}?section={target_key}'
                 )
             out = _sif_fetch_phone_workbook_payload(
                 request,
@@ -20952,7 +20968,7 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
             )
             if out is None:
                 return redirect(
-                    f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}'
+                    f'{_sif_route_reverse(routes, student, 'detail')}?section={selected_key}'
                 )
             student_sif_record_update_or_create_retry(
                 student=student,
@@ -20966,7 +20982,7 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
             )
             messages.success(request, f'Fetched DB details into "{selected_section["label"]}".')
             return redirect(
-                f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}'
+                f'{_sif_route_reverse(routes, student, 'detail')}?section={selected_key}'
             )
 
         label_map_save = sif_template.sif_section_editable_label_map(selected_section)
@@ -21034,9 +21050,9 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
                 },
             )
             messages.success(request, f'SIF section "{selected_section["label"]}" saved.')
-            return redirect(f'{reverse(detail_base_pk, args=[student.id])}?section={selected_key}')
+            return redirect(f'{_sif_route_reverse(routes, student, 'detail')}?section={selected_key}')
 
-    detail_url_base = reverse(detail_base_pk, args=[student.id])
+    detail_url_base = _sif_route_reverse(routes, student, 'detail')
     q_strip = request.GET.copy()
     if (q_strip.get('mode') or '').strip().lower() == 'view':
         q_strip.pop('mode', None)
@@ -21234,9 +21250,9 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
         if keep:
             list_url = f'{list_url}?{urlencode(keep)}'
 
-    pdf_url = reverse(routes['pdf'], args=[student.id])
+    pdf_url = _sif_route_reverse(routes, student, 'pdf')
     pdf_print_url = f'{pdf_url}?inline=1'
-    sif_view_url = reverse(routes['view'], args=[student.id])
+    sif_view_url = _sif_route_reverse(routes, student, 'view')
 
     sif_admission_ditto_ui = bool(
         not merge_meta and selected_key in admission_views.ADMISSION_SIF_SECTION_KEYS
@@ -21254,14 +21270,14 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
     if show_admission_photo_placeholder:
         admission_signatures = get_student_portal_signatures(student, sync_from_draft=True)
         admission_photos = get_student_portal_photos(student, sync_from_draft=True)
-        sif_signatures_editable = not is_page_locked or is_page_unlocked
+        sif_signatures_editable = (not read_only) and (not is_page_locked or is_page_unlocked)
         photo_upload_disabled = not sif_signatures_editable
         sig_route = routes.get('signature')
         photo_route = routes.get('photo')
         if sif_signatures_editable and sig_route:
-            signature_save_url = reverse(sig_route, args=[student.id])
+            signature_save_url = _sif_route_reverse(routes, student, 'signature')
         if sif_signatures_editable and photo_route:
-            photo_save_url = reverse(photo_route, args=[student.id])
+            photo_save_url = _sif_route_reverse(routes, student, 'photo')
 
     return render(
         request,
@@ -21283,7 +21299,10 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
             'filled_key_count': filled_key_count,
             'sif_layout_preset': sif_layout_preset,
             'sif_show_fetch_db': sif_show_fetch_db,
-            'mode': 'edit',
+            'mode': 'view' if read_only else 'edit',
+            'sif_read_only': read_only,
+            'sif_show_pdf_download': not read_only,
+            'sif_back_label': routes.get('back_label', 'All students'),
             'sif_list_url': list_url,
             'sif_pdf_url': pdf_url,
             'sif_pdf_print_url': pdf_print_url,
@@ -21969,16 +21988,25 @@ def _sif_student_full_web_view_response(
         payload_by_key=payload_by_key,
         faculty=faculty_for_pdf_ctx,
     )
+    student_portal = detail_route == 'core:student_sif_view'
     if ctx is None:
         messages.error(
             request,
             'SIF workbook is missing or has no fillable sections; nothing to display.',
         )
+        if student_portal:
+            return redirect(reverse(detail_route))
         return redirect(reverse(detail_route, args=[student.id]))
-    ctx['sif_detail_back_url'] = reverse(detail_route, args=[student.id])
-    pdf_url = reverse(pdf_route, args=[student.id])
+    if student_portal:
+        ctx['sif_detail_back_url'] = reverse(detail_route)
+        pdf_url = reverse(pdf_route)
+    else:
+        ctx['sif_detail_back_url'] = reverse(detail_route, args=[student.id])
+        pdf_url = reverse(pdf_route, args=[student.id])
     ctx['sif_pdf_url'] = pdf_url
     ctx['sif_pdf_print_url'] = f'{pdf_url}?inline=1'
+    ctx['sif_show_pdf_download'] = not student_portal
+    ctx['sif_full_view_back_label'] = 'Back to SIF' if student_portal else 'Back to editor'
     # Warm PDF cache in background so Download/Print feels faster after opening view.
     prewarm_sif_full_pdf_async(
         student=student,

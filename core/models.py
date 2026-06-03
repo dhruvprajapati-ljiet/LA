@@ -479,6 +479,12 @@ class Faculty(models.Model):
     research_paper_publication = models.CharField(max_length=300, blank=True)
     phd_guidance = models.CharField(max_length=50, blank=True)
     faculty_receiving_phd = models.CharField(max_length=50, blank=True)
+    profile_photo = models.ImageField(
+        upload_to='faculty_profile_photos/',
+        blank=True,
+        null=True,
+        help_text='Passport-style faculty photo (max 200 KB on upload).',
+    )
     user = models.OneToOneField(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name='faculty_profile'
     )

@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% block title %}Mentorship · {{ student.name }}{% endblock %}
+{% block content %}
+<style>
+.student-mentor-hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+    border-radius: 16px; padding: 1.35rem 1.5rem; margin-bottom: 1.5rem;
+    color: #fff;
+}
+.student-mentor-hero .page-title { color: #fff !important; }
+.student-mentor-card {
+    border: none; border-radius: 14px;
+    box-shadow: 0 4px 24px rgba(15, 23, 42, 0.08);
+    overflow: hidden;
+}
+.student-mentor-card .card-header {
+    background: linear-gradient(90deg, #1e293b 0%, #334155 100%);
+    color: #fff; font-weight: 600; border: none;
+    padding: 1rem 1.25rem;
+}
+.student-mentor-field {
+    padding: 1rem 0;
+    border-bottom: 1px solid #e2e8f0;
+}
+.student-mentor-field:last-child { border-bottom: none; }
+.student-mentor-field .label {
+    font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em;
+    color: #64748b; font-weight: 600; margin-bottom: 0.25rem;
+}
+.student-mentor-field .value { font-size: 1.1rem; font-weight: 600; color: #0f172a; }
+.student-mentor-avatar {
+    width: 72px; height: 72px; border-radius: 16px;
+    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    font-size: 1.75rem; font-weight: 700;
+}
+</style>
+
+<div class="student-mentor-hero">
+    <h1 class="page-title h4 mb-1"><i class="fas fa-user-tie me-2"></i>Mentorship</h1>
+    <p class="page-subtitle mb-0 text-white-50">Your assigned faculty mentor</p>
+</div>
+
+<div class="card student-mentor-card" style="max-width: 520px;">
+    <div class="card-header d-flex align-items-center gap-3">
+        <div class="student-mentor-avatar" aria-hidden="true">{{ mentor.short_name|slice:":2"|upper }}</div>
+        <div>
+            <div class="small opacity-75">Mentor</div>
+            <div class="fs-5 fw-semibold">{{ mentor.full_name }}</div>
+        </div>
+    </div>
+    <div class="card-body px-4 py-2">
+        <div class="student-mentor-field">
+            <div class="label">Full name</div>
+            <div class="value">{{ mentor.full_name }}</div>
+        </div>
+        <div class="student-mentor-field">
+            <div class="label">Short name</div>
+            <div class="value">{{ mentor.short_name }}</div>
+        </div>
+        <div class="student-mentor-field">
+            <div class="label">Phone number</div>
+            <div class="value">
+                {% if mentor.mobile_no %}
+                <a href="tel:{{ mentor.mobile_no }}" class="text-decoration-none">{{ mentor.mobile_no }}</a>
+                {% else %}
+                <span class="text-muted fw-normal">Not available</span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

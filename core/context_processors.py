@@ -1172,6 +1172,14 @@ def sidebar_links(request):
                 ),
             ),
             _make_link(request, 'New draft', 'core:admission_draft_new', 'fa-plus-circle', 'admission_draft_new'),
+            _make_link(
+                request,
+                'Admission management',
+                'core:admission_management',
+                'fa-sliders-h',
+                'admission_management',
+                active_name_extra=('admission_save_sif_batch_year',),
+            ),
         ]
         if can_manage_adm_users:
             links.append(
@@ -1210,10 +1218,35 @@ def sidebar_links(request):
             'admission_can_manage_users': can_manage_adm_users,
         }
     if role == 'student':
+        from core.views import get_student_user
+        from core.student_portal_views import student_portal_sif_available
+
         links = [
             _make_link(request, 'Dashboard', 'core:student_dashboard', 'fa-tachometer-alt', 'student_dashboard'),
             _make_link(request, 'Attendance Analytics', 'core:student_attendance_analytics', 'fa-chart-line', 'student_attendance_analytics'),
         ]
+        student = get_student_user(request)
+        if student_portal_sif_available(student):
+            links.append(
+                _make_link(
+                    request,
+                    'SIF',
+                    'core:student_sif_view',
+                    'fa-id-card',
+                    'student_sif_view',
+                    active_name_extra=('student_sif_full_view', 'student_sif_pdf'),
+                )
+            )
+        if student and getattr(student, 'mentor_id', None):
+            links.append(
+                _make_link(
+                    request,
+                    'Mentorship',
+                    'core:student_mentorship',
+                    'fa-user-tie',
+                    'student_mentorship',
+                )
+            )
         return {
             'sidebar_links': links,
             'is_super_admin': False,

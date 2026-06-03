@@ -1,5 +1,6 @@
 from django.urls import path
 from . import admission_views
+from . import student_portal_views
 from . import dr_facilities_views
 from . import exam_coordination_views
 from . import paper_duty_views
@@ -16,6 +17,7 @@ urlpatterns = [
 
     # Admission (pre-enrollment SIF drafts)
     path('admission/', admission_views.admission_dashboard, name='admission_dashboard'),
+    path('admission/management/', admission_views.admission_management, name='admission_management'),
     path('admission/users/', admission_views.admission_manage_users, name='admission_manage_users'),
     path(
         'admission/sif-batch-year/',
@@ -797,4 +799,8 @@ urlpatterns = [
     path('student-dashboard/', views.student_dashboard, name='student_dashboard'),
     path('student/attendance-summary/', views.student_attendance_summary, name='student_attendance_summary'),
     path('student/attendance-analytics/', views.student_attendance_analytics, name='student_attendance_analytics'),
+    path('student/sif/', student_portal_views.student_sif_view, name='student_sif_view'),
+    path('student/sif/view/', student_portal_views.student_sif_full_view, name='student_sif_full_view'),
+    path('student/sif/pdf/', student_portal_views.student_sif_pdf, name='student_sif_pdf'),
+    path('student/mentorship/', student_portal_views.student_mentorship, name='student_mentorship'),
 ]

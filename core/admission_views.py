@@ -529,7 +529,92 @@ def admission_save_sif_batch_year(request):
     next_url = (request.POST.get('next') or '').strip()
     if next_url and next_url.startswith('/'):
         return redirect(next_url)
-    return redirect('core:admission_dashboard')
+    return redirect('core:admission_management')
+
+
+def _admission_management_lock_context(ay: AdmissionYear) -> dict:
+    has_approved_draft = AdmissionSifDraft.objects.filter(admission_year=ay, is_approved=True).exists()
+    sif_lock_pages = [{'no': i, 'locked': _admission_year_page_locked(ay, i)} for i in range(1, 6)]
+    title_settings = sif_title_settings_for_intake(ay)
+    return {
+        'has_approved_draft': has_approved_draft,
+        'sif_lock_pages': sif_lock_pages,
+        'sif_unlock_password_configured': bool(sif_unlock_password_hash_for_admission_intake(ay)),
+        'sif_title_display': title_settings.as_title() if title_settings.is_configured() else '',
+        'sif_title_configured': title_settings.is_configured(),
+    }
+
+
+@admission_login_required
+def admission_management(request):
+    """Admission hub: SIF title, first-five page locks, and quick links (replaces sidebar widgets)."""
+    if err := _admission_guard(request):
+        return err
+    ay_stub = _admission_year_for_user(request.user)
+    if not ay_stub:
+        messages.error(request, 'Your login is not linked to an admission intake.')
+        return redirect('core:admission_dashboard')
+    ay = (
+        AdmissionYear.objects.filter(pk=ay_stub.pk)
+        .select_related('institute_semester')
+        .first()
+    )
+    can_manage = _admission_can_manage_users(request.user)
+
+    if request.method == 'POST' and can_manage:
+        action = (request.POST.get('action') or '').strip()
+        if action == 'set_page_lock':
+            if not AdmissionSifDraft.objects.filter(admission_year=ay, is_approved=True).exists():
+                messages.error(
+                    request,
+                    'SIF page locks apply after at least one draft is approved. Approve a draft first.',
+                )
+                return redirect('core:admission_management')
+            page_raw = (request.POST.get('page_no') or '').strip()
+            mode = (request.POST.get('mode') or '').strip().lower()
+            if page_raw not in {'1', '2', '3', '4', '5'}:
+                messages.error(request, 'Select page 1–5.')
+                return redirect('core:admission_management')
+            page_no = int(page_raw)
+            field_name = f'sif_page_{page_no}_locked'
+            if mode == 'lock':
+                setattr(ay, field_name, True)
+                ay.save(update_fields=[field_name])
+                _admission_clear_sif_page_session_unlock(request, ay.id, page_no)
+                messages.success(request, f'Admission SIF page {page_no} locked.')
+                return redirect('core:admission_management')
+            if mode == 'unlock':
+                entered = (request.POST.get('sif_unlock_password') or '').strip()
+                pwd_hash = sif_unlock_password_hash_for_admission_intake(ay)
+                if not pwd_hash:
+                    messages.error(
+                        request,
+                        'No SIF unlock password is configured for this intake’s semester/department. '
+                        'Ask the institute super admin to set it under Admin → SIF lock/unlock.',
+                    )
+                    return redirect('core:admission_management')
+                if not (entered and check_password(entered, pwd_hash)):
+                    messages.error(request, 'Invalid SIF unlock password.')
+                    return redirect('core:admission_management')
+                setattr(ay, field_name, False)
+                ay.save(update_fields=[field_name])
+                request.session.pop(_admission_sif_unlock_session_key(ay.id, page_no), None)
+                messages.success(request, f'Admission SIF page {page_no} unlocked.')
+                return redirect('core:admission_management')
+            messages.error(request, 'Invalid lock action.')
+            return redirect('core:admission_management')
+
+    lock_ctx = _admission_management_lock_context(ay)
+    return render(
+        request,
+        'core/admission/management.html',
+        {
+            'admission_year': ay,
+            'admission_intake': ay,
+            'admission_can_manage_users': can_manage,
+            **lock_ctx,
+        },
+    )
 
 
 def _admission_drafts_queryset(user):
@@ -1389,45 +1474,8 @@ def admission_manage_users(request):
             messages.success(request, 'Common history password updated for sub-users.')
             return redirect('core:admission_manage_users')
         if action == 'set_page_lock':
-            if not AdmissionSifDraft.objects.filter(admission_year=ay, is_approved=True).exists():
-                messages.error(
-                    request,
-                    'SIF page locks apply after at least one draft is approved. Approve a draft first.',
-                )
-                return redirect('core:admission_manage_users')
-            page_raw = (request.POST.get('page_no') or '').strip()
-            mode = (request.POST.get('mode') or '').strip().lower()
-            if page_raw not in {'1', '2', '3', '4', '5'}:
-                messages.error(request, 'Select page 1–5.')
-                return redirect('core:admission_manage_users')
-            page_no = int(page_raw)
-            field_name = f'sif_page_{page_no}_locked'
-            if mode == 'lock':
-                setattr(ay, field_name, True)
-                ay.save(update_fields=[field_name])
-                _admission_clear_sif_page_session_unlock(request, ay.id, page_no)
-                messages.success(request, f'Admission SIF page {page_no} locked.')
-                return redirect('core:admission_manage_users')
-            if mode == 'unlock':
-                entered = (request.POST.get('sif_unlock_password') or '').strip()
-                pwd_hash = sif_unlock_password_hash_for_admission_intake(ay)
-                if not pwd_hash:
-                    messages.error(
-                        request,
-                        'No SIF unlock password is configured for this intake’s semester/department. '
-                        'Ask the institute super admin to set it under Admin → SIF lock/unlock.',
-                    )
-                    return redirect('core:admission_manage_users')
-                if not (entered and check_password(entered, pwd_hash)):
-                    messages.error(request, 'Invalid SIF unlock password.')
-                    return redirect('core:admission_manage_users')
-                setattr(ay, field_name, False)
-                ay.save(update_fields=[field_name])
-                request.session.pop(_admission_sif_unlock_session_key(ay.id, page_no), None)
-                messages.success(request, f'Admission SIF page {page_no} unlocked.')
-                return redirect('core:admission_manage_users')
-            messages.error(request, 'Invalid lock action.')
-            return redirect('core:admission_manage_users')
+            messages.info(request, 'Page locks are managed under Admission management.')
+            return redirect('core:admission_management')
 
         username = (request.POST.get('username') or '').strip()
         password = (request.POST.get('password') or '').strip()
@@ -1462,27 +1510,13 @@ def admission_manage_users(request):
         .select_related('user')
         .order_by('-admission_can_manage_users', 'user__username')
     )
-    has_approved_draft = AdmissionSifDraft.objects.filter(admission_year=ay, is_approved=True).exists()
-    sif_lock_pages = [
-        {'no': i, 'locked': _admission_year_page_locked(ay, i)} for i in range(1, 6)
-    ]
-    sif_unlock_password_configured = bool(sif_unlock_password_hash_for_admission_intake(ay))
     return render(
         request,
         'core/admission/manage_users.html',
         {
             'admission_year': ay,
             'admission_users': role_rows,
-            'section_count': len(ADMISSION_SIF_SECTION_KEYS),
             'history_password_set': bool((ay.subuser_history_password_hash or '').strip()),
-            'sif_page_1_locked': bool(ay.sif_page_1_locked),
-            'sif_page_2_locked': bool(ay.sif_page_2_locked),
-            'sif_page_3_locked': bool(ay.sif_page_3_locked),
-            'sif_page_4_locked': bool(ay.sif_page_4_locked),
-            'sif_page_5_locked': bool(ay.sif_page_5_locked),
-            'has_approved_draft': has_approved_draft,
-            'sif_lock_pages': sif_lock_pages,
-            'sif_unlock_password_configured': sif_unlock_password_configured,
         },
     )
 

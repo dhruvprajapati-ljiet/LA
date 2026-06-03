@@ -1808,7 +1808,7 @@ tr.sif-phone-data-row--active td.value-cell {
 {% endblock %}
 
 {% block content %}
-<div id="sif-studio-root" class="sif-studio sif-theme--{{ selected_theme_idx }}" data-sif-mode="edit">
+<div id="sif-studio-root" class="sif-studio sif-theme--{{ selected_theme_idx }}" data-sif-mode="{{ mode }}">
 <div class="sif-page-bg">
 
     <div class="sif-topbar d-flex flex-wrap justify-content-between align-items-center gap-3">
@@ -1822,19 +1822,24 @@ tr.sif-phone-data-row--active td.value-cell {
         <div class="d-flex flex-wrap align-items-center gap-2">
             <span class="sif-badge-soft"><i class="fas fa-file-lines me-1"></i>{{ sif_nav_section_count }} pages</span>
             <a href="{{ sif_list_url }}" class="btn btn-sm btn-outline-light">
-                <i class="fas fa-arrow-left me-1"></i>All students
+                <i class="fas fa-arrow-left me-1"></i>{{ sif_back_label }}
             </a>
             <div class="btn-group" role="group" aria-label="Full SIF — view in browser or PDF">
                 <a href="{{ sif_view_url }}" class="btn btn-sm btn-outline-light fw-bold" title="Read-only full SIF in the browser — same layout and order as the PDF. Jump to any section from the bar at the top." target="_blank" rel="noopener" aria-label="Open full SIF read-only view in a new tab">
                     <i class="fas fa-eye me-1" aria-hidden="true"></i>View
                 </a>
-                <a href="{{ sif_pdf_print_url }}" class="btn btn-sm btn-outline-light fw-bold" title="Opens the complete SIF PDF in a new tab. Same file as Download. Use Ctrl+P in your browser to print all pages." target="_blank" rel="noopener" aria-label="Open complete SIF PDF in a new tab to print">
-                    <i class="fas fa-print me-1" aria-hidden="true"></i>Print
+                <a href="{{ sif_pdf_print_url }}" class="btn btn-sm btn-outline-light fw-bold" title="Opens the complete SIF in a new tab for print preview. Use Ctrl+P in your browser to print all pages." target="_blank" rel="noopener" aria-label="Open complete SIF print preview in a new tab">
+                    <i class="fas fa-print me-1" aria-hidden="true"></i>Print preview
                 </a>
+                {% if sif_show_pdf_download %}
                 <a href="{{ sif_pdf_url }}" class="btn btn-sm btn-outline-light fw-bold" title="Downloads the complete SIF PDF. Same file as Print (open in new tab)." aria-label="Download complete SIF PDF">
                     <i class="fas fa-file-pdf me-1" aria-hidden="true"></i>Download PDF
                 </a>
+                {% endif %}
             </div>
+            {% if sif_read_only %}
+            <span class="badge rounded-pill sif-badge-soft"><i class="fas fa-eye me-1"></i>View only</span>
+            {% endif %}
         </div>
     </div>
 
@@ -1880,6 +1885,11 @@ tr.sif-phone-data-row--active td.value-cell {
 
     <div class="sif-panel{% if sif_admission_ditto_ui %} sif-admission-ditto{% endif %}{% if sif_layout_preset == 'personal' %} sif-preset-personal{% elif sif_layout_preset == 'mentor' %} sif-preset-mentor{% elif sif_layout_preset == 'sem_option' or sif_layout_preset == 'phone_wide' or sif_layout_preset == 'project_seminar' or sif_layout_preset == 'internship_details' or sif_layout_preset == 'placement_details' or sif_layout_preset == 'fees_data' %} sif-preset-wide-sheet{% if sif_layout_preset == 'project_seminar' or sif_layout_preset == 'internship_details' or sif_layout_preset == 'placement_details' or sif_layout_preset == 'fees_data' %} sif-preset-excel-band{% endif %}{% elif sif_layout_preset == 'hostel_grid' %} sif-preset-hostel-grid{% elif sif_layout_preset == 'mooc_family' %} sif-preset-mooc-family{% if 'mooc' in selected_section.key %} sif-mooc-course-page{% endif %}{% elif sif_layout_preset == 'home_visit_form' %} sif-preset-home-visit-form sif-preset-excel-band{% endif %}{% if sif_is_form_fit %} sif-preset-form-fit sif-preset-excel-band{% endif %}{% if sif_layout_preset == 'fees_data' or sif_layout_preset == 'mooc_family' and 'mooc' in selected_section.key %} sif-compact-form-grid{% endif %}{% if selected_section.key == '29_24_phone_call_for_less_attd_d' or selected_section.key == '30_25_phone_call_for_less_attd_u' %} sif-phone-less-page{% endif %}{% if selected_section.is_phone_merge and selected_section.merge_slug == 'poor' %} sif-phone-poor-page{% endif %}{% if selected_section.key == '37_32_apology_d' or selected_section.key == '38_33_assurance_u' %} sif-apology-assurance-page{% endif %}{% if 'mooc' in selected_section.key or 'apology' in selected_section.key or 'assurance' in selected_section.key or 'hostel_data' in selected_section.key %} sif-clean-grid-page{% endif %}">
         {% if is_page_locked and not is_page_unlocked %}
+        {% if sif_read_only %}
+        <div class="alert alert-secondary m-3 mb-0">
+            <strong>This SIF page is locked.</strong> You can view it here but cannot change any answers.
+        </div>
+        {% else %}
         <div class="alert alert-warning m-3 mb-0">
             <strong>This SIF page is locked.</strong> Enter unlock password to edit this page in current session.
         </div>
@@ -1895,6 +1905,7 @@ tr.sif-phone-data-row--active td.value-cell {
                 <button type="submit" class="btn btn-sm btn-warning">Unlock page</button>
             </div>
         </form>
+        {% endif %}
         {% endif %}
         {% if sif_admission_ditto_ui and admission_sif_form_title %}
         <div class="sif-official-masthead sif-official-masthead--ditto">
@@ -1938,7 +1949,7 @@ tr.sif-phone-data-row--active td.value-cell {
             {% if signature_save_url or photo_save_url %}
             <p class="small text-muted px-3 mb-2">Upload passport photos (any image format; each file must be 100 KB or smaller) and draw signatures on this page. Both appear in print and PDF download.</p>
             {% elif not sif_signatures_editable %}
-            <p class="small text-muted px-3 mb-2">Photos and signatures from admission are shown below. Unlock this page to add or change them.</p>
+            <p class="small text-muted px-3 mb-2">{% if sif_read_only %}Photos and signatures are shown below (view only).{% else %}Photos and signatures from admission are shown below. Unlock this page to add or change them.{% endif %}</p>
             {% endif %}
             {% endif %}
             {% if sif_admission_ditto_ui %}
@@ -2027,7 +2038,7 @@ tr.sif-phone-data-row--active td.value-cell {
                                     {% if sif_layout_preset == 'mooc_family' and 'mooc' in selected_section.key and cell.c == 9 %}
                                     <input type="url" name="field_{% firstof cell.form_name cell.key %}" value="{{ cell.value }}"
                                            class="form-control" maxlength="2048" autocomplete="off" inputmode="url"
-                                           {% if is_page_locked and not is_page_unlocked %}readonly{% endif %}
+                                           {% if sif_read_only or is_page_locked and not is_page_unlocked %}readonly{% endif %}
                                            placeholder="https://…"
                                            aria-label="Field {% firstof cell.form_name cell.key %}">
                                     {% with href=cell.value|sif_external_http_url %}
@@ -2039,7 +2050,7 @@ tr.sif-phone-data-row--active td.value-cell {
                                     <input type="text" name="field_{% firstof cell.form_name cell.key %}" id="id_field_{% firstof cell.form_name cell.key %}" value="{{ cell.value }}"
                                            class="form-control{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}" maxlength="{% if cell.key in aadhar_field_keys or cell.key in abc_field_keys %}12{% elif cell.key in mobile10_field_keys %}10{% elif cell.key in pin6_field_keys %}6{% else %}500{% endif %}" autocomplete="off"
                                            {% if cell.required %}required{% endif %}
-                                           {% if is_page_locked and not is_page_unlocked %}readonly{% endif %}
+                                           {% if sif_read_only or is_page_locked and not is_page_unlocked %}readonly{% endif %}
                                            {% if cell.key in aadhar_field_keys %}pattern="\d{12}" inputmode="numeric" title="Aadhar number must be exactly 12 digits." data-validate="aadhar"{% elif cell.key in abc_field_keys %}pattern="\d{12}" inputmode="numeric" title="Student's ABC ID must be exactly 12 digits." data-validate="abc12"{% elif cell.key in mobile10_field_keys %}pattern="\d{10}" inputmode="numeric" title="Mobile number must be exactly 10 digits." data-validate="mobile10"{% elif cell.key in pin6_field_keys %}pattern="\d{6}" inputmode="numeric" title="PIN code must be exactly 6 digits." data-validate="pin6"{% endif %}
                                            aria-label="Field {% firstof cell.form_name cell.key %}">
                                     {% if field_error_map and cell.key in field_error_map %}
@@ -2059,6 +2070,7 @@ tr.sif-phone-data-row--active td.value-cell {
                     </tbody>
                 </table>
             </div>
+            {% if not sif_read_only %}
             <div class="sif-action-bar">
                 {% if not is_page_locked or is_page_unlocked %}
                 <button type="submit" name="action" value="save" class="btn btn-primary px-4">
@@ -2085,12 +2097,17 @@ tr.sif-phone-data-row--active td.value-cell {
                 </button>
                 {% endif %}
             </div>
+            {% endif %}
         </form>
     </div>
 
     <p class="sif-foot-note mb-0">
         <i class="fas fa-circle-info me-1"></i>
+        {% if sif_read_only %}
+        Read-only view — use <strong>Jump to page</strong> or the card grid to browse every sheet. Open <strong>View</strong> or <strong>Print preview</strong> above for the complete form.
+        {% else %}
         There is no auto-save — click <strong>Save this page</strong> to persist changes. {% if selected_section.is_phone_merge %}This combined phone-call section updates every underlying workbook sheet; use the page navigator for ten rows at a time.{% else %}Saving only updates the current sheet.{% endif %} Use <strong>Jump to page</strong> or the card grid to switch sheets.
+        {% endif %}
     </p>
 
 </div>

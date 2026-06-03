@@ -315,6 +315,9 @@ def _resolve_target_faculty(
     return None
 
 
+FACULTY_PROFILE_PHOTO_MAX_BYTES = 200 * 1024
+FACULTY_PROFILE_PHOTO_ACCEPT = ('image/jpeg', 'image/png', 'image/webp', 'image/gif')
+
 FACULTY_PROFILE_SAVE_FIELDS = (
     'full_name',
     'short_name',
@@ -347,6 +350,40 @@ def _can_upload_profile_excel(request) -> bool:
     if not user_can_admin(request) or user_can_faculty(request):
         return False
     return is_super_admin(request) or is_semester_super_admin(request) or is_hod(request)
+
+
+def _profile_photo_storage_faculty(faculty: Faculty) -> Faculty:
+    return portal_faculty_root(faculty)
+
+
+def _faculty_profile_photo_context(faculty: Faculty) -> tuple[Faculty, str]:
+    """Fresh DB row for the login-owning faculty + absolute-safe photo URL for templates."""
+    root = _profile_photo_storage_faculty(faculty)
+    if not root:
+        return faculty, ''
+    fresh = Faculty.objects.only('id', 'profile_photo', 'full_name', 'short_name').get(pk=root.pk)
+    url = ''
+    if fresh.profile_photo and fresh.profile_photo.name:
+        url = fresh.profile_photo.url
+    return fresh, url
+
+
+def validate_faculty_profile_photo(uploaded_file) -> str | None:
+    """Return error message or None if OK."""
+    if not uploaded_file:
+        return 'Choose a photo file to upload.'
+    size = int(getattr(uploaded_file, 'size', 0) or 0)
+    if size > FACULTY_PROFILE_PHOTO_MAX_BYTES:
+        return 'Photo must be 200 KB or smaller.'
+    if size < 1:
+        return 'Photo file is empty.'
+    content_type = (getattr(uploaded_file, 'content_type', None) or '').strip().lower()
+    if content_type and content_type not in FACULTY_PROFILE_PHOTO_ACCEPT:
+        return 'Upload a JPEG, PNG, or WebP image.'
+    name = (getattr(uploaded_file, 'name', '') or '').lower()
+    if name and not name.endswith(('.jpg', '.jpeg', '.png', '.webp', '.gif')):
+        return 'Upload a JPEG, PNG, or WebP image.'
+    return None
 
 
 def _can_edit_profile(request, faculty: Faculty) -> bool:
@@ -514,19 +551,47 @@ def faculty_profile(request, pk=None):
             },
         )
 
-    if request.method == 'POST' and (request.POST.get('action') or '').strip() == 'save_profile':
-        if not _can_edit_profile(request, target):
-            return HttpResponseForbidden('You cannot edit this profile.')
-        data = _parse_profile_post(request, target)
-        if not data['full_name']:
-            messages.error(request, 'Full name is required.')
-        else:
-            for field in FACULTY_PROFILE_SAVE_FIELDS:
-                setattr(target, field, data[field])
-            target.short_name = data['short_name'] or target.short_name
-            target.save(update_fields=list(FACULTY_PROFILE_SAVE_FIELDS))
-            messages.success(request, 'Profile saved successfully.')
-        return redirect(_profile_redirect_url(request, target, profile_scope))
+    if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip()
+        if action == 'save_profile':
+            if not _can_edit_profile(request, target):
+                return HttpResponseForbidden('You cannot edit this profile.')
+            data = _parse_profile_post(request, target)
+            if not data['full_name']:
+                messages.error(request, 'Full name is required.')
+            else:
+                for field in FACULTY_PROFILE_SAVE_FIELDS:
+                    setattr(target, field, data[field])
+                target.short_name = data['short_name'] or target.short_name
+                target.save(update_fields=list(FACULTY_PROFILE_SAVE_FIELDS))
+                messages.success(request, 'Profile saved successfully.')
+            return redirect(_profile_redirect_url(request, target, profile_scope))
+        if action == 'upload_profile_photo':
+            if not _can_edit_profile(request, target):
+                return HttpResponseForbidden('You cannot edit this profile.')
+            store = _profile_photo_storage_faculty(target)
+            uploaded = request.FILES.get('profile_photo')
+            err = validate_faculty_profile_photo(uploaded)
+            if err:
+                messages.error(request, err)
+            else:
+                if store.profile_photo:
+                    store.profile_photo.delete(save=False)
+                store.profile_photo = uploaded
+                store.save(update_fields=['profile_photo'])
+                store.refresh_from_db(fields=['profile_photo'])
+                messages.success(request, 'Profile photo updated.')
+            return redirect(_profile_redirect_url(request, target, profile_scope))
+        if action == 'remove_profile_photo':
+            if not _can_edit_profile(request, target):
+                return HttpResponseForbidden('You cannot edit this profile.')
+            store = _profile_photo_storage_faculty(target)
+            if store.profile_photo:
+                store.profile_photo.delete(save=True)
+                messages.success(request, 'Profile photo removed.')
+            else:
+                messages.info(request, 'No profile photo to remove.')
+            return redirect(_profile_redirect_url(request, target, profile_scope))
 
     faculty_choices = []
     if mode == 'admin' and profile_scope:
@@ -535,6 +600,8 @@ def faculty_profile(request, pk=None):
     display_department = department or target.department
     if profile_scope and profile_scope.get('all_departments'):
         display_department = None
+
+    photo_faculty, profile_photo_url = _faculty_profile_photo_context(target)
 
     return render(
         request,
@@ -556,6 +623,9 @@ def faculty_profile(request, pk=None):
             'can_upload_profile_excel': _can_upload_profile_excel(request),
             'profile_excel_template_url': reverse('core:faculty_profile_excel_template'),
             'profile_excel_upload_url': _profile_excel_upload_url(request, profile_scope),
+            'profile_photo_faculty': photo_faculty,
+            'profile_photo_url': profile_photo_url,
+            'profile_photo_max_kb': FACULTY_PROFILE_PHOTO_MAX_BYTES // 1024,
         },
     )
 

@@ -36,36 +36,11 @@
             <button type="submit" class="btn btn-outline-primary"><i class="fas fa-shield-alt me-1"></i>Set password</button>
         </form>
     </div>
-    <div class="card-header" id="sif-first-five-locks">Approved SIF — first five pages (lock / unlock)</div>
     <div class="card-body p-4 border-bottom">
-        <p class="small text-muted mb-3">
-            These locks apply only <strong>after at least one draft is approved</strong>. The same status is used in the main portal (mentor / HOD SIF) for students matched by merit on the first five workbook pages. Semester super admin / super admin can also change these pages under <strong>Admin → SIF lock/unlock</strong> (semester scope); intake flags stay in sync.
-            Unlocking a page here uses the <strong>same SIF unlock password</strong> as Admin → SIF lock/unlock (institute common password, or optional semester/department override for your approved draft’s semester/department), not the history password.
+        <p class="small text-muted mb-0">
+            SIF title and first-five page locks are on
+            <a href="{% url 'core:admission_management' %}">Admission management</a>.
         </p>
-        {% if has_approved_draft and not sif_unlock_password_configured %}
-        <div class="alert alert-warning py-2 small mb-3">
-            No SIF unlock password is configured yet. Super admin must set the <strong>common SIF unlock password</strong> under <strong>Admin → SIF lock/unlock</strong> (optional semester or department overrides apply when drafts have a department).
-        </div>
-        {% endif %}
-        {% if not has_approved_draft %}
-        <div class="alert alert-info mb-0">
-            Approve at least one draft from <a href="{% url 'core:admission_dashboard' %}">History</a> before you can change page locks.
-        </div>
-        {% else %}
-        {% for lp in sif_lock_pages %}
-        <form method="post" class="mb-3 pb-3 {% if not forloop.last %}border-bottom{% endif %}">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="set_page_lock">
-            <input type="hidden" name="page_no" value="{{ lp.no }}">
-            <div class="d-flex flex-wrap align-items-center gap-2 adm-mobile-stack">
-                <span class="badge {% if lp.locked %}bg-danger{% else %}bg-success{% endif %}">Page {{ lp.no }} {% if lp.locked %}Locked{% else %}Unlocked{% endif %}</span>
-                <button type="submit" name="mode" value="lock" class="btn btn-sm btn-outline-danger">Lock</button>
-                <input type="password" name="sif_unlock_password" class="form-control form-control-sm" style="max-width:240px;" placeholder="SIF unlock password" autocomplete="off">
-                <button type="submit" name="mode" value="unlock" class="btn btn-sm btn-outline-success">Unlock</button>
-            </div>
-        </form>
-        {% endfor %}
-        {% endif %}
     </div>
     <div class="card-header">Create user</div>
     <div class="card-body p-4">

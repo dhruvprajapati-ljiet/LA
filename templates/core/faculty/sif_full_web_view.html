@@ -145,7 +145,7 @@
 </head>
 <body class="sif-full-web-view">
 <header class="sif-web-view-bar" aria-label="SIF full view controls">
-    <a href="{{ sif_detail_back_url }}"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Back to editor</a>
+    <a href="{{ sif_detail_back_url }}"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> {{ sif_full_view_back_label|default:"Back to editor" }}</a>
     <label for="sif-view-jump">Jump to section
         <select id="sif-view-jump" aria-label="Jump to SIF section">
             <option value="">— Choose —</option>
@@ -155,10 +155,12 @@
         </select>
     </label>
     <span style="flex:1"></span>
-    <a href="{{ sif_pdf_print_url }}" target="_blank" rel="noopener">Print PDF</a>
+    <a href="{{ sif_pdf_print_url }}" target="_blank" rel="noopener">Print preview</a>
+    {% if sif_show_pdf_download %}
     <a href="{{ sif_pdf_url }}">Download PDF</a>
+    {% endif %}
 </header>
-<p class="sif-web-view-hint">Read-only preview — same layout and ordering as print / download. Use the list above to jump; scroll for the full form.</p>
+<p class="sif-web-view-hint">Read-only preview — same layout and ordering as print. Use the list above to jump; scroll for the full form.</p>
 
 <section class="sif-web-view-portrait" aria-label="Portrait pages (workbook 1–4)">
     <div class="sif-web-view-portrait-inner">

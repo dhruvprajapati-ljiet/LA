@@ -1,0 +1,149 @@
+{% extends 'core/admission/base.html' %}
+{% block title %}Admission management · {{ admission_year.name }}{% endblock %}
+{% block content %}
+<style>
+.adm-mgmt-hero { margin-bottom: 1.5rem; }
+.adm-mgmt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem; margin-bottom: 1.5rem; }
+.adm-mgmt-card { border-radius: 12px; overflow: hidden; }
+.adm-mgmt-card .card-header { font-weight: 600; letter-spacing: 0.02em; }
+.adm-mgmt-title-preview {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+    color: #f8fafc;
+    border-radius: 10px;
+    padding: 1rem 1.15rem;
+    font-size: 1.05rem;
+    font-weight: 600;
+    line-height: 1.45;
+    margin-bottom: 1rem;
+    border: 1px solid rgba(248, 250, 252, 0.12);
+}
+.adm-mgmt-lock-row { border-bottom: 1px solid rgba(0,0,0,0.06); padding-bottom: 1rem; margin-bottom: 1rem; }
+.adm-mgmt-lock-row:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+.adm-mgmt-quick-link {
+    display: flex; align-items: center; gap: 0.75rem;
+    padding: 0.85rem 1rem; border-radius: 10px;
+    text-decoration: none; color: inherit;
+    border: 1px solid rgba(0,0,0,0.08);
+    transition: background 0.2s, border-color 0.2s;
+}
+.adm-mgmt-quick-link:hover { background: #f1f5f9; border-color: #94a3b8; color: inherit; }
+.adm-mgmt-quick-link i { width: 1.25rem; text-align: center; color: #475569; }
+</style>
+
+<div class="adm-hero adm-mgmt-hero">
+    <div>
+        <h1 class="page-title"><i class="fas fa-sliders-h me-2"></i>Admission management</h1>
+        <p class="page-subtitle mb-0">
+            Intake: <strong>{{ admission_year.name }}</strong> — SIF title, first-five page locks, and shortcuts.
+        </p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'core:admission_dashboard' %}" class="btn btn-sm adm-btn-ghost-light"><i class="fas fa-list me-1"></i>History</a>
+        {% if admission_can_manage_users %}
+        <a href="{% url 'core:admission_draft_new' %}" class="adm-btn-cta"><i class="fas fa-plus"></i>New draft</a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="adm-mgmt-grid">
+    <div class="card adm-card adm-mgmt-card">
+        <div class="card-header"><i class="fas fa-heading me-2"></i>SIF title</div>
+        <div class="card-body p-4">
+            <p class="small text-muted mb-3">
+                Admission type and batch years shown on every SIF draft, print preview, and PDF for this intake.
+            </p>
+            {% if sif_title_configured %}
+            <div class="adm-mgmt-title-preview">{{ sif_title_display }}</div>
+            {% else %}
+            <div class="alert alert-warning py-2 small mb-3">Not configured — forms show <code>20__</code> placeholders until start and end years are set.</div>
+            {% endif %}
+            {% if admission_can_manage_users %}
+            <form method="post" action="{% url 'core:admission_save_sif_batch_year' %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <label class="form-label fw-semibold" for="mgmtSifAdmissionType">Admission type</label>
+                <select id="mgmtSifAdmissionType" name="sif_admission_type" class="form-select mb-3">
+                    <option value="regular"{% if admission_year.sif_admission_type != 'd2d' %} selected{% endif %}>Regular</option>
+                    <option value="d2d"{% if admission_year.sif_admission_type == 'd2d' %} selected{% endif %}>D2D</option>
+                </select>
+                <label class="form-label fw-semibold" for="mgmtSifBatchStartYear">Start year</label>
+                <input type="text" id="mgmtSifBatchStartYear" name="sif_batch_start_year" class="form-control mb-3" maxlength="4" inputmode="numeric" pattern="\d{0,4}" placeholder="20__" value="{{ admission_year.sif_batch_year }}">
+                <label class="form-label fw-semibold" for="mgmtSifBatchEndYear">End year</label>
+                <input type="text" id="mgmtSifBatchEndYear" name="sif_batch_end_year" class="form-control mb-3" maxlength="4" inputmode="numeric" pattern="\d{0,4}" placeholder="20__" value="{{ admission_year.sif_batch_end_year }}">
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i>Save SIF title</button>
+            </form>
+            {% else %}
+            <p class="mb-0">
+                <strong>{% if admission_year.sif_admission_type == 'd2d' %}D2D{% else %}Regular{% endif %} Batch</strong>
+                {{ admission_year.sif_batch_year|default:"20__" }} – {{ admission_year.sif_batch_end_year|default:"20__" }}
+            </p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card adm-card adm-mgmt-card">
+        <div class="card-header"><i class="fas fa-link me-2"></i>Quick links</div>
+        <div class="card-body p-4 d-flex flex-column gap-2">
+            <a href="{% url 'core:admission_dashboard' %}" class="adm-mgmt-quick-link">
+                <i class="fas fa-clipboard-list"></i>
+                <span><strong>History</strong><br><span class="small text-muted">All SIF drafts</span></span>
+            </a>
+            {% if admission_can_manage_users %}
+            <a href="{% url 'core:admission_required_fields_settings' %}" class="adm-mgmt-quick-link">
+                <i class="fas fa-asterisk"></i>
+                <span><strong>Required fields</strong><br><span class="small text-muted">Mandatory SIF fields</span></span>
+            </a>
+            <a href="{% url 'core:admission_manage_users' %}" class="adm-mgmt-quick-link">
+                <i class="fas fa-user-plus"></i>
+                <span><strong>Manage users</strong><br><span class="small text-muted">Sub-users &amp; history password</span></span>
+            </a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="card adm-card adm-mgmt-card mb-4" id="sif-first-five-locks">
+    <div class="card-header"><i class="fas fa-lock me-2"></i>SIF first five pages — lock / unlock</div>
+    <div class="card-body p-4">
+        <p class="small text-muted mb-3">
+            Locks apply only <strong>after at least one draft is approved</strong>. The same status is used in the main portal (mentor / HOD SIF) for students matched by merit on the first five workbook pages.
+            Unlocking uses the <strong>SIF unlock password</strong> from Admin → SIF lock/unlock (not the sub-user history password).
+        </p>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            {% for lp in sif_lock_pages %}
+            <span class="badge rounded-pill px-3 py-2 {% if lp.locked %}bg-danger{% else %}bg-success{% endif %}">
+                Page {{ lp.no }} — {% if lp.locked %}Locked{% else %}Open{% endif %}
+            </span>
+            {% endfor %}
+        </div>
+        {% if admission_can_manage_users %}
+        {% if has_approved_draft and not sif_unlock_password_configured %}
+        <div class="alert alert-warning py-2 small mb-3">
+            No SIF unlock password is configured yet. Super admin must set it under <strong>Admin → SIF lock/unlock</strong>.
+        </div>
+        {% endif %}
+        {% if not has_approved_draft %}
+        <div class="alert alert-info mb-0">
+            Approve at least one draft from <a href="{% url 'core:admission_dashboard' %}">History</a> before you can change page locks.
+        </div>
+        {% else %}
+        {% for lp in sif_lock_pages %}
+        <form method="post" class="adm-mgmt-lock-row">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="set_page_lock">
+            <input type="hidden" name="page_no" value="{{ lp.no }}">
+            <div class="d-flex flex-wrap align-items-center gap-2 adm-mobile-stack">
+                <span class="badge {% if lp.locked %}bg-danger{% else %}bg-success{% endif %}">Page {{ lp.no }} {% if lp.locked %}Locked{% else %}Unlocked{% endif %}</span>
+                <button type="submit" name="mode" value="lock" class="btn btn-sm btn-outline-danger">Lock</button>
+                <input type="password" name="sif_unlock_password" class="form-control form-control-sm" style="max-width:240px;" placeholder="SIF unlock password" autocomplete="off">
+                <button type="submit" name="mode" value="unlock" class="btn btn-sm btn-outline-success">Unlock</button>
+            </div>
+        </form>
+        {% endfor %}
+        {% endif %}
+        {% else %}
+        <p class="small text-muted mb-0">Only the main intake login can change page locks. Status above is read-only for your account.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
