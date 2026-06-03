@@ -247,9 +247,7 @@
             word-wrap: break-word;
             overflow-wrap: anywhere;
         }
-        table.sif:not(.sif-print-personal) td {
-            vertical-align: top;
-        }
+        /* xhtml2pdf cannot parse :not() — personal pages set middle below; mentor sets top below. */
         table.sif .label-cell { background: #e8e8e8; font-weight: 700; color: #000; }
         table.sif.sif-print-personal td.label-cell.sif-print-form-title-row,
         table.sif.sif-print-personal td.sif-print-form-title-row,

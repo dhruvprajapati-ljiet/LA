@@ -89,7 +89,7 @@ def sif_html_to_pdf_bytes(html: str) -> tuple[bytes | None, int]:
 # changes in a way that should invalidate already-cached PDFs even if no
 # StudentSifRecord rows have been touched. (e.g. a CSS tweak in
 # `sif_full_pdf.html` affecting layout.)
-SIF_PDF_CACHE_VERSION = '2026-06-03-v38-personal-valign-sig-plain'
+SIF_PDF_CACHE_VERSION = '2026-06-03-v39-fix-css-not-selector'
 
 # Keep cached PDFs around for a week. Per-student records are usually edited
 # infrequently, and the cache key already changes on any edit (max-updated-at
