@@ -133,6 +133,16 @@
             margin-top: 4px;
             color: #333;
         }
+        .sif-photo-strip .sif-photo-frame-cell img.sif-passport-photo-img {
+            width: 100% !important;
+            height: 100% !important;
+            max-width: 31mm !important;
+            max-height: 41mm !important;
+            display: block !important;
+            margin: 0 auto !important;
+            object-fit: contain !important;
+            padding: 0 !important;
+        }
         .sif-photo-strip td.sif-photo-sign-slot {
             padding: 2mm 0 0 !important;
             vertical-align: top !important;
@@ -176,8 +186,7 @@
             margin: 0 auto !important;
             object-fit: contain !important;
             object-position: center bottom !important;
-            filter: contrast(320%) brightness(0.35) !important;
-            -webkit-filter: contrast(320%) brightness(0.35) !important;
+            background: #fff !important;
         }
 
         table.sif {

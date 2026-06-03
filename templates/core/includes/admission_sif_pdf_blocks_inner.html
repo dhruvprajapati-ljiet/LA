@@ -35,7 +35,11 @@ Expects: admission_sif_form_title, blocks, admission_sif_page_total (merit/name/
             <td class="sif-photo-slot" width="25%">
                 <table class="sif-photo-frame-wrap" cellspacing="0" cellpadding="0">
                 <tbody><tr><td class="sif-photo-frame-cell">
+                    {% if admission_photos.father %}
+                    <img class="sif-passport-photo-img" src="{{ admission_photos.father }}" alt="Father photograph"/>
+                    {% else %}
                     Father<span class="sif-photo-hint">Affix passport photograph<br>35 × 45 mm</span>
+                    {% endif %}
                 </td></tr></tbody>
                 </table>
             </td>
@@ -43,7 +47,11 @@ Expects: admission_sif_form_title, blocks, admission_sif_page_total (merit/name/
             <td class="sif-photo-slot" width="25%">
                 <table class="sif-photo-frame-wrap" cellspacing="0" cellpadding="0">
                 <tbody><tr><td class="sif-photo-frame-cell">
+                    {% if admission_photos.mother %}
+                    <img class="sif-passport-photo-img" src="{{ admission_photos.mother }}" alt="Mother photograph"/>
+                    {% else %}
                     Mother<span class="sif-photo-hint">Affix passport photograph<br>35 × 45 mm</span>
+                    {% endif %}
                 </td></tr></tbody>
                 </table>
             </td>
@@ -51,7 +59,11 @@ Expects: admission_sif_form_title, blocks, admission_sif_page_total (merit/name/
             <td class="sif-photo-slot" width="25%">
                 <table class="sif-photo-frame-wrap" cellspacing="0" cellpadding="0">
                 <tbody><tr><td class="sif-photo-frame-cell">
+                    {% if admission_photos.student %}
+                    <img class="sif-passport-photo-img" src="{{ admission_photos.student }}" alt="Student photograph"/>
+                    {% else %}
                     Student<span class="sif-photo-hint">Affix passport photograph<br>35 × 45 mm</span>
+                    {% endif %}
                 </td></tr></tbody>
                 </table>
             </td>

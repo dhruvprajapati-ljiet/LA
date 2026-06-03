@@ -1,0 +1,24 @@
+{# Page 7 (E-SIGN) passport photo upload cards. #}
+<div class="adm-photo-page7-section px-3 pb-2">
+    <h3 class="h6 fw-bold text-secondary text-uppercase mb-2 mt-1">Passport photographs</h3>
+    <p class="small text-muted mb-3">Any image format. Each file you select must be <strong>100 KB or smaller</strong> — larger files are rejected (not compressed). Photos appear on Page 1, print preview, and PDF (35 × 45 mm frame).</p>
+    <p id="adm-photo-progress-text" class="small fw-semibold text-secondary mb-2">{{ photos_filled_count|default:0 }} / 3 photos saved</p>
+    <div class="adm-photo-page7-grid">
+        {% for card in photo_cards %}
+        <div class="adm-photo-card {% if card.has_photo %}is-done{% endif %}" data-adm-photo-card="{{ card.role }}">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <strong>{{ card.label }}</strong>
+                <span class="badge adm-photo-card__status {% if card.has_photo %}bg-success{% else %}bg-secondary{% endif %}">{% if card.has_photo %}Saved{% else %}Pending{% endif %}</span>
+            </div>
+            <div class="adm-photo-card__thumb" data-adm-photo-card-thumb="{{ card.role }}">
+                {% if card.has_photo %}<img src="{{ card.data_url }}" alt="">{% else %}<span class="text-muted small">No photo</span>{% endif %}
+            </div>
+            <input type="file" class="adm-photo-file-input" accept="image/*" data-adm-photo-input="{{ card.role }}" hidden>
+            <button type="button" class="btn btn-sm adm-photo-action-btn{% if card.has_photo %} is-saved{% endif %}" data-adm-photo-open="{{ card.role }}">{% if card.has_photo %}Replace photo{% else %}Upload photo{% endif %}</button>
+            {% if card.has_photo %}
+            <button type="button" class="btn btn-sm btn-link text-danger px-0 mt-1" data-adm-photo-remove="{{ card.role }}">Remove</button>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+</div>

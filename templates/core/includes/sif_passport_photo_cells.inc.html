@@ -1,0 +1,25 @@
+{# Passport photo cells — father / mother / student (Page 1 strip). #}
+{% load sif_tags %}
+<tr class="adm-photo-row">
+    <td class="adm-photo-cell">
+        <div class="adm-photo-frame{% if admission_photos.father %} has-photo{% endif %}" data-adm-photo-preview="father">
+            {% if admission_photos.father %}<img src="{{ admission_photos.father }}" alt="Father photograph">{% else %}<span class="adm-photo-placeholder">Father<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></span>{% endif %}
+        </div>
+        <input type="file" class="adm-photo-file-input" accept="image/*" data-adm-photo-input="father" hidden>
+        <button type="button" class="btn btn-sm adm-photo-action-btn{% if admission_photos.father %} is-saved{% endif %}" data-adm-photo-open="father"{% if photo_upload_disabled %} disabled title="Unlock this page to upload photos"{% endif %}>{% if admission_photos.father %}Replace photo{% else %}Upload photo{% endif %}</button>
+    </td>
+    <td class="adm-photo-cell">
+        <div class="adm-photo-frame{% if admission_photos.mother %} has-photo{% endif %}" data-adm-photo-preview="mother">
+            {% if admission_photos.mother %}<img src="{{ admission_photos.mother }}" alt="Mother photograph">{% else %}<span class="adm-photo-placeholder">Mother<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></span>{% endif %}
+        </div>
+        <input type="file" class="adm-photo-file-input" accept="image/*" data-adm-photo-input="mother" hidden>
+        <button type="button" class="btn btn-sm adm-photo-action-btn{% if admission_photos.mother %} is-saved{% endif %}" data-adm-photo-open="mother"{% if photo_upload_disabled %} disabled title="Unlock this page to upload photos"{% endif %}>{% if admission_photos.mother %}Replace photo{% else %}Upload photo{% endif %}</button>
+    </td>
+    <td class="adm-photo-cell">
+        <div class="adm-photo-frame{% if admission_photos.student %} has-photo{% endif %}" data-adm-photo-preview="student">
+            {% if admission_photos.student %}<img src="{{ admission_photos.student }}" alt="Student photograph">{% else %}<span class="adm-photo-placeholder">Student<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></span>{% endif %}
+        </div>
+        <input type="file" class="adm-photo-file-input" accept="image/*" data-adm-photo-input="student" hidden>
+        <button type="button" class="btn btn-sm adm-photo-action-btn{% if admission_photos.student %} is-saved{% endif %}" data-adm-photo-open="student"{% if photo_upload_disabled %} disabled title="Unlock this page to upload photos"{% endif %}>{% if admission_photos.student %}Replace photo{% else %}Upload photo{% endif %}</button>
+    </td>
+</tr>

@@ -99,14 +99,52 @@
     width: 33.33%;
     border: 2px dashed #0f172a;
     min-height: 140px;
-    height: 46mm;
     text-align: center;
-    vertical-align: middle;
+    vertical-align: top;
     font-size: 0.85rem;
     font-weight: 800;
     background: #fafafa;
     padding: 0.5rem;
 }
+.adm-photo-frame {
+    width: 100%;
+    max-width: 35mm;
+    aspect-ratio: 35 / 45;
+    margin: 0 auto 0.4rem;
+    border: 1px solid #000;
+    background: #fff;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.adm-photo-frame img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.adm-photo-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 0.25rem;
+}
+.adm-photo-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    font-weight: 600;
+    font-size: 0.82rem;
+    color: #fff !important;
+    background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%) !important;
+    border: none !important;
+    border-radius: 8px;
+    padding: 0.45rem 0.65rem;
+    min-height: 2.1rem;
+}
+.adm-photo-action-btn.is-saved {
+    background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%) !important;
+}
+.adm-photo-action-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .admission-photo-strip .sif-photo-hint {
     display: block;
     font-size: 0.65rem;
@@ -141,7 +179,7 @@
     max-height: none;
     object-fit: contain;
     object-position: center bottom;
-    filter: contrast(280%) brightness(0.35);
+    background: #fff;
 }
 .adm-sig-action-btn {
     display: inline-flex;
@@ -1881,17 +1919,13 @@ tr.sif-phone-data-row--active td.value-cell {
             <input type="hidden" name="section_key" value="{{ selected_section.key }}">
             {% if show_admission_photo_placeholder %}
             <table class="admission-photo-strip" aria-label="Passport photographs and signatures">
-                <tr>
-                    <td>Father<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
-                    <td>Mother<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
-                    <td>Student<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
-                </tr>
+                {% include "core/includes/sif_passport_photo_cells.inc.html" %}
                 {% include "core/includes/sif_signature_photo_strip.inc.html" %}
             </table>
-            {% if signature_save_url %}
-            <p class="small text-muted px-3 mb-2">Draw each signature on this page; saved copies appear in print and PDF download.</p>
+            {% if signature_save_url or photo_save_url %}
+            <p class="small text-muted px-3 mb-2">Upload passport photos (any image format; each file must be 100 KB or smaller) and draw signatures on this page. Both appear in print and PDF download.</p>
             {% elif not sif_signatures_editable %}
-            <p class="small text-muted px-3 mb-2">Signatures from admission are shown below. Unlock this page to add or change them.</p>
+            <p class="small text-muted px-3 mb-2">Photos and signatures from admission are shown below. Unlock this page to add or change them.</p>
             {% endif %}
             {% endif %}
             {% if sif_admission_ditto_ui %}
@@ -1990,10 +2024,10 @@ tr.sif-phone-data-row--active td.value-cell {
                                     {% endwith %}
                                     {% else %}
                                     <input type="text" name="field_{% firstof cell.form_name cell.key %}" id="id_field_{% firstof cell.form_name cell.key %}" value="{{ cell.value }}"
-                                           class="form-control{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}" maxlength="{% if cell.key in aadhar_field_keys or cell.key in abc_field_keys %}12{% elif cell.key in mobile10_field_keys %}10{% else %}500{% endif %}" autocomplete="off"
+                                           class="form-control{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}" maxlength="{% if cell.key in aadhar_field_keys or cell.key in abc_field_keys %}12{% elif cell.key in mobile10_field_keys %}10{% elif cell.key in pin6_field_keys %}6{% else %}500{% endif %}" autocomplete="off"
                                            {% if cell.required %}required{% endif %}
                                            {% if is_page_locked and not is_page_unlocked %}readonly{% endif %}
-                                           {% if cell.key in aadhar_field_keys %}pattern="\d{12}" inputmode="numeric" title="Aadhar number must be exactly 12 digits." data-validate="aadhar"{% elif cell.key in abc_field_keys %}pattern="\d{12}" inputmode="numeric" title="Student's ABC ID must be exactly 12 digits." data-validate="abc12"{% elif cell.key in mobile10_field_keys %}pattern="\d{10}" inputmode="numeric" title="Mobile number must be exactly 10 digits." data-validate="mobile10"{% endif %}
+                                           {% if cell.key in aadhar_field_keys %}pattern="\d{12}" inputmode="numeric" title="Aadhar number must be exactly 12 digits." data-validate="aadhar"{% elif cell.key in abc_field_keys %}pattern="\d{12}" inputmode="numeric" title="Student's ABC ID must be exactly 12 digits." data-validate="abc12"{% elif cell.key in mobile10_field_keys %}pattern="\d{10}" inputmode="numeric" title="Mobile number must be exactly 10 digits." data-validate="mobile10"{% elif cell.key in pin6_field_keys %}pattern="\d{6}" inputmode="numeric" title="PIN code must be exactly 6 digits." data-validate="pin6"{% endif %}
                                            aria-label="Field {% firstof cell.form_name cell.key %}">
                                     {% if field_error_map and cell.key in field_error_map %}
                                     <div class="sif-inline-error text-danger small mt-1" style="display:block;">{{ field_error_map|get_item:cell.key }}</div>
@@ -2053,6 +2087,7 @@ tr.sif-phone-data-row--active td.value-cell {
     var MSG_AADHAR = 'Aadhar number must be exactly 12 digits.';
     var MSG_ABC = "Student's ABC ID must be exactly 12 digits.";
     var MSG_MOBILE = 'Mobile number must be exactly 10 digits.';
+    var MSG_PIN = 'PIN code must be exactly 6 digits.';
     var MSG_DOB = 'Date of birth must be dd-Mon-yyyy (e.g. 09-Sept-1998).';
     var REQ_FIELD_MSG = 'This field is required.';
     var selectedSectionKey = '{{ selected_section.key|escapejs }}';
@@ -2227,5 +2262,9 @@ tr.sif-phone-data-row--active td.value-cell {
 {{ admission_signatures|json_script:"adm-sig-initial-json" }}
 {% include "core/includes/admission_sif_signature_capture.inc.html" %}
 <script>{% include "core/includes/admission_sif_signatures.js.inc" %}</script>
+{% endif %}
+{% if photo_save_url %}
+{{ admission_photos|json_script:"adm-photo-initial-json" }}
+<script>{% include "core/includes/admission_sif_photos.js.inc" %}</script>
 {% endif %}
 {% endblock %}

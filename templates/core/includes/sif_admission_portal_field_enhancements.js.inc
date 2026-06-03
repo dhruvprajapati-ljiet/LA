@@ -518,11 +518,13 @@
         if (mode === 'aadhar') { return MSG_AADHAR; }
         if (mode === 'abc12') { return MSG_ABC; }
         if (mode === 'mobile10') { return MSG_MOBILE; }
+        if (mode === 'pin6') { return MSG_PIN; }
         return '';
     };
     var digitValidationNeed = function (mode) {
         if (mode === 'aadhar' || mode === 'abc12') { return 12; }
         if (mode === 'mobile10') { return 10; }
+        if (mode === 'pin6') { return 6; }
         return 0;
     };
     var rows = document.querySelectorAll('#sif-edit-form .sif-table tbody tr');
@@ -599,11 +601,17 @@
             input.setAttribute('inputmode', 'numeric');
             input.setAttribute('maxlength', '10');
             input.setAttribute('title', MSG_MOBILE);
+        } else if (n.indexOf('pin code') !== -1) {
+            input.setAttribute('data-validate', 'pin6');
+            input.setAttribute('pattern', '\\d{6}');
+            input.setAttribute('inputmode', 'numeric');
+            input.setAttribute('maxlength', '6');
+            input.setAttribute('title', MSG_PIN);
         }
     });
 
     var inputs = document.querySelectorAll(
-        '#sif-edit-form input[data-validate="aadhar"], #sif-edit-form input[data-validate="abc12"], #sif-edit-form input[data-validate="mobile10"]'
+        '#sif-edit-form input[data-validate="aadhar"], #sif-edit-form input[data-validate="abc12"], #sif-edit-form input[data-validate="mobile10"], #sif-edit-form input[data-validate="pin6"]'
     );
     var dobInputs = document.querySelectorAll('#sif-edit-form .sif-dob-field-wrap input.sif-dob-hidden[data-validate="dob"]');
     var ensureInlineError = function (inp) {

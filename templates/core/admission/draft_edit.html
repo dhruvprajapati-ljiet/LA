@@ -1,7 +1,7 @@
 ﻿{% extends 'core/admission/base.html' %}
 {% load static %}
 {% load sif_tags %}
-{% block title %}Admission SIF Â· {{ draft.student_name }}{% endblock %}
+{% block title %}Admission SIF &middot; {{ draft.student_name }}{% endblock %}
 {% block admission_extra_css %}
 <style>
 #admission-sif-section-form .sif-inline-error:empty { display: none !important; }
@@ -89,7 +89,7 @@
     border-color: #dc2626 !important;
     box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.2);
 }
-/* Most important fields â€” green highlight (can overlap with required / blue) */
+/* Most important fields &mdash; green highlight (can overlap with required / blue) */
 .sif-table tr.sif-most-important-row .label-cell,
 .sif-table tr.sif-most-important-row .plain-cell {
     background: #dcfce7 !important;
@@ -399,7 +399,7 @@
 .sif-preset-mentor .sif-table { font-size: 0.72rem; }
 .sif-preset-mentor .sif-table td { padding: 0.2rem 0.3rem; }
 
-/* Mobile: mentor (page 5) and any clean-grid sheets â€” scroll wide tables instead of clipping */
+/* Mobile: mentor (page 5) and any clean-grid sheets &mdash; scroll wide tables instead of clipping */
 @media (max-width: 991.98px) {
     .sif-panel.sif-preset-mentor .sif-table-wrap,
     .sif-panel.sif-clean-grid-page .sif-table-wrap {
@@ -433,13 +433,88 @@
     width: 33.33%;
     border: 2px dashed #000;
     min-height: 140px;
-    height: 46mm;
     text-align: center;
-    vertical-align: middle;
+    vertical-align: top;
     font-size: 0.85rem;
     font-weight: 800;
     background: #fafafa;
     padding: 0.5rem;
+}
+.adm-photo-cell { vertical-align: top !important; }
+.adm-photo-frame {
+    width: 100%;
+    max-width: 35mm;
+    aspect-ratio: 35 / 45;
+    margin: 0 auto 0.4rem;
+    border: 1px solid #000;
+    background: #fff;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.adm-photo-frame.has-photo { padding: 0; background: #fff; }
+.adm-photo-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+.adm-photo-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 0.25rem;
+}
+.adm-photo-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    font-weight: 600;
+    font-size: 0.82rem;
+    color: #fff !important;
+    background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%) !important;
+    border: none !important;
+    border-radius: 8px;
+    padding: 0.45rem 0.65rem;
+    min-height: 2.1rem;
+}
+.adm-photo-action-btn.is-saved {
+    background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%) !important;
+}
+.adm-photo-action-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.adm-photo-page7-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+    padding: 0 0.75rem 1rem;
+}
+.adm-photo-card {
+    border: 2px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 1rem;
+    background: #fff;
+}
+.adm-photo-card.is-done { border-color: #16a34a; }
+.adm-photo-card__thumb {
+    min-height: 120px;
+    border: 1px dashed #cbd5e1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0.5rem 0;
+    background: #fff;
+}
+.adm-photo-card__thumb img {
+    max-height: 140px;
+    max-width: 100%;
+    object-fit: contain;
 }
 .admission-photo-strip .sif-photo-hint {
     display: block;
@@ -478,7 +553,7 @@
     max-height: none;
     object-fit: contain;
     object-position: center bottom;
-    filter: contrast(280%) brightness(0.35);
+    background: #fff;
 }
 .adm-sig-card__thumb img {
     display: block;
@@ -487,7 +562,7 @@
     max-height: none;
     object-fit: contain;
     object-position: center bottom;
-    filter: contrast(280%) brightness(0.35);
+    background: #fff;
 }
 .adm-sig-action-btn {
     display: inline-flex;
@@ -540,12 +615,12 @@
     align-items: center;
     justify-content: center;
     margin: 0.5rem 0;
-    background: #f8fafc;
+    background: #fff;
 }
 .adm-sig-card__thumb img {
     max-height: 64px;
     max-width: 100%;
-    filter: contrast(280%) brightness(0.4);
+    background: #fff;
 }
 .adm-sig-modal {
     position: fixed;
@@ -653,14 +728,14 @@ body.adm-sig-modal-open { overflow: hidden; }
 <div class="adm-hero">
     <div>
         <h1 class="page-title">{{ draft.student_name }}</h1>
-        <p class="page-subtitle">Merit <strong>{{ draft.merit_number }}</strong>{% if draft.department %} Â· {{ draft.department.name }}{% endif %}{% if draft.institute_semester %} Â· {{ draft.institute_semester.label }}{% endif %}</p>
+        <p class="page-subtitle">Merit <strong>{{ draft.merit_number }}</strong>{% if draft.department %} &middot; {{ draft.department.name }}{% endif %}{% if draft.institute_semester %} &middot; {{ draft.institute_semester.label }}{% endif %}</p>
     </div>
     <div class="d-flex flex-wrap gap-2">
         <a href="{% url 'core:admission_draft_print' draft.pk %}" class="adm-btn-cta" target="_blank" rel="noopener"><i class="fas fa-print"></i>Print preview</a>
         <a href="{% url 'core:admission_draft_pdf' draft.pk %}"
            class="adm-btn-cta report-export-busy"
-           data-report-export-title="Generating PDFâ€¦"
-           data-report-export-detail="Building the admission SIF PDF (pages 1â€“5). This can take a minute. Please keep this tab open until the download starts."><i class="fas fa-file-pdf"></i>Download PDF</a>
+           data-report-export-title="Generating PDF&hellip;"
+           data-report-export-detail="Building the admission SIF PDF (pages 1&ndash;5). This can take a minute. Please keep this tab open until the download starts."><i class="fas fa-file-pdf"></i>Download PDF</a>
         <a href="{% url 'core:admission_dashboard' %}" class="btn btn-sm adm-btn-ghost-light"><i class="fas fa-list me-1"></i>All drafts</a>
     </div>
 </div>
@@ -672,10 +747,10 @@ body.adm-sig-modal-open { overflow: hidden; }
         </p>
         {% if not admission_batch_year_value %}
         <p class="small text-muted mb-2">
-            Set the batch year once in the sidebar under <strong>Admission year</strong> (main intake login) â€” it applies to every SIF, print preview, and PDF.
+            Set the batch year once in the sidebar under <strong>Admission year</strong> (main intake login) &mdash; it applies to every SIF, print preview, and PDF.
         </p>
         {% endif %}
-        <div class="sif-form-meta"><strong>Merit No.</strong> {{ draft.merit_number }} &nbsp;Â·&nbsp; <strong>Name</strong> {{ draft.student_name }}</div>
+        <div class="sif-form-meta"><strong>Merit No.</strong> {{ draft.merit_number }} &nbsp;&middot;&nbsp; <strong>Name</strong> {{ draft.student_name }}</div>
     </div>
 
     <nav class="adm-nav-grid" aria-label="SIF pages">
@@ -691,7 +766,7 @@ body.adm-sig-modal-open { overflow: hidden; }
         {% if is_locked_page and not is_page_unlocked and not is_extra_page6 and not is_signatures_page7 %}
         <div class="alert alert-warning m-3 mb-0">
             <strong>Page {{ selected_lock_page_no }} is locked.</strong> After approval, this page is read-only.
-            {% if lock_password_set %}Enter unlock password to edit in this session.{% else %}Unlock password is not configured. Super admin: set the <strong>common SIF unlock password</strong> under <strong>Admin â†’ SIF lock/unlock</strong> (optional semester or department overrides).{% endif %}
+            {% if lock_password_set %}Enter unlock password to edit in this session.{% else %}Unlock password is not configured. Super admin: set the <strong>common SIF unlock password</strong> under <strong>Admin &rarr; SIF lock/unlock</strong> (optional semester or department overrides).{% endif %}
         </div>
         {% if lock_password_set %}
         <form method="post" class="px-3 pt-3">
@@ -713,7 +788,7 @@ body.adm-sig-modal-open { overflow: hidden; }
             {% if selected_display_subheading %}
             <p class="sif-section-sub">{{ selected_display_subheading }}</p>
             {% endif %}
-            <p class="page-progress mb-0">â€” {{ page_index }} of {{ page_total }} â€” Â· {{ filled_key_count }} / {{ total_editable_keys }} fields filled</p>
+            <p class="page-progress mb-0">&mdash; {{ page_index }} of {{ page_total }} &mdash; &middot; {{ filled_key_count }} / {{ total_editable_keys }} fields filled</p>
             <p class="adm-draft-last-updated mb-0" id="adm-draft-last-updated">
                 <i class="fas fa-clock me-1" aria-hidden="true"></i>
                 Last updated:
@@ -727,33 +802,30 @@ body.adm-sig-modal-open { overflow: hidden; }
 
         {% if show_admission_photo_placeholder %}
         <table class="admission-photo-strip" aria-label="Passport photographs and signatures">
-            <tr>
-                <td>Father<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 Ã— 4.5 cm</span></td>
-                <td>Mother<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 Ã— 4.5 cm</span></td>
-                <td>Student<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 Ã— 4.5 cm</span></td>
-            </tr>
+            {% include "core/includes/sif_passport_photo_cells.inc.html" %}
             <tr>
                 <td>
                     <span class="adm-sig-slot-label">Father's signature</span>
-                    <div class="adm-sig-preview" data-adm-sig-preview="father">{% if admission_signatures.father %}<img src="{{ admission_signatures.father }}" alt="Father signature">{% else %}<span class="adm-sig-preview-empty">â€”</span>{% endif %}</div>
-                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.father %} is-saved{% endif %}" data-adm-sig-open="father">{% if admission_signatures.father %}View / Replace{% else %}Add signature{% endif %}</button>
+                    <div class="adm-sig-preview" data-adm-sig-preview="father">{% if admission_signatures.father %}<img src="{{ admission_signatures.father }}" alt="Father signature">{% else %}<span class="adm-sig-preview-empty">&mdash;</span>{% endif %}</div>
+                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.father %} is-saved{% endif %}" data-adm-sig-open="father"{% if photo_upload_disabled %} disabled title="Unlock this page to add or change signatures"{% endif %}>{% if admission_signatures.father %}View / Replace{% else %}Add signature{% endif %}</button>
                 </td>
                 <td>
                     <span class="adm-sig-slot-label">Mother's signature</span>
-                    <div class="adm-sig-preview" data-adm-sig-preview="mother">{% if admission_signatures.mother %}<img src="{{ admission_signatures.mother }}" alt="Mother signature">{% else %}<span class="adm-sig-preview-empty">â€”</span>{% endif %}</div>
-                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.mother %} is-saved{% endif %}" data-adm-sig-open="mother">{% if admission_signatures.mother %}View / Replace{% else %}Add signature{% endif %}</button>
+                    <div class="adm-sig-preview" data-adm-sig-preview="mother">{% if admission_signatures.mother %}<img src="{{ admission_signatures.mother }}" alt="Mother signature">{% else %}<span class="adm-sig-preview-empty">&mdash;</span>{% endif %}</div>
+                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.mother %} is-saved{% endif %}" data-adm-sig-open="mother"{% if photo_upload_disabled %} disabled title="Unlock this page to add or change signatures"{% endif %}>{% if admission_signatures.mother %}View / Replace{% else %}Add signature{% endif %}</button>
                 </td>
                 <td>
                     <span class="adm-sig-slot-label">Student's signature</span>
-                    <div class="adm-sig-preview" data-adm-sig-preview="student">{% if admission_signatures.student %}<img src="{{ admission_signatures.student }}" alt="Student signature">{% else %}<span class="adm-sig-preview-empty">â€”</span>{% endif %}</div>
-                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.student %} is-saved{% endif %}" data-adm-sig-open="student">{% if admission_signatures.student %}View / Replace{% else %}Add signature{% endif %}</button>
+                    <div class="adm-sig-preview" data-adm-sig-preview="student">{% if admission_signatures.student %}<img src="{{ admission_signatures.student }}" alt="Student signature">{% else %}<span class="adm-sig-preview-empty">&mdash;</span>{% endif %}</div>
+                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.student %} is-saved{% endif %}" data-adm-sig-open="student"{% if photo_upload_disabled %} disabled title="Unlock this page to add or change signatures"{% endif %}>{% if admission_signatures.student %}View / Replace{% else %}Add signature{% endif %}</button>
                 </td>
             </tr>
         </table>
-        <p class="small text-muted px-3 mb-2">Signatures are saved on <a href="?section=admission_signatures_page7">E-SIGN</a> and appear here and in print/PDF.</p>
+        <p class="small text-muted px-3 mb-2">Upload photos here or on <a href="?section=admission_signatures_page7">E-SIGN</a>. Any image format; the file you select must be 100 KB or smaller (larger files are rejected). Signatures are saved on E-SIGN. Both appear in print/PDF.</p>
         {% endif %}
 
         {% if is_signatures_page7 %}
+        {% include "core/includes/sif_passport_photo_page7.inc.html" %}
         <p id="adm-sig-progress-text" class="px-3 mb-2 small fw-semibold text-secondary">{{ filled_key_count }} / {{ total_editable_keys }} signatures saved</p>
         <div class="adm-sig-page7-grid">
             {% for card in signature_cards %}
@@ -771,10 +843,10 @@ body.adm-sig-modal-open { overflow: hidden; }
         </div>
         <div class="sif-action-bar d-flex flex-wrap gap-2 p-3 border-top" style="background:#ececec;border-color:#000!important;">
             {% if prev_key %}
-            <a href="?section={{ prev_key }}" class="btn btn-outline-dark btn-sm">â† Previous</a>
+            <a href="?section={{ prev_key }}" class="btn btn-outline-dark btn-sm"><i class="fas fa-arrow-left me-1"></i>Previous</a>
             {% endif %}
             {% if next_key %}
-            <a href="?section={{ next_key }}" class="btn btn-outline-dark btn-sm">Next â†’</a>
+            <a href="?section={{ next_key }}" class="btn btn-outline-dark btn-sm">Next <i class="fas fa-arrow-right ms-1"></i></a>
             {% endif %}
             <a href="?section=1_personal_info1_l" class="btn btn-outline-primary btn-sm ms-auto"><i class="fas fa-image me-1"></i>View on Page 1</a>
         </div>
@@ -823,16 +895,16 @@ body.adm-sig-modal-open { overflow: hidden; }
                                            autocomplete="off"
                                            {% if cell.required %}required{% endif %}
                                            {% if is_locked_page and not is_page_unlocked %}disabled{% endif %}>
-                                        <option value="">â€” Select â€”</option>
+                                        <option value="">&mdash; Select &mdash;</option>
                                         {% for opt_val, opt_label in cell.select_options %}
                                         <option value="{{ opt_val }}" {% if cell.value == opt_val %}selected{% endif %}>{{ opt_label }}</option>
                                         {% endfor %}
                                     </select>
                                     {% else %}
                                     <input type="text" name="field_{{ cell.key }}" id="id_field_{{ cell.key }}" value="{{ cell.value }}"
-                                           class="form-control{% if cell.key in aadhar_field_keys %} sif-aadhar-input{% endif %}{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}" maxlength="{% if cell.maxlength %}{{ cell.maxlength }}{% elif cell.key in aadhar_field_keys %}12{% elif cell.key in mobile10_field_keys %}10{% else %}500{% endif %}" autocomplete="off"
+                                           class="form-control{% if cell.key in aadhar_field_keys %} sif-aadhar-input{% endif %}{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}" maxlength="{% if cell.maxlength %}{{ cell.maxlength }}{% elif cell.key in aadhar_field_keys %}12{% elif cell.key in mobile10_field_keys %}10{% elif cell.key in pin6_field_keys %}6{% else %}500{% endif %}" autocomplete="off"
                                            {% if cell.required %}required{% endif %}
-                                           {% if cell.key in aadhar_field_keys %}pattern="\d{12}" inputmode="numeric" title="Aadhar number must be exactly 12 digits." data-validate="aadhar"{% elif cell.key in mobile10_field_keys %}pattern="\d{10}" inputmode="numeric" title="Mobile number must be exactly 10 digits." data-validate="mobile10"{% endif %}
+                                           {% if cell.key in aadhar_field_keys %}pattern="\d{12}" inputmode="numeric" title="Aadhar number must be exactly 12 digits." data-validate="aadhar"{% elif cell.key in mobile10_field_keys %}pattern="\d{10}" inputmode="numeric" title="Mobile number must be exactly 10 digits." data-validate="mobile10"{% elif cell.key in pin6_field_keys %}pattern="\d{6}" inputmode="numeric" title="PIN code must be exactly 6 digits." data-validate="pin6"{% endif %}
                                            {% if is_locked_page and not is_page_unlocked %}readonly{% endif %}>
                                     {% endif %}
                                     {% if field_error_map and cell.key in field_error_map %}
@@ -856,14 +928,14 @@ body.adm-sig-modal-open { overflow: hidden; }
                 <button type="submit" name="action" value="save" class="btn adm-btn-primary"><i class="fas fa-save me-1"></i>Save this page</button>
                 {% endif %}
                 {% if prev_key %}
-                <a href="?section={{ prev_key }}" class="btn btn-outline-dark btn-sm">â† Previous</a>
+                <a href="?section={{ prev_key }}" class="btn btn-outline-dark btn-sm"><i class="fas fa-arrow-left me-1"></i>Previous</a>
                 {% endif %}
                 {% if next_key %}
                     {% if next_key == 'admission_signatures_page7' %}
-                <a href="?section={{ next_key }}" class="btn btn-outline-dark btn-sm">Next â†’ E-SIGN</a>
+                <a href="?section={{ next_key }}" class="btn btn-outline-dark btn-sm">Next <i class="fas fa-arrow-right ms-1"></i> E-SIGN</a>
                     {% else %}
                 <input type="hidden" name="next_section" value="{{ next_key }}">
-                <button type="submit" name="action" value="save_and_next" class="btn btn-outline-dark btn-sm">Next â†’</button>
+                <button type="submit" name="action" value="save_and_next" class="btn btn-outline-dark btn-sm">Next <i class="fas fa-arrow-right ms-1"></i></button>
                     {% endif %}
                 {% endif %}
                 {% if not is_locked_page or is_page_unlocked %}
@@ -881,19 +953,26 @@ body.adm-sig-modal-open { overflow: hidden; }
 {{ admission_signatures|json_script:"adm-sig-initial-json" }}
 {% include "core/includes/admission_sif_signature_capture.inc.html" %}
 {% endif %}
+{% if photo_save_url %}
+{{ admission_photos|json_script:"adm-photo-initial-json" }}
+{% endif %}
 {% endblock %}
 {% block extra_js %}
 {{ block.super }}
 {% if signature_save_url %}
 <script>{% include "core/includes/admission_sif_signatures.js.inc" %}</script>
 {% endif %}
+{% if photo_save_url %}
+<script>{% include "core/includes/admission_sif_photos.js.inc" %}</script>
+{% endif %}
 <script>
 (function () {
     var MSG_AADHAR = 'Aadhar number must be exactly 12 digits.';
     var MSG_ABC = "Student's ABC ID must be exactly 12 digits.";
     var MSG_MOBILE = 'Mobile number must be exactly 10 digits.';
+    var MSG_PIN = 'PIN code must be exactly 6 digits.';
     var MSG_DOB = 'Date of birth must be dd-Mon-yyyy (e.g. 09-Sept-1998).';
-    var REQ_FIELD_MSG_SUFFIX = ' â€” This is a required field. Please enter a value.';
+    var REQ_FIELD_MSG_SUFFIX = ' &mdash; This is a required field. Please enter a value.';
     var selectedSectionKey = '{{ selected_key|escapejs }}';
     var admissionEsignSectionKey = 'admission_signatures_page7';
     var admissionRequiredFieldKeys = [];
@@ -939,7 +1018,7 @@ body.adm-sig-modal-open { overflow: hidden; }
         var trimLabel = function (td) {
             var t = (td.textContent || '').replace(/\s+/g, ' ').trim();
             if (!t || /^\d+$/.test(t)) { return ''; }
-            if (t.length > 100) { t = t.slice(0, 97) + 'â€¦'; }
+            if (t.length > 100) { t = t.slice(0, 97) + '&hellip;'; }
             return t;
         };
         var lab = tr.querySelector('td.label-cell:not(.sif-excel-col-a)');
@@ -1438,7 +1517,7 @@ body.adm-sig-modal-open { overflow: hidden; }
 
         var hint = document.createElement('div');
         hint.className = 'small text-muted mb-1';
-        hint.textContent = 'Select date from calendar â€” shown as dd-Mon-yyyy (e.g. 09-Sept-1998)';
+        hint.textContent = 'Select date from calendar &mdash; shown as dd-Mon-yyyy (e.g. 09-Sept-1998)';
 
         var picker = document.createElement('input');
         picker.type = 'date';
@@ -1501,11 +1580,13 @@ body.adm-sig-modal-open { overflow: hidden; }
         if (mode === 'aadhar') { return MSG_AADHAR; }
         if (mode === 'abc12') { return MSG_ABC; }
         if (mode === 'mobile10') { return MSG_MOBILE; }
+        if (mode === 'pin6') { return MSG_PIN; }
         return '';
     };
     var digitValidationNeed = function (mode) {
         if (mode === 'aadhar' || mode === 'abc12') { return 12; }
         if (mode === 'mobile10') { return 10; }
+        if (mode === 'pin6') { return 6; }
         return 0;
     };
     var rows = document.querySelectorAll('.sif-table tbody tr');
@@ -1548,12 +1629,18 @@ body.adm-sig-modal-open { overflow: hidden; }
             input.setAttribute('inputmode', 'numeric');
             input.setAttribute('maxlength', '10');
             input.setAttribute('title', MSG_MOBILE);
+        } else if (n.indexOf('pin code') !== -1) {
+            input.setAttribute('data-validate', 'pin6');
+            input.setAttribute('pattern', '\\d{6}');
+            input.setAttribute('inputmode', 'numeric');
+            input.setAttribute('maxlength', '6');
+            input.setAttribute('title', MSG_PIN);
         }
     });
     syncAdmissionRequiredBlue();
 
     var inputs = document.querySelectorAll(
-        'input[data-validate="aadhar"], input[data-validate="abc12"], input[data-validate="mobile10"]'
+        'input[data-validate="aadhar"], input[data-validate="abc12"], input[data-validate="mobile10"], input[data-validate="pin6"]'
     );
     var dobInputs = document.querySelectorAll('.sif-dob-field-wrap input.sif-dob-hidden[data-validate="dob"]');
     var ensureInlineError = function (inp) {
@@ -1669,7 +1756,7 @@ body.adm-sig-modal-open { overflow: hidden; }
         }
         var strong = el ? el.querySelector('strong') : null;
         if (strong) {
-            strong.textContent = n + ' required field' + (n === 1 ? '' : 's') + ' still empty â€” please fill them.';
+            strong.textContent = n + ' required field' + (n === 1 ? '' : 's') + ' still empty &mdash; please fill them.';
         }
     }
     function admissionControlIsEmpty(el) {
@@ -1779,7 +1866,7 @@ body.adm-sig-modal-open { overflow: hidden; }
             sum.innerHTML = '<i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>'
                 + '<strong>' + emptyCount + ' required field' + (emptyCount === 1 ? '' : 's') + ' still empty.</strong> '
                 + 'Please complete every <span class="sif-req-sample">Required</span> (blue) field on this page. '
-                + 'Scroll down â€” each empty field shows a red message with the field name.';
+                + 'Scroll down &mdash; each empty field shows a red message with the field name.';
             if (wrapEl) {
                 f.insertBefore(sum, wrapEl);
             } else {

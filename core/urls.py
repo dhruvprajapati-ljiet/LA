@@ -44,6 +44,11 @@ urlpatterns = [
         admission_views.admission_draft_signature,
         name='admission_draft_signature',
     ),
+    path(
+        'admission/<int:pk>/photo/',
+        admission_views.admission_draft_photo,
+        name='admission_draft_photo',
+    ),
     path('admission/<int:pk>/delete/', admission_views.admission_draft_delete, name='admission_draft_delete'),
     path('admission/<int:pk>/print/', admission_views.admission_draft_print, name='admission_draft_print'),
     path('admission/<int:pk>/pdf/', admission_views.admission_draft_pdf, name='admission_draft_pdf'),
@@ -104,6 +109,11 @@ urlpatterns = [
         'admin/sif-students/<int:student_id>/signature/',
         views.admin_sif_student_signature,
         name='admin_sif_student_signature',
+    ),
+    path(
+        'admin/sif-students/<int:student_id>/photo/',
+        views.admin_sif_student_photo,
+        name='admin_sif_student_photo',
     ),
     path('admin/sif-students/<int:student_id>/pdf/', views.admin_sif_student_pdf, name='admin_sif_student_pdf'),
     path('admin/sif-students/<int:student_id>/view/', views.admin_sif_student_view, name='admin_sif_student_view'),
@@ -697,6 +707,11 @@ urlpatterns = [
         'faculty/mentorship/sif/<int:student_id>/signature/',
         views.faculty_sif_student_signature,
         name='faculty_sif_student_signature',
+    ),
+    path(
+        'faculty/mentorship/sif/<int:student_id>/photo/',
+        views.faculty_sif_student_photo,
+        name='faculty_sif_student_photo',
     ),
     path('faculty/risk-student-info/', views.faculty_risk_student_info, name='faculty_risk_student_info'),
     path(

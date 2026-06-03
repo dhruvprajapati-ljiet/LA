@@ -162,7 +162,7 @@
 
 <section class="sif-web-view-portrait" aria-label="Portrait pages (workbook 1–4)">
     <div class="sif-web-view-portrait-inner">
-        {% with blocks=portrait_ctx.blocks admission_sif_form_title=portrait_ctx.admission_sif_form_title admission_sif_page_total=portrait_ctx.admission_sif_page_total admission_signatures=portrait_ctx.admission_signatures %}
+        {% with blocks=portrait_ctx.blocks admission_sif_form_title=portrait_ctx.admission_sif_form_title admission_sif_page_total=portrait_ctx.admission_sif_page_total admission_signatures=portrait_ctx.admission_signatures admission_photos=portrait_ctx.admission_photos %}
         {% include "core/includes/admission_sif_pdf_blocks_inner.html" %}
         {% endwith %}
     </div>

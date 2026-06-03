@@ -20,6 +20,14 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from core import sif_template
+from core.admission_sif_photos import (
+    clear_photo_in_payloads,
+    get_admission_photos_from_payloads,
+    get_photos_updated_at,
+    photo_cards_for_ui,
+    photos_filled_count,
+    save_photo_in_payloads,
+)
 from core.admission_sif_signatures import (
     ADMISSION_SIGNATURE_ROLES,
     ADMISSION_SIGNATURES_NAV_HEADING,
@@ -572,9 +580,26 @@ def _admission_form_title_for_draft(draft: AdmissionSifDraft) -> str:
 
 def _admission_draft_timestamp_context(draft: AdmissionSifDraft) -> dict:
     sigs_at = get_signatures_updated_at(draft.payloads)
+    photos_at = get_photos_updated_at(draft.payloads)
     return {
         'signatures_updated_at': sigs_at,
+        'photos_updated_at': photos_at,
         'draft_last_updated': timezone.localtime(draft.updated_at),
+    }
+
+
+def _admission_draft_photo_context(
+    draft: AdmissionSifDraft,
+    *,
+    photo_upload_disabled: bool = False,
+) -> dict:
+    photos = get_admission_photos_from_payloads(draft.payloads)
+    return {
+        'admission_photos': photos,
+        'photo_cards': photo_cards_for_ui(photos),
+        'photos_filled_count': photos_filled_count(photos),
+        'photo_save_url': reverse('core:admission_draft_photo', args=[draft.pk]),
+        'photo_upload_disabled': photo_upload_disabled,
     }
 
 
@@ -785,6 +810,7 @@ def admission_draft_sif_pdf_context(draft: AdmissionSifDraft) -> dict:
         'admission_sif_page_total': ADMISSION_SIF_PAGE_TOTAL,
         'blocks': _admission_draft_blocks(draft),
         'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
+        'admission_photos': get_admission_photos_from_payloads(draft.payloads),
     }
 
 
@@ -830,6 +856,7 @@ def admission_draft_portrait_pdf_context(draft: AdmissionSifDraft) -> dict:
             batch_year=_admission_batch_year_for_draft(draft),
         ),
         'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
+        'admission_photos': get_admission_photos_from_payloads(draft.payloads),
     }
 
 
@@ -939,6 +966,7 @@ def student_sif_admission_first_five_pdf_context(
     selected = keys if keys is not None else ADMISSION_SIF_SECTION_KEYS
     ay = admission_year_for_student_portal_sif(student, dept)
     batch_year = _admission_batch_year_for_intake(ay)
+    from core.student_sif_photos import get_student_portal_photos
     from core.student_sif_signatures import get_student_portal_signatures
 
     if dept:
@@ -946,6 +974,7 @@ def student_sif_admission_first_five_pdf_context(
         if draft and not batch_year:
             batch_year = _admission_batch_year_for_draft(draft)
     signatures = get_student_portal_signatures(student, sync_from_draft=True)
+    photos = get_student_portal_photos(student, sync_from_draft=True)
     title = f"Student's Information Form ( L J I E T - {batch_year or '20__'} Batch )"
     return {
         'masthead_merit': student.merit_number or '—',
@@ -958,6 +987,7 @@ def student_sif_admission_first_five_pdf_context(
             payload_by_key, keys=selected, batch_year=batch_year
         ),
         'admission_signatures': signatures,
+        'admission_photos': photos,
     }
 
 
@@ -1026,9 +1056,11 @@ def copy_admission_draft_to_student(student: Student, draft: AdmissionSifDraft |
     if n and draft.linked_student_id != student.id:
         draft.linked_student_id = student.id
         draft.save(update_fields=['linked_student_id'])
+    from core.student_sif_photos import copy_admission_photos_to_student
     from core.student_sif_signatures import copy_admission_signatures_to_student
 
     copy_admission_signatures_to_student(student, draft.payloads)
+    copy_admission_photos_to_student(student, draft.payloads)
     return n
 
 
@@ -1710,6 +1742,7 @@ def admission_draft_edit(request, pk):
                 'important_field_keys': tuple(p6_important_keys),
                 'aadhar_field_keys': (),
                 'mobile10_field_keys': (),
+                'pin6_field_keys': (),
                 'field_error_map': field_error_map,
                 'selected_lock_page_no': None,
                 'is_locked_page': False,
@@ -1733,6 +1766,7 @@ def admission_draft_edit(request, pk):
                 'signature_save_url': reverse(
                     'core:admission_draft_signature', args=[draft.pk]
                 ),
+                **_admission_draft_photo_context(draft),
                 **_admission_draft_timestamp_context(draft),
             },
         )
@@ -1756,9 +1790,9 @@ def admission_draft_edit(request, pk):
                 'selected_key': selected_key,
                 'selected_display_heading': ADMISSION_SIGNATURES_NAV_HEADING,
                 'selected_display_subheading': (
-                    'Draw each signature on a blank screen, then Save. '
-                    'Saved signatures appear under the photos on Page 1 and in print/PDF. '
-                    'Open again to view or Replace. No form fields on this page — you can open E-SIGN anytime.'
+                    'Upload passport photos and draw each signature, then Save. '
+                    'Photos and signatures appear on Page 1 and in print/PDF. '
+                    'Any image format; each file must be 100 KB or smaller. Open E-SIGN anytime.'
                 ),
                 'sif_layout_preset': '',
                 '_sif_grid_cap': 3,
@@ -1774,6 +1808,7 @@ def admission_draft_edit(request, pk):
                 'important_field_keys': (),
                 'aadhar_field_keys': (),
                 'mobile10_field_keys': (),
+                'pin6_field_keys': (),
                 'field_error_map': field_error_map,
                 'selected_lock_page_no': None,
                 'is_locked_page': False,
@@ -1788,6 +1823,7 @@ def admission_draft_edit(request, pk):
                 'signature_save_url': reverse(
                     'core:admission_draft_signature', args=[draft.pk]
                 ),
+                **_admission_draft_photo_context(draft),
                 **_admission_draft_timestamp_context(draft),
             },
         )
@@ -1808,6 +1844,7 @@ def admission_draft_edit(request, pk):
     field_rules = sif_template.sif_section_validation_rules(selected_section)
     aadhar_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 12]
     mobile10_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 10]
+    pin6_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 6]
     _cap = sif_template.sif_fixed_grid_max_cols(selected_key)
     sif_layout_preset = sif_template.sif_section_field_layout_preset(selected_key)
 
@@ -1849,6 +1886,7 @@ def admission_draft_edit(request, pk):
             'admission_most_important_field_keys': sorted(admission_most_important_keys),
             'aadhar_field_keys': aadhar_field_keys,
             'mobile10_field_keys': mobile10_field_keys,
+            'pin6_field_keys': pin6_field_keys,
             'field_error_map': field_error_map,
             'selected_lock_page_no': selected_lock_page_no,
             'is_locked_page': is_locked_page,
@@ -1861,8 +1899,71 @@ def admission_draft_edit(request, pk):
             'signature_save_url': reverse(
                 'core:admission_draft_signature', args=[draft.pk]
             ),
+            **_admission_draft_photo_context(
+                draft,
+                photo_upload_disabled=bool(is_locked_page and not is_page_unlocked),
+            ),
             **_admission_draft_timestamp_context(draft),
         },
+    )
+
+
+@admission_login_required
+def admission_draft_photo(request, pk):
+    """AJAX: save or clear father / mother / student passport photo on draft meta."""
+    if err := _admission_guard(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'POST required.'}, status=405)
+    draft = _get_admission_draft_for_request(request, pk)
+    action = (request.POST.get('action') or 'save').strip().lower()
+    role = (request.POST.get('role') or '').strip().lower()
+    if action == 'clear':
+        payloads = clear_photo_in_payloads(dict(draft.payloads or {}), role)
+        draft.payloads = payloads
+        draft.save(update_fields=['payloads', 'updated_at'])
+        draft.refresh_from_db()
+        photos = get_admission_photos_from_payloads(payloads)
+        updated_display = timezone.localtime(draft.updated_at).strftime('%d %b %Y, %I:%M %p')
+        photos_at = get_photos_updated_at(payloads)
+        photos_display = (
+            timezone.localtime(photos_at).strftime('%d %b %Y, %I:%M %p') if photos_at else updated_display
+        )
+        return JsonResponse(
+            {
+                'ok': True,
+                'role': role,
+                'photos': photos,
+                'filled_count': photos_filled_count(photos),
+                'draft_updated_display': updated_display,
+                'photos_updated_display': photos_display,
+            }
+        )
+    if action != 'save':
+        return JsonResponse({'ok': False, 'error': 'Invalid action.'}, status=400)
+    data_url = (request.POST.get('image_data') or '').strip()
+    payloads, err = save_photo_in_payloads(dict(draft.payloads or {}), role, data_url)
+    if err:
+        return JsonResponse({'ok': False, 'error': err}, status=400)
+    draft.payloads = payloads
+    draft.save(update_fields=['payloads', 'updated_at'])
+    draft.refresh_from_db()
+    photos = get_admission_photos_from_payloads(payloads)
+    photos_at = get_photos_updated_at(payloads)
+    updated_display = timezone.localtime(draft.updated_at).strftime('%d %b %Y, %I:%M %p')
+    photos_display = (
+        timezone.localtime(photos_at).strftime('%d %b %Y, %I:%M %p') if photos_at else updated_display
+    )
+    return JsonResponse(
+        {
+            'ok': True,
+            'role': role,
+            'data_url': photos.get(role) or '',
+            'photos': photos,
+            'filled_count': photos_filled_count(photos),
+            'draft_updated_display': updated_display,
+            'photos_updated_display': photos_display,
+        }
     )
 
 

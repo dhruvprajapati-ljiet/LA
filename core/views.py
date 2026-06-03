@@ -21093,6 +21093,7 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
         aadhar_field_keys = []
         abc_field_keys = []
         mobile10_field_keys = []
+        pin6_field_keys = []
         admission_required_field_keys = []
     else:
         selected_section = sec_by_key[selected_key]
@@ -21133,6 +21134,7 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
         aadhar_field_keys = []
         abc_field_keys = []
         mobile10_field_keys = []
+        pin6_field_keys = []
         for fk, rule in field_rules.items():
             if rule.get('type') != 'digits':
                 continue
@@ -21143,6 +21145,8 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
                 abc_field_keys.append(fk)
             elif int(rule.get('count') or 0) == 10:
                 mobile10_field_keys.append(fk)
+            elif int(rule.get('count') or 0) == 6:
+                pin6_field_keys.append(fk)
         _sif_grid_cap = sif_template.sif_fixed_grid_max_cols(selected_key)
         selected_record = record
         total_editable_keys = len(selected_section.get('editable_keys') or [])
@@ -21226,17 +21230,26 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
         not merge_meta and selected_key in admission_views.ADMISSION_SIF_SECTION_KEYS
     )
 
+    from core.student_sif_photos import get_student_portal_photos
     from core.student_sif_signatures import get_student_portal_signatures
 
     admission_signatures: dict[str, str] = {}
+    admission_photos: dict[str, str] = {}
     signature_save_url = ''
+    photo_save_url = ''
     sif_signatures_editable = False
+    photo_upload_disabled = True
     if show_admission_photo_placeholder:
         admission_signatures = get_student_portal_signatures(student, sync_from_draft=True)
+        admission_photos = get_student_portal_photos(student, sync_from_draft=True)
         sif_signatures_editable = not is_page_locked or is_page_unlocked
+        photo_upload_disabled = not sif_signatures_editable
         sig_route = routes.get('signature')
+        photo_route = routes.get('photo')
         if sif_signatures_editable and sig_route:
             signature_save_url = reverse(sig_route, args=[student.id])
+        if sif_signatures_editable and photo_route:
+            photo_save_url = reverse(photo_route, args=[student.id])
 
     return render(
         request,
@@ -21270,6 +21283,7 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
             'aadhar_field_keys': aadhar_field_keys,
             'abc_field_keys': abc_field_keys,
             'mobile10_field_keys': mobile10_field_keys,
+            'pin6_field_keys': pin6_field_keys,
             'admission_required_field_keys': admission_required_field_keys,
             'field_error_map': sif_form_field_error_map,
             'selected_section_sem_no': selected_section_sem_no,
@@ -21281,7 +21295,10 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
             'selected_display_subheading': selected_display_subheading,
             'show_admission_photo_placeholder': show_admission_photo_placeholder,
             'admission_signatures': admission_signatures,
+            'admission_photos': admission_photos,
             'signature_save_url': signature_save_url,
+            'photo_save_url': photo_save_url,
+            'photo_upload_disabled': photo_upload_disabled,
             'sif_signatures_editable': sif_signatures_editable,
             'admission_sif_form_title': admission_sif_form_title,
             'admission_style_page_progress': admission_style_page_progress,
@@ -21761,6 +21778,70 @@ def _student_sif_signature_json(request, student):
     )
 
 
+def _student_sif_photo_json(request, student):
+    """AJAX: save or clear father / mother / student passport photo on student portal SIF."""
+    from django.http import JsonResponse
+
+    from core.admission_sif_photos import photos_filled_count
+    from core.student_sif_photos import (
+        clear_student_portal_photo,
+        get_student_photos_updated_at,
+        save_student_portal_photo,
+    )
+
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'POST required.'}, status=405)
+
+    dept = student.department
+    lock_ctx = _merged_sif_page_lock_for_student(dept, student, '1_personal_info1_l')
+    page_locked = bool(lock_ctx.get('is_locked'))
+    unlock_key = lock_ctx.get('unlock_session_key') or ''
+    page_unlocked = bool(unlock_key and request.session.get(unlock_key))
+    if page_locked and not page_unlocked:
+        return JsonResponse(
+            {'ok': False, 'error': 'This SIF page is locked. Unlock it first.'},
+            status=403,
+        )
+
+    action = (request.POST.get('action') or 'save').strip().lower()
+    role = (request.POST.get('role') or '').strip().lower()
+    if action == 'clear':
+        photos = clear_student_portal_photo(student, role)
+        photos_at = get_student_photos_updated_at(student)
+        photos_display = (
+            timezone.localtime(photos_at).strftime('%d %b %Y, %I:%M %p') if photos_at else ''
+        )
+        return JsonResponse(
+            {
+                'ok': True,
+                'role': role,
+                'photos': photos,
+                'filled_count': photos_filled_count(photos),
+                'photos_updated_display': photos_display,
+            }
+        )
+    if action != 'save':
+        return JsonResponse({'ok': False, 'error': 'Invalid action.'}, status=400)
+    data_url = (request.POST.get('image_data') or '').strip()
+    photos, err = save_student_portal_photo(student, role, data_url)
+    if err:
+        return JsonResponse({'ok': False, 'error': err}, status=400)
+    photos_at = get_student_photos_updated_at(student)
+    photos_display = (
+        timezone.localtime(photos_at).strftime('%d %b %Y, %I:%M %p') if photos_at else ''
+    )
+    return JsonResponse(
+        {
+            'ok': True,
+            'role': role,
+            'data_url': photos.get(role) or '',
+            'photos': photos,
+            'filled_count': photos_filled_count(photos),
+            'photos_updated_display': photos_display,
+        }
+    )
+
+
 @login_required
 def admin_sif_student_signature(request, student_id):
     from django.http import JsonResponse
@@ -21791,6 +21872,35 @@ def faculty_sif_student_signature(request, student_id):
 
 
 @login_required
+def admin_sif_student_photo(request, student_id):
+    from django.http import JsonResponse
+
+    if not user_can_admin(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    student = get_object_or_404(Student.objects.select_related('department'), pk=student_id)
+    if not _admin_sif_import_students_queryset(request).filter(pk=student_id).exists():
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    dept = student.department
+    if not dept or not faculty_sif_enabled_for_department(dept):
+        return JsonResponse({'ok': False, 'error': 'SIF not available.'}, status=403)
+    return _student_sif_photo_json(request, student)
+
+
+@login_required
+def faculty_sif_student_photo(request, student_id):
+    from django.http import JsonResponse
+
+    if not user_can_faculty(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    faculty, dept, student = _faculty_allowed_sif_student(request, student_id)
+    if not faculty or not dept or not student:
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    if not faculty_sif_enabled_for_department(dept):
+        return JsonResponse({'ok': False, 'error': 'SIF not available.'}, status=403)
+    return _student_sif_photo_json(request, student)
+
+
+@login_required
 def admin_sif_student_detail(request, student_id):
     if not user_can_admin(request):
         return redirect('accounts:role_redirect')
@@ -21809,6 +21919,7 @@ def admin_sif_student_detail(request, student_id):
         'pdf': 'core:admin_sif_student_pdf',
         'view': 'core:admin_sif_student_view',
         'signature': 'core:admin_sif_student_signature',
+        'photo': 'core:admin_sif_student_photo',
     }
     return _sif_student_detail_workspace(
         request, student, dept, save_updated_by=None, fetch_faculty=fetch_faculty, routes=routes
@@ -21957,6 +22068,7 @@ def faculty_sif_student_detail(request, student_id):
         'pdf': 'core:faculty_sif_student_pdf',
         'view': 'core:faculty_sif_student_view',
         'signature': 'core:faculty_sif_student_signature',
+        'photo': 'core:faculty_sif_student_photo',
     }
     return _sif_student_detail_workspace(
         request,
