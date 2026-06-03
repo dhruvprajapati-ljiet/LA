@@ -1036,7 +1036,78 @@ def _normalize_personal_sheet_continuation_rows(rows: list) -> None:
 
 
 # Bump when grid extraction changes so @lru_cache does not serve stale section shapes.
-SIF_SECTIONS_CACHE_REVISION = 18
+SIF_SECTIONS_CACHE_REVISION = 19
+
+_SIF_FORM_TITLE_FALLBACK = (
+    "Student's Information Form ( L J I E T - Regular / D2D Batch- 20__ - 20__ )"
+)
+
+
+def normalize_sif_form_title(text: str) -> str:
+    """Normalize workbook title line (apostrophe, Regular/D2D spacing, batch placeholders)."""
+    t = re.sub(r'\s+', ' ', (text or '').strip())
+    if not t:
+        return _SIF_FORM_TITLE_FALLBACK
+    t = re.sub(
+        r"Student['\u2019\u2018\u0092\uFFFD]?\s*s\s+Information",
+        "Student's Information",
+        t,
+        count=1,
+        flags=re.IGNORECASE,
+    )
+    t = re.sub(r'Regular\s*/\s*D2D', 'Regular / D2D', t, flags=re.IGNORECASE)
+    t = re.sub(
+        r'Regular / D2D Batch\s+20__\s*-\s*20__',
+        'Regular / D2D Batch- 20__ - 20__',
+        t,
+        flags=re.IGNORECASE,
+    )
+    t = re.sub(
+        r'L J I E T - 20__ Batch',
+        'L J I E T - Regular / D2D Batch- 20__ - 20__',
+        t,
+        flags=re.IGNORECASE,
+    )
+    return t.strip()
+
+
+def apply_batch_year_to_sif_form_title(title: str, batch_year: str = '') -> str:
+    """Fill ``20__`` placeholders in the SIF masthead title from admission batch year."""
+    t = normalize_sif_form_title(title)
+    year = re.sub(r'[^0-9]', '', (batch_year or '').strip())[:4]
+    if not year:
+        return t
+    if 'L J I E T - 20__ Batch' in t:
+        return t.replace('L J I E T - 20__ Batch', f'L J I E T - {year} Batch')
+    if '20__' in t:
+        return t.replace('20__', year)
+    return t
+
+
+@lru_cache(maxsize=4)
+def _sif_workbook_form_title_raw_cached(_cache_revision: int, _workbook_stamp: str) -> str:
+    path = _workbook_path()
+    if not path.exists():
+        return ''
+    wb = load_workbook(path, data_only=True, read_only=True)
+    try:
+        ws = wb[wb.sheetnames[0]]
+        return _clean_text(ws.cell(1, 1).value)
+    finally:
+        wb.close()
+
+
+def get_sif_workbook_form_title_template() -> str:
+    """Title template from Excel row 1 (Personal Info 1), with ``20__`` placeholders."""
+    raw = _sif_workbook_form_title_raw_cached(
+        SIF_SECTIONS_CACHE_REVISION,
+        _workbook_cache_stamp(),
+    )
+    return normalize_sif_form_title(raw) if raw else _SIF_FORM_TITLE_FALLBACK
+
+
+def admission_form_title_for_batch_year(batch_year: str = '') -> str:
+    return apply_batch_year_to_sif_form_title(get_sif_workbook_form_title_template(), batch_year)
 
 
 def build_sif_fees_data_section() -> dict:

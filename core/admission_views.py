@@ -92,8 +92,6 @@ ADMISSION_SIF_DISPLAY_SUBHEADING = {
     ),
 }
 ADMISSION_SIF_PAGE_TOTAL = len(ADMISSION_SIF_SECTION_KEYS)
-# Match printed form title line (batch year left as 20__ like the PDF).
-ADMISSION_SIF_FORM_TITLE = "Student's Information Form ( L J I E T - 20__ Batch )"
 ADMISSION_SIF_META_KEY = '__meta__'
 ADMISSION_SIF_BATCH_YEAR_KEY = 'batch_year'
 
@@ -466,7 +464,7 @@ def admission_save_sif_batch_year(request):
             f'Admission year saved. All SIF forms for this intake will show “{batch_year} Batch”.',
         )
     else:
-        messages.info(request, 'Admission year cleared. SIF forms will show “20__ Batch” until you set a year.')
+        messages.info(request, 'Admission year cleared. SIF forms will show “20__” placeholders in the title until you set a year.')
     next_url = (request.POST.get('next') or '').strip()
     if next_url and next_url.startswith('/'):
         return redirect(next_url)
@@ -575,7 +573,11 @@ def _admission_batch_year_for_draft(draft: AdmissionSifDraft) -> str:
 
 def _admission_form_title_for_draft(draft: AdmissionSifDraft) -> str:
     year = _admission_batch_year_for_draft(draft)
-    return f"Student's Information Form ( L J I E T - {year or '20__'} Batch )"
+    return admission_form_title_for_batch_year(year)
+
+
+def admission_form_title_for_batch_year(batch_year: str = '') -> str:
+    return sif_template.admission_form_title_for_batch_year(batch_year)
 
 
 def _admission_draft_timestamp_context(draft: AdmissionSifDraft) -> dict:
@@ -604,16 +606,17 @@ def _admission_draft_photo_context(
 
 
 def _apply_batch_year_in_rows(rows: list, batch_year: str) -> None:
-    """Replace workbook hardcoded '20__ Batch' text in row labels/headers."""
-    token = (batch_year or '').strip() or '20__'
-    target = f'L J I E T - {token} Batch'
+    """Replace ``20__`` placeholders in workbook title cells from admission batch year."""
+    year = re.sub(r'[^0-9]', '', (batch_year or '').strip())[:4]
     for row in rows or []:
         for cell in row.get('cells') or []:
             txt = cell.get('text')
-            if not isinstance(txt, str):
+            if not isinstance(txt, str) or not txt.strip():
                 continue
-            if 'L J I E T - 20__ Batch' in txt:
-                cell['text'] = txt.replace('L J I E T - 20__ Batch', target)
+            if 'Information Form' in txt or 'L J I E T' in txt:
+                cell['text'] = sif_template.apply_batch_year_to_sif_form_title(txt, year)
+            elif year and 'L J I E T - 20__ Batch' in txt:
+                cell['text'] = txt.replace('L J I E T - 20__ Batch', f'L J I E T - {year} Batch')
 
 
 def _pad_admission_personal_three_col_rows(blocks: list[dict]) -> None:
@@ -975,7 +978,7 @@ def student_sif_admission_first_five_pdf_context(
             batch_year = _admission_batch_year_for_draft(draft)
     signatures = get_student_portal_signatures(student, sync_from_draft=True)
     photos = get_student_portal_photos(student, sync_from_draft=True)
-    title = f"Student's Information Form ( L J I E T - {batch_year or '20__'} Batch )"
+    title = sif_template.admission_form_title_for_batch_year(batch_year)
     return {
         'masthead_merit': student.merit_number or '—',
         'masthead_student_name': student.name,

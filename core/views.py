@@ -21189,9 +21189,7 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
         show_admission_photo_placeholder = sk == '1_personal_info1_l'
         if sk in admission_views.ADMISSION_SIF_SECTION_KEYS:
             y = _batch_year_guess_for_sif_student(student)
-            admission_sif_form_title = (
-                f"Student's Information Form ( L J I E T - {y or '20__'} Batch )"
-            )
+            admission_sif_form_title = admission_views.admission_form_title_for_batch_year(y)
             admission_style_page_progress = True
             admission_page_index = admission_views.ADMISSION_SIF_SECTION_KEYS.index(sk) + 1
             admission_page_total = len(admission_views.ADMISSION_SIF_SECTION_KEYS)

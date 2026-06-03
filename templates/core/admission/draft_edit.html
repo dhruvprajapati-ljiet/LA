@@ -740,12 +740,10 @@ body.adm-sig-modal-open { overflow: hidden; }
 
 <div class="adm-sif-page-bg">
     <div class="sif-official-masthead">
-        <p class="sif-form-title mb-2">
-            Student's Information Form ( L J I E T - {% if admission_batch_year_value %}{{ admission_batch_year_value }}{% else %}20__{% endif %} Batch )
-        </p>
+        <p class="sif-form-title mb-2">{{ admission_sif_form_title }}</p>
         {% if not admission_batch_year_value %}
         <p class="small text-muted mb-2">
-            Set the batch year once in the sidebar under <strong>Admission year</strong> (main intake login) &mdash; it applies to every SIF, print preview, and PDF.
+            Set the batch year once in the sidebar under <strong>Admission year</strong> (main intake login) &mdash; it fills the <strong>20__</strong> placeholders in the title on every SIF, print preview, and PDF.
         </p>
         {% endif %}
         <div class="sif-form-meta"><strong>Merit No.</strong> {{ draft.merit_number }} &nbsp;&middot;&nbsp; <strong>Name</strong> {{ draft.student_name }}</div>
