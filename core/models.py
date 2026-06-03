@@ -100,9 +100,23 @@ class AdmissionYear(models.Model):
         max_length=4,
         blank=True,
         default='',
-        help_text=(
-            'Batch year on all SIF forms for this intake (e.g. 2026 → "2026 Batch" in title, print, and PDF).'
+        help_text='SIF title start year for this intake (e.g. 2026).',
+    )
+    sif_batch_end_year = models.CharField(
+        max_length=4,
+        blank=True,
+        default='',
+        help_text='SIF title end year for this intake (e.g. 2030).',
+    )
+    sif_admission_type = models.CharField(
+        max_length=10,
+        blank=True,
+        default='regular',
+        choices=(
+            ('regular', 'Regular'),
+            ('d2d', 'D2D'),
         ),
+        help_text='Shown in SIF masthead as Regular Batch or D2D Batch (not both).',
     )
     subuser_history_password_hash = models.CharField(
         max_length=255,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from types import SimpleNamespace
 
 from django.core.cache import cache
@@ -94,6 +95,8 @@ ADMISSION_SIF_DISPLAY_SUBHEADING = {
 ADMISSION_SIF_PAGE_TOTAL = len(ADMISSION_SIF_SECTION_KEYS)
 ADMISSION_SIF_META_KEY = '__meta__'
 ADMISSION_SIF_BATCH_YEAR_KEY = 'batch_year'
+SIF_ADMISSION_TYPE_REGULAR = 'regular'
+SIF_ADMISSION_TYPE_D2D = 'd2d'
 
 ADMISSION_SIF_PERSONAL_KEYS = frozenset(ADMISSION_SIF_SECTION_KEYS[:4])
 # Mandatory serial-numbered SIF fields (as printed in workbook first column).
@@ -444,7 +447,7 @@ def _admission_can_manage_users(user) -> bool:
 
 @admission_login_required
 def admission_save_sif_batch_year(request):
-    """Set intake-wide SIF batch year (sidebar); applies to all drafts, print, and PDF."""
+    """Set intake-wide SIF title settings (sidebar); applies to all drafts, print, and PDF."""
     if request.method != 'POST':
         return redirect('core:admission_dashboard')
     if not _admission_can_manage_users(request.user):
@@ -454,17 +457,29 @@ def admission_save_sif_batch_year(request):
     if not ay:
         messages.error(request, 'No admission intake assigned to this login.')
         return redirect('core:admission_dashboard')
-    batch_year = re.sub(r'[^0-9]', '', (request.POST.get('sif_batch_year') or '').strip())[:4]
-    ay.sif_batch_year = batch_year
-    ay.save(update_fields=['sif_batch_year'])
+    start_year = _normalize_sif_year(
+        (request.POST.get('sif_batch_start_year') or request.POST.get('sif_batch_year') or '').strip()
+    )
+    end_year = _normalize_sif_year((request.POST.get('sif_batch_end_year') or '').strip())
+    admission_type = (request.POST.get('sif_admission_type') or SIF_ADMISSION_TYPE_REGULAR).strip().lower()
+    if admission_type not in (SIF_ADMISSION_TYPE_REGULAR, SIF_ADMISSION_TYPE_D2D):
+        admission_type = SIF_ADMISSION_TYPE_REGULAR
+    ay.sif_batch_year = start_year
+    ay.sif_batch_end_year = end_year
+    ay.sif_admission_type = admission_type
+    ay.save(update_fields=['sif_batch_year', 'sif_batch_end_year', 'sif_admission_type'])
     AdmissionSifDraft.objects.filter(admission_year=ay).update(updated_at=timezone.now())
-    if batch_year:
+    settings = sif_title_settings_for_intake(ay)
+    if settings.is_configured():
         messages.success(
             request,
-            f'Admission year saved. All SIF forms for this intake will show “{batch_year} Batch”.',
+            f'SIF title saved: {settings.as_title()}',
         )
     else:
-        messages.info(request, 'Admission year cleared. SIF forms will show “20__” placeholders in the title until you set a year.')
+        messages.info(
+            request,
+            'SIF title settings cleared. Forms will show 20__ placeholders until you set start/end years.',
+        )
     next_url = (request.POST.get('next') or '').strip()
     if next_url and next_url.startswith('/'):
         return redirect(next_url)
@@ -556,28 +571,90 @@ def _admission_sec_by_key():
     return {s['key']: s for s in _sections_for_admission()}
 
 
-def _admission_batch_year_for_intake(admission_year: AdmissionYear | None) -> str:
+@dataclass(frozen=True)
+class SifTitleSettings:
+    start_year: str = ''
+    end_year: str = ''
+    admission_type: str = SIF_ADMISSION_TYPE_REGULAR
+
+    def as_title(self) -> str:
+        return sif_template.build_admission_sif_form_title(
+            start_year=self.start_year,
+            end_year=self.end_year,
+            admission_type=self.admission_type,
+        )
+
+    def is_configured(self) -> bool:
+        return bool(self.start_year or self.end_year)
+
+    def batch_type_label(self) -> str:
+        return 'D2D Batch' if self.admission_type == SIF_ADMISSION_TYPE_D2D else 'Regular Batch'
+
+
+def _normalize_sif_year(raw: str) -> str:
+    return re.sub(r'[^0-9]', '', (raw or '').strip())[:4]
+
+
+def sif_title_settings_for_intake(admission_year: AdmissionYear | None) -> SifTitleSettings:
     if not admission_year:
-        return ''
-    raw = str(getattr(admission_year, 'sif_batch_year', None) or '').strip()
-    return re.sub(r'[^0-9]', '', raw)[:4]
+        return SifTitleSettings()
+    start = _normalize_sif_year(getattr(admission_year, 'sif_batch_year', ''))
+    end = _normalize_sif_year(getattr(admission_year, 'sif_batch_end_year', ''))
+    atype = (getattr(admission_year, 'sif_admission_type', None) or SIF_ADMISSION_TYPE_REGULAR).strip().lower()
+    if atype not in (SIF_ADMISSION_TYPE_REGULAR, SIF_ADMISSION_TYPE_D2D):
+        atype = SIF_ADMISSION_TYPE_REGULAR
+    return SifTitleSettings(start_year=start, end_year=end, admission_type=atype)
+
+
+def sif_title_settings_for_draft(draft: AdmissionSifDraft) -> SifTitleSettings:
+    intake_settings = sif_title_settings_for_intake(getattr(draft, 'admission_year', None))
+    if intake_settings.is_configured():
+        return intake_settings
+    meta = dict((draft.payloads or {}).get(ADMISSION_SIF_META_KEY) or {})
+    start = _normalize_sif_year(str(meta.get(ADMISSION_SIF_BATCH_YEAR_KEY) or ''))
+    if start:
+        return SifTitleSettings(start_year=start, end_year=start, admission_type=SIF_ADMISSION_TYPE_REGULAR)
+    return SifTitleSettings()
+
+
+def _admission_batch_year_for_intake(admission_year: AdmissionYear | None) -> str:
+    return sif_title_settings_for_intake(admission_year).start_year
 
 
 def _admission_batch_year_for_draft(draft: AdmissionSifDraft) -> str:
-    intake_year = _admission_batch_year_for_intake(getattr(draft, 'admission_year', None))
-    if intake_year:
-        return intake_year
-    raw = str((((draft.payloads or {}).get(ADMISSION_SIF_META_KEY) or {}).get(ADMISSION_SIF_BATCH_YEAR_KEY) or '')).strip()
-    return re.sub(r'[^0-9]', '', raw)[:4]
+    return sif_title_settings_for_draft(draft).start_year
 
 
 def _admission_form_title_for_draft(draft: AdmissionSifDraft) -> str:
-    year = _admission_batch_year_for_draft(draft)
-    return admission_form_title_for_batch_year(year)
+    return sif_title_settings_for_draft(draft).as_title()
 
 
 def admission_form_title_for_batch_year(batch_year: str = '') -> str:
-    return sif_template.admission_form_title_for_batch_year(batch_year)
+    year = _normalize_sif_year(batch_year)
+    return sif_template.build_admission_sif_form_title(
+        start_year=year,
+        end_year=year,
+        admission_type=SIF_ADMISSION_TYPE_REGULAR,
+    )
+
+
+def _apply_sif_title_to_rows(rows: list, settings: SifTitleSettings) -> None:
+    """Replace workbook title row text with intake-specific masthead."""
+    title = settings.as_title()
+    for row in rows or []:
+        for cell in row.get('cells') or []:
+            txt = cell.get('text')
+            if isinstance(txt, str) and txt.strip() and ('Information Form' in txt or 'L J I E T' in txt):
+                cell['text'] = title
+
+
+def _apply_batch_year_in_rows(rows: list, batch_year: str) -> None:
+    """Backward-compatible wrapper — prefer ``_apply_sif_title_to_rows``."""
+    year = _normalize_sif_year(batch_year)
+    _apply_sif_title_to_rows(
+        rows,
+        SifTitleSettings(start_year=year, end_year=year, admission_type=SIF_ADMISSION_TYPE_REGULAR),
+    )
 
 
 def _admission_draft_timestamp_context(draft: AdmissionSifDraft) -> dict:
@@ -603,20 +680,6 @@ def _admission_draft_photo_context(
         'photo_save_url': reverse('core:admission_draft_photo', args=[draft.pk]),
         'photo_upload_disabled': photo_upload_disabled,
     }
-
-
-def _apply_batch_year_in_rows(rows: list, batch_year: str) -> None:
-    """Replace ``20__`` placeholders in workbook title cells from admission batch year."""
-    year = re.sub(r'[^0-9]', '', (batch_year or '').strip())[:4]
-    for row in rows or []:
-        for cell in row.get('cells') or []:
-            txt = cell.get('text')
-            if not isinstance(txt, str) or not txt.strip():
-                continue
-            if 'Information Form' in txt or 'L J I E T' in txt:
-                cell['text'] = sif_template.apply_batch_year_to_sif_form_title(txt, year)
-            elif year and 'L J I E T - 20__ Batch' in txt:
-                cell['text'] = txt.replace('L J I E T - 20__ Batch', f'L J I E T - {year} Batch')
 
 
 def _pad_admission_personal_three_col_rows(blocks: list[dict]) -> None:
@@ -749,6 +812,7 @@ def build_student_sif_admission_style_blocks(
     *,
     keys: tuple[str, ...] | None = None,
     batch_year: str = '',
+    title_settings: SifTitleSettings | None = None,
 ) -> list[dict]:
     """
     Build the admission-format workbook blocks (personal 1–4 + mentor) from payloads.
@@ -763,13 +827,18 @@ def build_student_sif_admission_style_blocks(
     sec_by_key = _admission_sec_by_key()
     blocks: list[dict] = []
     selected_keys = keys if keys is not None else ADMISSION_SIF_SECTION_KEYS
+    settings = title_settings or SifTitleSettings(
+        start_year=_normalize_sif_year(batch_year),
+        end_year=_normalize_sif_year(batch_year),
+        admission_type=SIF_ADMISSION_TYPE_REGULAR,
+    )
     for i, sk in enumerate(selected_keys, start=1):
         sec = sec_by_key.get(sk)
         if not sec:
             continue
         payload = dict(payload_by_key.get(sk) or {})
         rows = sif_template.build_sif_view_rows_for_section(sec, payload)
-        _apply_batch_year_in_rows(rows, batch_year)
+        _apply_sif_title_to_rows(rows, settings)
         if sk in ADMISSION_SIF_PERSONAL_KEYS or sk == '5_5_mentor_details_u':
             _strip_admission_workbook_footer_row(rows, sk)
         mentor_footer_colspan = None
@@ -796,7 +865,7 @@ def build_student_sif_admission_style_blocks(
 def _admission_draft_blocks(draft: AdmissionSifDraft) -> list[dict]:
     return build_student_sif_admission_style_blocks(
         getattr(draft, 'payloads', None),
-        batch_year=_admission_batch_year_for_draft(draft),
+        title_settings=sif_title_settings_for_draft(draft),
     )
 
 
@@ -856,7 +925,7 @@ def admission_draft_portrait_pdf_context(draft: AdmissionSifDraft) -> dict:
         'blocks': build_student_sif_admission_style_blocks(
             getattr(draft, 'payloads', None),
             keys=keys,
-            batch_year=_admission_batch_year_for_draft(draft),
+            title_settings=sif_title_settings_for_draft(draft),
         ),
         'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
         'admission_photos': get_admission_photos_from_payloads(draft.payloads),
@@ -968,26 +1037,27 @@ def student_sif_admission_first_five_pdf_context(
     """
     selected = keys if keys is not None else ADMISSION_SIF_SECTION_KEYS
     ay = admission_year_for_student_portal_sif(student, dept)
-    batch_year = _admission_batch_year_for_intake(ay)
+    title_settings = sif_title_settings_for_intake(ay)
     from core.student_sif_photos import get_student_portal_photos
     from core.student_sif_signatures import get_student_portal_signatures
 
     if dept:
         draft = find_admission_draft(dept, student.merit_number or '')
-        if draft and not batch_year:
-            batch_year = _admission_batch_year_for_draft(draft)
+        if draft:
+            draft_settings = sif_title_settings_for_draft(draft)
+            if draft_settings.is_configured():
+                title_settings = draft_settings
     signatures = get_student_portal_signatures(student, sync_from_draft=True)
     photos = get_student_portal_photos(student, sync_from_draft=True)
-    title = sif_template.admission_form_title_for_batch_year(batch_year)
     return {
         'masthead_merit': student.merit_number or '—',
         'masthead_student_name': student.name,
         'masthead_dept_name': dept.name if dept else '',
-        'admission_sif_form_title': title,
+        'admission_sif_form_title': title_settings.as_title(),
         'admission_sif_page_total': len(selected),
         'generated_at': timezone.now(),
         'blocks': build_student_sif_admission_style_blocks(
-            payload_by_key, keys=selected, batch_year=batch_year
+            payload_by_key, keys=selected, title_settings=title_settings
         ),
         'admission_signatures': signatures,
         'admission_photos': photos,
@@ -1704,7 +1774,7 @@ def admission_draft_edit(request, pk):
         nav_index = next((i for i, n in enumerate(nav) if n['key'] == selected_key), 0)
         prev_key = nav[nav_index - 1]['key'] if nav_index > 0 else None
         next_key = nav[nav_index + 1]['key'] if nav_index + 1 < len(nav) else None
-        batch_year_value = _admission_batch_year_for_draft(draft)
+        title_settings = sif_title_settings_for_draft(draft)
         p6_required_keys = _admission_required_field_keys_for_section_key(
             ADMISSION_EXTRA_PAGE6_KEY, draft.admission_year
         )
@@ -1741,7 +1811,7 @@ def admission_draft_edit(request, pk):
                 'page_total': len(nav),
                 'show_admission_photo_placeholder': False,
                 'admission_sif_form_title': _admission_form_title_for_draft(draft),
-                'admission_batch_year_value': batch_year_value,
+                'admission_sif_title_configured': title_settings.is_configured(),
                 'important_field_keys': tuple(p6_important_keys),
                 'aadhar_field_keys': (),
                 'mobile10_field_keys': (),
@@ -1781,7 +1851,7 @@ def admission_draft_edit(request, pk):
         nav_index = next((i for i, n in enumerate(nav) if n['key'] == selected_key), 0)
         prev_key = nav[nav_index - 1]['key'] if nav_index > 0 else None
         next_key = nav[nav_index + 1]['key'] if nav_index + 1 < len(nav) else None
-        batch_year_value = _admission_batch_year_for_draft(draft)
+        title_settings = sif_title_settings_for_draft(draft)
         return render(
             request,
             'core/admission/draft_edit.html',
@@ -1807,7 +1877,7 @@ def admission_draft_edit(request, pk):
                 'page_total': len(nav),
                 'show_admission_photo_placeholder': False,
                 'admission_sif_form_title': _admission_form_title_for_draft(draft),
-                'admission_batch_year_value': batch_year_value,
+                'admission_sif_title_configured': title_settings.is_configured(),
                 'important_field_keys': (),
                 'aadhar_field_keys': (),
                 'mobile10_field_keys': (),
@@ -1857,8 +1927,8 @@ def admission_draft_edit(request, pk):
     nav_index = next((i for i, n in enumerate(nav) if n['key'] == selected_key), 0)
     prev_key = nav[nav_index - 1]['key'] if nav_index > 0 else None
     next_key = nav[nav_index + 1]['key'] if nav_index + 1 < len(nav) else None
-    batch_year_value = _admission_batch_year_for_draft(draft)
-    _apply_batch_year_in_rows(selected_rows, batch_year_value)
+    title_settings = sif_title_settings_for_draft(draft)
+    _apply_sif_title_to_rows(selected_rows, title_settings)
 
     return render(
         request,
@@ -1879,7 +1949,7 @@ def admission_draft_edit(request, pk):
             'page_total': len(nav),
             'show_admission_photo_placeholder': selected_key == '1_personal_info1_l',
             'admission_sif_form_title': _admission_form_title_for_draft(draft),
-            'admission_batch_year_value': batch_year_value,
+            'admission_sif_title_configured': title_settings.is_configured(),
             'selected_display_heading': ADMISSION_SIF_DISPLAY_HEADING.get(
                 selected_key, selected_section['label']
             ),

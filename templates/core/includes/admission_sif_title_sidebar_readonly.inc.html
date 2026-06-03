@@ -1,0 +1,8 @@
+<p class="small text-white mb-0">
+    {% if admission_intake.sif_batch_year or admission_intake.sif_batch_end_year %}
+        <strong>{% if admission_intake.sif_admission_type == 'd2d' %}D2D{% else %}Regular{% endif %} Batch</strong>
+        {{ admission_intake.sif_batch_year|default:"20__" }} &ndash; {{ admission_intake.sif_batch_end_year|default:"20__" }}
+    {% else %}
+        <span class="text-white-50">Not set — ask main intake login</span>
+    {% endif %}
+</p>

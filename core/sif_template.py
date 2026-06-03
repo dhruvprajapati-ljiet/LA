@@ -1106,8 +1106,24 @@ def get_sif_workbook_form_title_template() -> str:
     return normalize_sif_form_title(raw) if raw else _SIF_FORM_TITLE_FALLBACK
 
 
+def build_admission_sif_form_title(
+    *,
+    start_year: str = '',
+    end_year: str = '',
+    admission_type: str = 'regular',
+) -> str:
+    """Build SIF masthead title with Regular or D2D batch and start/end years."""
+    start = re.sub(r'[^0-9]', '', (start_year or '').strip())[:4] or '20__'
+    end = re.sub(r'[^0-9]', '', (end_year or '').strip())[:4] or '20__'
+    at = (admission_type or 'regular').strip().lower()
+    batch_label = 'D2D Batch' if at == 'd2d' else 'Regular Batch'
+    return f"Student's Information Form ( L J I E T - {batch_label}- {start} - {end} )"
+
+
 def admission_form_title_for_batch_year(batch_year: str = '') -> str:
-    return apply_batch_year_to_sif_form_title(get_sif_workbook_form_title_template(), batch_year)
+    """Backward-compatible wrapper when only a single year is known."""
+    year = re.sub(r'[^0-9]', '', (batch_year or '').strip())[:4]
+    return build_admission_sif_form_title(start_year=year, end_year=year, admission_type='regular')
 
 
 def build_sif_fees_data_section() -> dict:

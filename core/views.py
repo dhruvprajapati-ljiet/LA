@@ -20570,25 +20570,39 @@ def _sif_unlock_session_key(scope: str, scope_id: int, section_key: str) -> str:
     return f'sif_unlock_{scope}_{int(scope_id)}_{(section_key or "").strip()}'
 
 
-def _batch_year_guess_for_sif_student(student, dept=None) -> str:
-    """Batch year for admission-style SIF masthead (intake setting, then linked draft, then batch name)."""
+def _sif_title_settings_for_sif_student(student, dept=None):
+    """SIF masthead title settings for faculty/admin student SIF (intake, then linked draft)."""
     if not student:
-        return ''
+        return admission_views.SifTitleSettings()
     if dept is None:
         dept = getattr(student, 'department', None)
         if dept is None and getattr(student, 'batch', None):
             dept = getattr(student.batch, 'department', None)
+    ay = admission_views.admission_year_for_student_portal_sif(student, dept) if dept else None
+    settings = admission_views.sif_title_settings_for_intake(ay)
     if dept:
         draft = admission_views.find_admission_draft(dept, student.merit_number or '')
         if draft:
-            y = admission_views._admission_batch_year_for_draft(draft)
-            if y:
-                return y
+            draft_settings = admission_views.sif_title_settings_for_draft(draft)
+            if draft_settings.is_configured():
+                return draft_settings
+    if settings.is_configured():
+        return settings
     if getattr(student, 'batch', None):
         m = re.search(r'(20\d{2})', str(student.batch.name or ''))
         if m:
-            return m.group(1)
-    return ''
+            year = m.group(1)
+            return admission_views.SifTitleSettings(
+                start_year=year,
+                end_year=year,
+                admission_type=admission_views.SIF_ADMISSION_TYPE_REGULAR,
+            )
+    return admission_views.SifTitleSettings()
+
+
+def _batch_year_guess_for_sif_student(student, dept=None) -> str:
+    """Backward-compatible start year for legacy callers."""
+    return _sif_title_settings_for_sif_student(student, dept).start_year
 
 
 def _effective_sif_page_lock_for_department(dept, section_key: str):
@@ -21107,8 +21121,8 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
         selected_rows = sif_template.build_sif_view_rows_for_section(selected_section, payload)
         if selected_key in admission_views.ADMISSION_SIF_SECTION_KEYS:
             admission_views._strip_admission_workbook_footer_row(selected_rows, selected_key)
-            admission_views._apply_batch_year_in_rows(
-                selected_rows, _batch_year_guess_for_sif_student(student)
+            admission_views._apply_sif_title_to_rows(
+                selected_rows, _sif_title_settings_for_sif_student(student)
             )
         admission_required_field_keys = []
         ay_portal = None
@@ -21188,8 +21202,8 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
         selected_display_subheading = admission_views.ADMISSION_SIF_DISPLAY_SUBHEADING.get(sk, '')
         show_admission_photo_placeholder = sk == '1_personal_info1_l'
         if sk in admission_views.ADMISSION_SIF_SECTION_KEYS:
-            y = _batch_year_guess_for_sif_student(student)
-            admission_sif_form_title = admission_views.admission_form_title_for_batch_year(y)
+            title_settings = _sif_title_settings_for_sif_student(student)
+            admission_sif_form_title = title_settings.as_title()
             admission_style_page_progress = True
             admission_page_index = admission_views.ADMISSION_SIF_SECTION_KEYS.index(sk) + 1
             admission_page_total = len(admission_views.ADMISSION_SIF_SECTION_KEYS)

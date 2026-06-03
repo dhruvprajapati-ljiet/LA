@@ -1,0 +1,15 @@
+<form method="post" action="{% url 'core:admission_save_sif_batch_year' %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <label class="form-label text-white-50 small mb-1" for="{{ form_id_prefix }}SifAdmissionType">Admission type</label>
+    <select id="{{ form_id_prefix }}SifAdmissionType" name="sif_admission_type" class="form-select form-select-sm bg-dark text-white border-secondary mb-2" title="Regular or D2D — shown in SIF title only">
+        <option value="regular"{% if admission_intake.sif_admission_type != 'd2d' %} selected{% endif %}>Regular</option>
+        <option value="d2d"{% if admission_intake.sif_admission_type == 'd2d' %} selected{% endif %}>D2D</option>
+    </select>
+    <label class="form-label text-white-50 small mb-1" for="{{ form_id_prefix }}SifBatchStartYear">Start year</label>
+    <input type="text" id="{{ form_id_prefix }}SifBatchStartYear" name="sif_batch_start_year" class="form-control form-control-sm bg-dark text-white border-secondary mb-2" maxlength="4" inputmode="numeric" pattern="\d{0,4}" placeholder="20__" value="{{ admission_intake.sif_batch_year }}" title="First year in SIF title">
+    <label class="form-label text-white-50 small mb-1" for="{{ form_id_prefix }}SifBatchEndYear">End year</label>
+    <input type="text" id="{{ form_id_prefix }}SifBatchEndYear" name="sif_batch_end_year" class="form-control form-control-sm bg-dark text-white border-secondary" maxlength="4" inputmode="numeric" pattern="\d{0,4}" placeholder="20__" value="{{ admission_intake.sif_batch_end_year }}" title="Second year in SIF title">
+    <button type="submit" class="btn btn-sm btn-outline-light mt-2 w-100 py-1">Save</button>
+</form>
+<p class="small text-white-50 mt-2 mb-0">Applies to every SIF draft, print preview, and PDF for this intake.</p>
