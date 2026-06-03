@@ -642,10 +642,14 @@ def _apply_sif_title_to_rows(rows: list, settings: SifTitleSettings) -> None:
     """Replace workbook title row text with intake-specific masthead."""
     title = settings.as_title()
     for row in rows or []:
+        row_matched = False
         for cell in row.get('cells') or []:
             txt = cell.get('text')
             if isinstance(txt, str) and txt.strip() and ('Information Form' in txt or 'L J I E T' in txt):
                 cell['text'] = title
+                row_matched = True
+        if row_matched:
+            row['row_css_class'] = 'sif-form-title-row'
 
 
 def _apply_batch_year_in_rows(rows: list, batch_year: str) -> None:
@@ -762,6 +766,9 @@ def _annotate_admission_personal_print_classes(blocks: list[dict]) -> None:
                     pass
                 elif n == 1 and int(c.get('colspan') or 1) >= 3:
                     extra.append('sif-print-fullrow')
+                    txt = (c.get('text') or '').strip()
+                    if 'Information Form' in txt or 'L J I E T' in txt:
+                        extra.append('sif-print-form-title-row')
                 else:
                     cc = int(c.get('c') or 0)
                     if cc == 1:

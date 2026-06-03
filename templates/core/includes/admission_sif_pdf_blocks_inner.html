@@ -3,9 +3,7 @@
 Masthead + five admission-style sheet blocks (personal 1–4 + mentor).
 Expects: admission_sif_form_title, blocks, admission_sif_page_total (merit/name/dept/generated hidden from PDF masthead by request).
 {% endcomment %}
-<div class="sif-masthead">
-    <p class="sif-form-title">{{ admission_sif_form_title }}</p>
-</div>
+{% include "core/includes/admission_sif_form_title_masthead.inc.html" %}
 
 {% for block in blocks %}
 <div class="block" id="sif-view-p{{ forloop.counter }}">
@@ -109,7 +107,7 @@ Expects: admission_sif_form_title, blocks, admission_sif_page_total (merit/name/
         {% endif %}
         <tbody>
         {% for row in block.rows %}
-        <tr>
+        <tr{% if row.row_css_class %} class="{{ row.row_css_class }}"{% endif %}>
             {% for cell in row.cells %}
                 {% if cell.skip %}
                 {% elif cell.editable %}

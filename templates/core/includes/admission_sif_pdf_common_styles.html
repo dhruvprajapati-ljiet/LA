@@ -14,14 +14,50 @@
             text-align: center;
             margin-bottom: 8px;
             padding-bottom: 6px;
-            border-bottom: 2px solid #000;
+            border-bottom: 2px solid #2563eb;
         }
-        .sif-masthead .sif-form-title {
-            font-size: 12pt;
+        .sif-form-title-banner {
+            width: 100%;
+            margin: 0 auto;
+            border-collapse: collapse;
+        }
+        .sif-masthead-logo-cell {
+            width: 72px;
+            vertical-align: middle;
+            text-align: center;
+            padding: 0 4px;
+        }
+        .sif-masthead-logo {
+            display: block;
+            width: 52px;
+            height: 52px;
+            max-width: 52px;
+            margin: 0 auto;
+            object-fit: contain;
+        }
+        .sif-form-title-cell {
+            vertical-align: middle;
+            text-align: center;
+            padding: 0 6px;
+        }
+        .sif-masthead .sif-form-title,
+        .sif-form-title-cell .sif-form-title {
+            font-size: 12.5pt;
             font-weight: 800;
             margin: 0;
-            /* xhtml2pdf cannot resolve `em` for letter-spacing; use absolute pt. */
-            letter-spacing: 0.36pt;
+            letter-spacing: 0.4pt;
+            line-height: 1.35;
+            color: #1e40af;
+        }
+        table.sif.sif-print-personal td.sif-print-form-title-row,
+        table.sif.sif-print-personal tr.sif-form-title-row td,
+        table.sif.sif-print-personal td.sif-print-fullrow.sif-print-form-title-row {
+            color: #1e40af !important;
+            font-weight: 800 !important;
+            font-size: 11pt !important;
+            text-align: center !important;
+            background: #eff6ff !important;
+            border-color: #2563eb !important;
         }
 
         .block {

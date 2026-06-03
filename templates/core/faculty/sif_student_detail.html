@@ -319,11 +319,20 @@ body.adm-sig-modal-open { overflow: hidden; }
     border: 2px solid #000;
     border-radius: 4px;
 }
+.sif-official-masthead--ditto .sif-form-title-banner {
+    width: 100%;
+    margin: 0 auto;
+}
+.sif-official-masthead--ditto .sif-masthead-logo {
+    width: 48px;
+    height: 48px;
+    max-width: 48px;
+}
 .sif-official-masthead--ditto .sif-form-title {
     font-size: 1.02rem;
     font-weight: 800;
     letter-spacing: 0.02em;
-    color: #000;
+    color: #1e40af;
 }
 .sif-official-masthead--ditto .sif-form-meta {
     color: #111;
@@ -1889,7 +1898,7 @@ tr.sif-phone-data-row--active td.value-cell {
         {% endif %}
         {% if sif_admission_ditto_ui and admission_sif_form_title %}
         <div class="sif-official-masthead sif-official-masthead--ditto">
-            <p class="sif-form-title mb-0 text-center">{{ admission_sif_form_title }}</p>
+            {% include "core/includes/admission_sif_form_title_masthead.inc.html" %}
             <p class="sif-form-meta text-center small mb-0 mt-1"><strong>Roll No.</strong> {{ student.roll_no }} &nbsp;·&nbsp; <strong>Name</strong> {{ student.name }}</p>
         </div>
         {% endif %}

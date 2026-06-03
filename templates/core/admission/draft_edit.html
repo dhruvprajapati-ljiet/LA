@@ -168,12 +168,44 @@
     border-radius: 4px;
     box-shadow: 0 2px 8px rgba(0,0,0,0.06);
 }
+.sif-official-masthead .sif-form-title-banner {
+    width: 100%;
+    margin: 0 auto;
+    border-collapse: collapse;
+}
+.sif-official-masthead .sif-masthead-logo-cell {
+    width: 72px;
+    vertical-align: middle;
+    text-align: center;
+    padding: 0 6px;
+}
+.sif-official-masthead .sif-masthead-logo {
+    display: inline-block;
+    width: 56px;
+    height: 56px;
+    max-width: 56px;
+    object-fit: contain;
+}
+.sif-official-masthead .sif-form-title-cell {
+    vertical-align: middle;
+    text-align: center;
+    padding: 0 4px;
+}
 .sif-official-masthead .sif-form-title {
-    font-size: 1.05rem;
+    font-size: 1.08rem;
     font-weight: 800;
-    margin: 0 0 0.35rem;
-    letter-spacing: 0.02em;
-    color: #000;
+    margin: 0;
+    letter-spacing: 0.03em;
+    line-height: 1.35;
+    color: #1e40af;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.sif-table tr.sif-form-title-row td {
+    color: #1e40af !important;
+    font-weight: 800 !important;
+    text-align: center !important;
+    background: #eff6ff !important;
+    font-size: 0.95rem !important;
 }
 .sif-form-year-input {
     display: inline-block;
@@ -740,7 +772,7 @@ body.adm-sig-modal-open { overflow: hidden; }
 
 <div class="adm-sif-page-bg">
     <div class="sif-official-masthead">
-        <p class="sif-form-title mb-2">{{ admission_sif_form_title }}</p>
+        {% include "core/includes/admission_sif_form_title_masthead.inc.html" %}
         {% if not admission_sif_title_configured %}
         <p class="small text-muted mb-2">
             Set <strong>admission type</strong>, <strong>start year</strong>, and <strong>end year</strong> in the sidebar under <strong>SIF title</strong> (main intake login) &mdash; they appear on every SIF, print preview, and PDF.
