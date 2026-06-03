@@ -1,0 +1,14 @@
+{# Expects: selected_lock_page_no, selected_key #}
+<div class="adm-sif-page-lock-banner alert alert-success mb-0 py-2">
+    <i class="fas fa-lock-open me-1" aria-hidden="true"></i>
+    <strong>Page {{ selected_lock_page_no }} is unlocked for this browser session only.</strong>
+    Other users still see it locked. When you finish editing, lock the page again so a password is required next time.
+</div>
+<form method="post" class="adm-sif-page-lock-unlock-form pt-2 pb-0">
+    {% csrf_token %}
+    <input type="hidden" name="section_key" value="{{ selected_key }}">
+    <input type="hidden" name="action" value="relock_page">
+    <button type="submit" class="btn btn-sm btn-warning">
+        <i class="fas fa-lock me-1" aria-hidden="true"></i>Lock page {{ selected_lock_page_no }} again
+    </button>
+</form>

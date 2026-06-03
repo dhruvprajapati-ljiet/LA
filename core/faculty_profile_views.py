@@ -35,6 +35,7 @@ from core.semester_scope import (
 from core.views import (
     get_admin_department,
     get_faculty_user,
+    is_hod,
     is_super_admin,
     user_can_admin,
     user_can_faculty,
@@ -342,8 +343,10 @@ FACULTY_PROFILE_SAVE_FIELDS = (
 
 
 def _can_upload_profile_excel(request) -> bool:
-    """HOD, super admin, and semester admin (admin portal only)."""
-    return user_can_admin(request) and not user_can_faculty(request)
+    """Institute super admin, semester super admin, or HOD — not departmental admin."""
+    if not user_can_admin(request) or user_can_faculty(request):
+        return False
+    return is_super_admin(request) or is_semester_super_admin(request) or is_hod(request)
 
 
 def _can_edit_profile(request, faculty: Faculty) -> bool:

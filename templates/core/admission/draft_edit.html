@@ -783,35 +783,23 @@ body.adm-sig-modal-open { overflow: hidden; }
 
     <nav class="adm-nav-grid" aria-label="SIF pages">
         {% for nav in nav_sections %}
-        <a href="?section={{ nav.key }}" class="adm-sif-nav-page {% if nav.key == selected_key %}is-active{% endif %}" title="{{ nav.display_heading }}" data-page-index="{{ nav.index }}"{% if nav.key == 'admission_signatures_page7' %} data-adm-esign-nav="1"{% endif %}>
+        {% with nav_lock=admission_sif_nav_lock_by_key|get_item:nav.key %}
+        <a href="?section={{ nav.key }}" class="adm-sif-nav-page {% if nav.key == selected_key %}is-active{% endif %}{% if nav_lock.locked and nav_lock.unlocked %} is-session-unlocked{% elif nav_lock.locked %} is-page-locked{% endif %}" title="{{ nav.display_heading }}{% if nav_lock.locked and not nav_lock.unlocked %} — locked after approval{% elif nav_lock.unlocked %} — unlocked for editing in this browser session only{% endif %}" data-page-index="{{ nav.index }}"{% if nav.key == 'admission_signatures_page7' %} data-adm-esign-nav="1"{% endif %}>
             <span class="n">{{ nav.index }}</span>
             <span class="nav-label-short">{% if nav.short_label %}{{ nav.short_label }}{% else %}Page {{ nav.index }}{% endif %}</span>
+            {% if nav_lock.locked and not nav_lock.unlocked %}<i class="fas fa-lock adm-sif-nav-lock" aria-hidden="true" title="Locked"></i>{% elif nav_lock.locked and nav_lock.unlocked %}<i class="fas fa-lock-open adm-sif-nav-lock" aria-hidden="true" title="Unlocked this session"></i>{% endif %}
         </a>
+        {% endwith %}
         {% endfor %}
     </nav>
 
     <div class="sif-panel{% if is_extra_page6 or sif_layout_preset == 'personal' %} sif-preset-personal{% elif sif_layout_preset == 'mentor' %} sif-preset-mentor{% endif %}{% if not is_extra_page6 %}{% if 'mooc' in selected_key or 'apology' in selected_key or 'assurance' in selected_key or 'hostel_data' in selected_key %} sif-clean-grid-page{% endif %}{% endif %}">
-        {% if is_locked_page and not is_page_unlocked and not is_extra_page6 and not is_signatures_page7 %}
-        <div class="alert alert-warning m-3 mb-0">
-            <strong>Page {{ selected_lock_page_no }} is locked.</strong> After approval, this page is read-only.
-            {% if lock_password_set %}Enter unlock password to edit in this session.{% else %}Unlock password is not configured. Super admin: set the <strong>common SIF unlock password</strong> under <strong>Admin &rarr; SIF lock/unlock</strong> (optional semester or department overrides).{% endif %}
-        </div>
-        {% if lock_password_set %}
-        <form method="post" class="px-3 pt-3">
-            {% csrf_token %}
-            <input type="hidden" name="section_key" value="{{ selected_key }}">
-            <input type="hidden" name="action" value="unlock_page">
-            <div class="d-flex flex-wrap align-items-end gap-2">
-                <div>
-                    <label class="form-label small mb-1">Unlock password</label>
-                    <input type="password" name="unlock_password" class="form-control form-control-sm" required>
-                </div>
-                <button type="submit" class="btn btn-sm btn-warning">Unlock page {{ selected_lock_page_no }}</button>
-            </div>
-        </form>
-        {% endif %}
-        {% endif %}
         <div class="sif-panel-hero">
+            {% if is_locked_page and not is_page_unlocked and not is_extra_page6 and not is_signatures_page7 %}
+            {% include "core/includes/admission_sif_page_lock_banner.inc.html" %}
+            {% elif is_locked_page and is_page_unlocked and not is_extra_page6 and not is_signatures_page7 %}
+            {% include "core/includes/admission_sif_page_session_unlocked_banner.inc.html" %}
+            {% endif %}
             <h3>{{ selected_display_heading }}</h3>
             {% if selected_display_subheading %}
             <p class="sif-section-sub">{{ selected_display_subheading }}</p>
@@ -850,6 +838,14 @@ body.adm-sig-modal-open { overflow: hidden; }
             </tr>
         </table>
         <p class="small text-muted px-3 mb-2">Upload photos here or on <a href="?section=admission_signatures_page7">E-SIGN</a>. Any image format; the file you select must be 100 KB or smaller (larger files are rejected). Signatures are saved on E-SIGN. Both appear in print/PDF.</p>
+        {% if is_locked_page and not is_page_unlocked %}
+        <div class="px-3 pb-2">
+            <div class="adm-sif-page-lock-banner alert alert-warning mb-0 py-2">
+                <i class="fas fa-lock me-1" aria-hidden="true"></i>
+                <strong>Page 1 is locked.</strong> Fields, photos, and signatures on this page cannot be changed until you unlock it above.
+            </div>
+        </div>
+        {% endif %}
         {% endif %}
 
         {% if is_signatures_page7 %}
@@ -930,9 +926,9 @@ body.adm-sig-modal-open { overflow: hidden; }
                                     </select>
                                     {% else %}
                                     <input type="text" name="field_{{ cell.key }}" id="id_field_{{ cell.key }}" value="{{ cell.value }}"
-                                           class="form-control{% if cell.key in aadhar_field_keys %} sif-aadhar-input{% endif %}{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}" maxlength="{% if cell.maxlength %}{{ cell.maxlength }}{% elif cell.key in aadhar_field_keys %}12{% elif cell.key in mobile10_field_keys %}10{% elif cell.key in pin6_field_keys %}6{% else %}500{% endif %}" autocomplete="off"
+                                           class="form-control{% if cell.key in aadhar_field_keys %} sif-aadhar-input{% endif %}{% if field_error_map and cell.key in field_error_map %} is-invalid{% endif %}" maxlength="{% if cell.maxlength %}{{ cell.maxlength }}{% elif cell.key in aadhar_field_keys or cell.key in abc_field_keys %}12{% elif cell.key in mobile10_field_keys %}10{% elif cell.key in pin6_field_keys %}6{% else %}500{% endif %}" autocomplete="off"
                                            {% if cell.required %}required{% endif %}
-                                           {% if cell.key in aadhar_field_keys %}pattern="\d{12}" inputmode="numeric" title="Aadhar number must be exactly 12 digits." data-validate="aadhar"{% elif cell.key in mobile10_field_keys %}pattern="\d{10}" inputmode="numeric" title="Mobile number must be exactly 10 digits." data-validate="mobile10"{% elif cell.key in pin6_field_keys %}pattern="\d{6}" inputmode="numeric" title="PIN code must be exactly 6 digits." data-validate="pin6"{% endif %}
+                                           {% if cell.key in aadhar_field_keys %}pattern="\d{12}" inputmode="numeric" title="Aadhar number must be exactly 12 digits." data-validate="aadhar"{% elif cell.key in abc_field_keys %}pattern="\d{12}" inputmode="numeric" title="Student's ABC ID must be exactly 12 digits." data-validate="abc12"{% elif cell.key in mobile10_field_keys %}pattern="\d{10}" inputmode="numeric" title="Mobile number must be exactly 10 digits." data-validate="mobile10"{% elif cell.key in pin6_field_keys %}pattern="\d{6}" inputmode="numeric" title="PIN code must be exactly 6 digits." data-validate="pin6"{% endif %}
                                            {% if is_locked_page and not is_page_unlocked %}readonly{% endif %}>
                                     {% endif %}
                                     {% if field_error_map and cell.key in field_error_map %}

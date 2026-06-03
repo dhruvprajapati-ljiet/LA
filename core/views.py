@@ -21152,14 +21152,14 @@ def _sif_student_detail_workspace(request, student, dept, save_updated_by, fetch
         for fk, rule in field_rules.items():
             if rule.get('type') != 'digits':
                 continue
-            nlab = sif_template._sif_norm_label(label_map_fm.get(fk, ''))
-            if 'aadhar' in nlab:
+            kind = rule.get('kind')
+            if kind == 'aadhar':
                 aadhar_field_keys.append(fk)
-            elif 'abc id' in nlab:
+            elif kind == 'abc':
                 abc_field_keys.append(fk)
-            elif int(rule.get('count') or 0) == 10:
+            elif kind == 'mobile10':
                 mobile10_field_keys.append(fk)
-            elif int(rule.get('count') or 0) == 6:
+            elif kind == 'pin6':
                 pin6_field_keys.append(fk)
         _sif_grid_cap = sif_template.sif_fixed_grid_max_cols(selected_key)
         selected_record = record
@@ -21502,6 +21502,11 @@ def admin_sif_lock_settings(request):
                 )
                 if ay_ids:
                     AdmissionYear.objects.filter(pk__in=ay_ids).update(**{field: lock_obj.is_locked})
+                    if lock_obj.is_locked:
+                        for ay_id in ay_ids:
+                            admission_views._admission_clear_sif_page_session_unlock(
+                                request, ay_id, page_no
+                            )
             messages.success(
                 request,
                 f'SIF page "{sec_map.get(section_key) or section_key}" is now {"locked" if lock_obj.is_locked else "unlocked"}.',

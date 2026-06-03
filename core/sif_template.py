@@ -536,6 +536,18 @@ def _sif_norm_label(txt: str) -> str:
     return re.sub(r'\s+', ' ', (txt or '').strip()).lower()
 
 
+def _is_aadhar_number_label(n: str) -> bool:
+    """True only for Aadhar/Aadhaar card number fields, not names \"as per Aadhar card\"."""
+    if 'aadhar card no' in n or 'aadhaar card no' in n:
+        return True
+    if 'full name' in n or ' as per ' in n or n.startswith('as per '):
+        return False
+    if 'aadhar' in n or 'aadhaar' in n:
+        if "student's aadhar" in n or "student s aadhar" in n:
+            return 'card no' in n or 'card number' in n
+    return False
+
+
 def sif_section_editable_label_map(section: dict) -> dict[str, str]:
     """Best-effort map: editable cell key -> human label text from the same row."""
     out: dict[str, str] = {}
@@ -662,24 +674,24 @@ def sif_section_validation_rules(section: dict) -> dict[str, dict]:
     label_map = sif_section_editable_label_map(section)
     for key, label in label_map.items():
         n = _sif_norm_label(label)
-        if 'aadhar' in n:
-            rules[key] = {'type': 'digits', 'count': 12, 'label': label}
+        if _is_aadhar_number_label(n):
+            rules[key] = {'type': 'digits', 'count': 12, 'label': label, 'kind': 'aadhar'}
             continue
         if 'abc id' in n:
-            rules[key] = {'type': 'digits', 'count': 12, 'label': label}
+            rules[key] = {'type': 'digits', 'count': 12, 'label': label, 'kind': 'abc'}
             continue
         if "student's mobile no" in n:
-            rules[key] = {'type': 'digits', 'count': 10, 'label': label}
+            rules[key] = {'type': 'digits', 'count': 10, 'label': label, 'kind': 'mobile10'}
             continue
         if "father's mobile no" in n:
             if 'other no' not in n:
-                rules[key] = {'type': 'digits', 'count': 10, 'label': label}
+                rules[key] = {'type': 'digits', 'count': 10, 'label': label, 'kind': 'mobile10'}
             continue
         if 'mother' in n and 'mobile' in n:
-            rules[key] = {'type': 'digits', 'count': 10, 'label': label}
+            rules[key] = {'type': 'digits', 'count': 10, 'label': label, 'kind': 'mobile10'}
             continue
         if 'pin code' in n:
-            rules[key] = {'type': 'digits', 'count': 6, 'label': label}
+            rules[key] = {'type': 'digits', 'count': 6, 'label': label, 'kind': 'pin6'}
             continue
         if 'date of birth' in n:
             rules[key] = {'type': 'dob', 'label': label}

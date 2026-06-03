@@ -129,6 +129,52 @@ def _admission_year_page_locked(ay: AdmissionYear | None, page_no: int) -> bool:
     return bool(getattr(ay, f'sif_page_{page_no}_locked', False))
 
 
+def _admission_sif_page_lock_context(
+    draft: AdmissionSifDraft,
+    request,
+    *,
+    selected_key: str | None = None,
+) -> dict:
+    """
+    Lock state for the admission draft editor: current page + per-section nav badges (pages 1–5).
+    """
+    ctx = {
+        'is_locked_page': False,
+        'is_page_unlocked': False,
+        'lock_password_set': False,
+        'selected_lock_page_no': None,
+        'admission_sif_nav_lock_by_key': {},
+    }
+    if not draft.is_approved or not draft.admission_year_id:
+        return ctx
+    ay = draft.admission_year
+    ctx['lock_password_set'] = bool(sif_unlock_password_hash_for_admission_draft(draft))
+    for sk, page_no in ADMISSION_LOCKABLE_SECTION_PAGE_MAP.items():
+        locked = _admission_year_page_locked(ay, page_no)
+        unlocked = bool(
+            request.session.get(_admission_sif_unlock_session_key(ay.id, page_no))
+        )
+        ctx['admission_sif_nav_lock_by_key'][sk] = {
+            'page_no': page_no,
+            'locked': locked,
+            'unlocked': unlocked,
+        }
+    if selected_key:
+        page_no = ADMISSION_LOCKABLE_SECTION_PAGE_MAP.get(selected_key)
+        ctx['selected_lock_page_no'] = page_no
+        if page_no:
+            entry = ctx['admission_sif_nav_lock_by_key'].get(selected_key) or {}
+            ctx['is_locked_page'] = bool(entry.get('locked'))
+            ctx['is_page_unlocked'] = bool(entry.get('unlocked'))
+    return ctx
+
+
+def _admission_draft_page_is_locked_for_request(draft: AdmissionSifDraft, request, section_key: str) -> bool:
+    """True when this workbook section is intake-locked and not unlocked in the session."""
+    lock = _admission_sif_page_lock_context(draft, request, selected_key=section_key)
+    return bool(lock['is_locked_page'] and not lock['is_page_unlocked'])
+
+
 def admission_year_for_student_portal_sif(
     student: Student | None,
     dept: Department | None,
@@ -547,6 +593,20 @@ def _admission_history_unlock_session_key(ay_id: int) -> str:
 
 def _admission_sif_unlock_session_key(ay_id: int, page_no: int) -> str:
     return f'admission_sif_unlock_{int(ay_id)}_page_{int(page_no)}'
+
+
+def _admission_clear_sif_page_session_unlock(
+    request,
+    ay_id: int,
+    page_no: int | None = None,
+) -> None:
+    """Drop per-browser unlock flags so re-locking an intake page shows as locked again."""
+    if page_no is None:
+        for i in range(1, 6):
+            request.session.pop(_admission_sif_unlock_session_key(ay_id, i), None)
+    else:
+        request.session.pop(_admission_sif_unlock_session_key(ay_id, int(page_no)), None)
+    request.session.modified = True
 
 
 def _get_admission_draft_for_request(request, pk: int) -> AdmissionSifDraft:
@@ -1220,6 +1280,7 @@ def admission_dashboard(request):
                 sif_page_4_locked=True,
                 sif_page_5_locked=True,
             )
+            _admission_clear_sif_page_session_unlock(request, d.admission_year_id)
         messages.success(request, 'Draft approved. It moved to protected history.')
         from urllib.parse import urlencode
 
@@ -1344,6 +1405,7 @@ def admission_manage_users(request):
             if mode == 'lock':
                 setattr(ay, field_name, True)
                 ay.save(update_fields=[field_name])
+                _admission_clear_sif_page_session_unlock(request, ay.id, page_no)
                 messages.success(request, f'Admission SIF page {page_no} locked.')
                 return redirect('core:admission_manage_users')
             if mode == 'unlock':
@@ -1616,21 +1678,16 @@ def admission_draft_edit(request, pk):
     selected_key = (request.GET.get('section') or nav[0]['key']).strip()
     if selected_key not in nav_keys:
         selected_key = nav[0]['key']
-    selected_lock_page_no = ADMISSION_LOCKABLE_SECTION_PAGE_MAP.get(selected_key)
+    lock_ctx = _admission_sif_page_lock_context(draft, request, selected_key=selected_key)
+    is_locked_page = lock_ctx['is_locked_page']
+    is_page_unlocked = lock_ctx['is_page_unlocked']
+    lock_password_set = lock_ctx['lock_password_set']
+    selected_lock_page_no = lock_ctx['selected_lock_page_no']
+    admission_sif_nav_lock_by_key = lock_ctx['admission_sif_nav_lock_by_key']
 
     payload_override = None
     page6_display_override: dict[str, str] | None = None
     field_error_map: dict[str, str] = {}
-    is_locked_page = False
-    is_page_unlocked = False
-    lock_password_set = False
-    if draft.is_approved and draft.admission_year_id and selected_lock_page_no:
-        ay_obj = draft.admission_year
-        is_locked_page = _admission_year_page_locked(ay_obj, selected_lock_page_no)
-        is_page_unlocked = bool(
-            request.session.get(_admission_sif_unlock_session_key(ay_obj.id, selected_lock_page_no))
-        )
-        lock_password_set = bool(sif_unlock_password_hash_for_admission_draft(draft))
 
     if request.method == 'POST':
         action = (request.POST.get('action') or 'save').strip().lower()
@@ -1664,6 +1721,26 @@ def admission_draft_edit(request, pk):
                 else:
                     messages.error(request, 'Invalid unlock password.')
                 return redirect(f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}')
+
+            if action == 'relock_page':
+                if not page_locked:
+                    messages.info(
+                        request,
+                        f'Page {selected_lock_page_no} is not locked for this intake.',
+                    )
+                elif page_unlocked:
+                    _admission_clear_sif_page_session_unlock(
+                        request, ay_obj.id, selected_lock_page_no
+                    )
+                    messages.success(
+                        request,
+                        f'Page {selected_lock_page_no} is locked again. Enter unlock password to edit.',
+                    )
+                else:
+                    messages.info(request, f'Page {selected_lock_page_no} is already locked.')
+                return redirect(
+                    f'{reverse("core:admission_draft_edit", args=[draft.pk])}?section={posted_key}'
+                )
 
             if page_locked and not page_unlocked and action in {'save', 'save_and_next', 'delete_section'}:
                 messages.error(
@@ -1821,6 +1898,7 @@ def admission_draft_edit(request, pk):
                 'admission_sif_title_configured': title_settings.is_configured(),
                 'important_field_keys': tuple(p6_important_keys),
                 'aadhar_field_keys': (),
+                'abc_field_keys': (),
                 'mobile10_field_keys': (),
                 'pin6_field_keys': (),
                 'field_error_map': field_error_map,
@@ -1828,6 +1906,7 @@ def admission_draft_edit(request, pk):
                 'is_locked_page': False,
                 'is_page_unlocked': False,
                 'lock_password_set': False,
+                'admission_sif_nav_lock_by_key': admission_sif_nav_lock_by_key,
                 'selected_section': None,
                 'selected_rows': p6_rows,
                 'admission_required_field_keys': sorted(
@@ -1887,6 +1966,7 @@ def admission_draft_edit(request, pk):
                 'admission_sif_title_configured': title_settings.is_configured(),
                 'important_field_keys': (),
                 'aadhar_field_keys': (),
+                'abc_field_keys': (),
                 'mobile10_field_keys': (),
                 'pin6_field_keys': (),
                 'field_error_map': field_error_map,
@@ -1894,6 +1974,7 @@ def admission_draft_edit(request, pk):
                 'is_locked_page': False,
                 'is_page_unlocked': False,
                 'lock_password_set': False,
+                'admission_sif_nav_lock_by_key': admission_sif_nav_lock_by_key,
                 'selected_section': None,
                 'selected_rows': [],
                 'admission_required_field_keys': [],
@@ -1922,9 +2003,10 @@ def admission_draft_edit(request, pk):
     _admission_apply_row_highlight_classes(selected_rows)
     important_field_keys = tuple(admission_most_important_keys)
     field_rules = sif_template.sif_section_validation_rules(selected_section)
-    aadhar_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 12]
-    mobile10_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 10]
-    pin6_field_keys = [k for k, r in field_rules.items() if int(r.get('count') or 0) == 6]
+    aadhar_field_keys = [k for k, r in field_rules.items() if r.get('kind') == 'aadhar']
+    abc_field_keys = [k for k, r in field_rules.items() if r.get('kind') == 'abc']
+    mobile10_field_keys = [k for k, r in field_rules.items() if r.get('kind') == 'mobile10']
+    pin6_field_keys = [k for k, r in field_rules.items() if r.get('kind') == 'pin6']
     _cap = sif_template.sif_fixed_grid_max_cols(selected_key)
     sif_layout_preset = sif_template.sif_section_field_layout_preset(selected_key)
 
@@ -1965,6 +2047,7 @@ def admission_draft_edit(request, pk):
             'admission_required_field_keys': sorted(admission_required_keys),
             'admission_most_important_field_keys': sorted(admission_most_important_keys),
             'aadhar_field_keys': aadhar_field_keys,
+            'abc_field_keys': abc_field_keys,
             'mobile10_field_keys': mobile10_field_keys,
             'pin6_field_keys': pin6_field_keys,
             'field_error_map': field_error_map,
@@ -1972,6 +2055,7 @@ def admission_draft_edit(request, pk):
             'is_locked_page': is_locked_page,
             'is_page_unlocked': is_page_unlocked,
             'lock_password_set': lock_password_set,
+            'admission_sif_nav_lock_by_key': admission_sif_nav_lock_by_key,
             'is_extra_page6': False,
             'is_signatures_page7': False,
             'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
@@ -1996,6 +2080,14 @@ def admission_draft_photo(request, pk):
     if request.method != 'POST':
         return JsonResponse({'ok': False, 'error': 'POST required.'}, status=405)
     draft = _get_admission_draft_for_request(request, pk)
+    if _admission_draft_page_is_locked_for_request(draft, request, '1_personal_info1_l'):
+        return JsonResponse(
+            {
+                'ok': False,
+                'error': 'Page 1 is locked after approval. Unlock it with password first.',
+            },
+            status=403,
+        )
     action = (request.POST.get('action') or 'save').strip().lower()
     role = (request.POST.get('role') or '').strip().lower()
     if action == 'clear':
@@ -2055,6 +2147,23 @@ def admission_draft_signature(request, pk):
     if request.method != 'POST':
         return JsonResponse({'ok': False, 'error': 'POST required.'}, status=405)
     draft = _get_admission_draft_for_request(request, pk)
+    posted_key = (request.POST.get('section_key') or ADMISSION_SIGNATURES_PAGE7_KEY).strip()
+    lock_key = (
+        '1_personal_info1_l'
+        if posted_key == ADMISSION_SIGNATURES_PAGE7_KEY
+        else posted_key
+    )
+    if lock_key in ADMISSION_LOCKABLE_SECTION_PAGE_MAP and _admission_draft_page_is_locked_for_request(
+        draft, request, lock_key
+    ):
+        page_no = ADMISSION_LOCKABLE_SECTION_PAGE_MAP[lock_key]
+        return JsonResponse(
+            {
+                'ok': False,
+                'error': f'Page {page_no} is locked after approval. Unlock it with password first.',
+            },
+            status=403,
+        )
     action = (request.POST.get('action') or 'save').strip().lower()
     role = (request.POST.get('role') or '').strip().lower()
     if action == 'clear':
