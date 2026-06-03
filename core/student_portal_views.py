@@ -11,6 +11,7 @@ from django.shortcuts import redirect, render
 from django.utils.text import slugify
 
 from core.admission_views import copy_admission_draft_to_student, find_admission_draft
+from core.faculty_profile_views import _faculty_profile_photo_context
 from core.models import Student, StudentSifRecord
 from core.sif_pdf import build_sif_full_pdf_bytes
 from core.views import (
@@ -198,8 +199,13 @@ def student_mentorship(request):
     if not mentor:
         messages.info(request, 'No mentor has been assigned to you yet.')
         return redirect('core:student_dashboard')
+    _, mentor_profile_photo_url = _faculty_profile_photo_context(mentor)
     return render(
         request,
         'core/student/mentorship.html',
-        {'student': student, 'mentor': mentor},
+        {
+            'student': student,
+            'mentor': mentor,
+            'mentor_profile_photo_url': mentor_profile_photo_url,
+        },
     )

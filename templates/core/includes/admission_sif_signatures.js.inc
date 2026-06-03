@@ -132,8 +132,7 @@
         out.width = cw;
         out.height = ch;
         var octx = out.getContext('2d');
-        octx.fillStyle = '#ffffff';
-        octx.fillRect(0, 0, cw, ch);
+        octx.clearRect(0, 0, cw, ch);
         octx.drawImage(sourceCanvas, minX, minY, cw, ch, 0, 0, cw, ch);
         blueifySignatureCanvas(out);
         return out.toDataURL('image/png');
@@ -150,8 +149,7 @@
             c.width = img.naturalWidth || img.width;
             c.height = img.naturalHeight || img.height;
             var ictx = c.getContext('2d');
-            ictx.fillStyle = '#ffffff';
-            ictx.fillRect(0, 0, c.width, c.height);
+            ictx.clearRect(0, 0, c.width, c.height);
             ictx.drawImage(img, 0, 0);
             done(trimCanvasToDataUrl(c));
         };

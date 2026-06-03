@@ -78,9 +78,18 @@ _HEADER_ALIASES: dict[str, tuple[str, ...]] = {
     'profile_department_code': (
         'currnet department as per our system',
         'current department as per our system',
+        'current department as per ljiet system',
     ),
-    'department_as_per_qualification': ('name of  department as per qualification', 'name of department as per qualification'),
-    'ljiet_role': ('hod/ faculty /admin (as per ljiet system)', 'hod faculty admin'),
+    'department_as_per_qualification': (
+        'name of  department as per qualification',
+        'name of department as per qualification',
+    ),
+    'ljiet_role': (
+        'hod/ faculty/ admin (as per ljiet system)',
+        'hod/ faculty /admin (as per ljiet system)',
+        'hod faculty admin (as per ljiet system)',
+        'hod faculty admin as per ljiet system',
+    ),
     'current_hod_name': ('current hod name',),
     'specialization': ('specialization',),
     'research_paper_publication': ('research paper publication',),
@@ -141,6 +150,21 @@ def _parse_flexible_date(v: Any) -> date | None:
     return None
 
 
+def _header_matches_alias(key: str, alias: str, hdr: str) -> bool:
+    """Match when the normalized alias appears in the column header (not the reverse)."""
+    if not alias or not hdr:
+        return False
+    if alias not in hdr:
+        return False
+    if key == 'ljiet_role' and 'ljiet system' not in hdr:
+        return False
+    if key == 'department_as_per_qualification' and 'qualification' not in hdr:
+        return False
+    if key == 'profile_department_code' and 'department' not in hdr:
+        return False
+    return True
+
+
 def _build_column_map(ws) -> dict[str, int]:
     rows = []
     for i, row in enumerate(ws.iter_rows(min_row=1, max_row=2, values_only=True)):
@@ -156,19 +180,33 @@ def _build_column_map(ws) -> dict[str, int]:
                 parts.append(_norm_header(r[c]))
         merged.append(' '.join(parts).strip())
 
-    col_map: dict[str, int] = {}
+    candidates: list[tuple[int, str, int]] = []
     for key, aliases in _HEADER_ALIASES.items():
         for idx, hdr in enumerate(merged):
             if not hdr:
                 continue
-            if any(a in hdr or hdr in a for a in aliases):
-                col_map[key] = idx
-                break
+            best = max(
+                (len(alias) for alias in aliases if _header_matches_alias(key, alias, hdr)),
+                default=0,
+            )
+            if best:
+                candidates.append((best, key, idx))
+
+    candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
+    col_map: dict[str, int] = {}
+    used_cols: set[int] = set()
+    for _score, key, idx in candidates:
+        if key in col_map or idx in used_cols:
+            continue
+        col_map[key] = idx
+        used_cols.add(idx)
+
     # fac.xlsx fixed layout: fill any columns header detection missed
     if max_cols >= 2:
         for k, i in _FAC_XLSX_DEFAULT_COLUMNS.items():
-            if i < max_cols:
-                col_map.setdefault(k, i)
+            if i < max_cols and k not in col_map and i not in used_cols:
+                col_map[k] = i
+                used_cols.add(i)
     return col_map
 
 

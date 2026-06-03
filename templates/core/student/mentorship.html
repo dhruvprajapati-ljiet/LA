@@ -1,23 +1,67 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Mentorship · {{ student.name }}{% endblock %}
 {% block content %}
 <style>
 .student-mentor-hero {
-    background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
-    border-radius: 16px; padding: 1.35rem 1.5rem; margin-bottom: 1.5rem;
-    color: #fff;
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
+    border-radius: 16px; padding: 1.5rem 1.75rem; margin-bottom: 1.5rem;
+    color: #fff; box-shadow: 0 10px 40px rgba(15, 23, 42, 0.25);
 }
-.student-mentor-hero .page-title { color: #fff !important; }
+.student-mentor-hero .hero-logo {
+    height: 44px; width: auto; max-width: 90px; object-fit: contain;
+    filter: drop-shadow(0 2px 8px rgba(0,0,0,0.4));
+}
+.student-mentor-hero .page-title { color: #fff !important; font-size: 1.5rem; margin-bottom: 0.35rem !important; }
+.student-mentor-hero .page-subtitle { color: #94a3b8 !important; font-size: 0.95rem; }
+
 .student-mentor-card {
-    border: none; border-radius: 14px;
+    border: none; border-radius: 16px;
     box-shadow: 0 4px 24px rgba(15, 23, 42, 0.08);
-    overflow: hidden;
+    overflow: hidden; max-width: 640px;
 }
 .student-mentor-card .card-header {
     background: linear-gradient(90deg, #1e293b 0%, #334155 100%);
     color: #fff; font-weight: 600; border: none;
     padding: 1rem 1.25rem;
 }
+.student-mentor-profile {
+    display: flex; gap: 1.35rem; align-items: flex-start;
+    padding: 1.5rem 1.5rem 0.5rem;
+}
+.student-mentor-photo-wrap {
+    flex-shrink: 0;
+    padding: 4px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+    box-shadow: 0 8px 24px rgba(37, 99, 235, 0.25);
+}
+.student-mentor-photo {
+    display: block;
+    width: 105px; height: 135px;
+    object-fit: cover; object-position: center top;
+    border-radius: 10px; background: #fff;
+}
+.student-mentor-avatar {
+    width: 105px; height: 135px; border-radius: 10px;
+    background: linear-gradient(135deg, #1e40af 0%, #2563eb 100%);
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    font-size: 2rem; font-weight: 700; letter-spacing: 0.04em;
+}
+.student-mentor-intro { min-width: 0; flex: 1; padding-top: 0.15rem; }
+.student-mentor-intro .mentor-role {
+    font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;
+    color: #64748b; font-weight: 700; margin-bottom: 0.35rem;
+}
+.student-mentor-intro .mentor-name {
+    font-size: 1.35rem; font-weight: 700; color: #0f172a; line-height: 1.25;
+    margin-bottom: 0.15rem;
+}
+.student-mentor-intro .mentor-designation {
+    font-size: 0.95rem; color: #334155; font-weight: 600; margin-bottom: 0;
+}
+.student-mentor-intro .mentor-designation i { color: #2563eb; width: 1rem; }
+
 .student-mentor-field {
     padding: 1rem 0;
     border-bottom: 1px solid #e2e8f0;
@@ -27,46 +71,81 @@
     font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em;
     color: #64748b; font-weight: 600; margin-bottom: 0.25rem;
 }
-.student-mentor-field .value { font-size: 1.1rem; font-weight: 600; color: #0f172a; }
-.student-mentor-avatar {
-    width: 72px; height: 72px; border-radius: 16px;
-    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-    color: #fff; display: flex; align-items: center; justify-content: center;
-    font-size: 1.75rem; font-weight: 700;
+.student-mentor-field .value { font-size: 1.05rem; font-weight: 600; color: #0f172a; }
+.student-mentor-field .value a { color: #2563eb; }
+.student-mentor-field .value a:hover { color: #1d4ed8; }
+
+@media (max-width: 575.98px) {
+    .student-mentor-hero { padding: 1.15rem 1.25rem; }
+    .student-mentor-hero .page-title { font-size: 1.25rem !important; }
+    .student-mentor-profile {
+        flex-direction: column; align-items: center; text-align: center;
+        padding-top: 1.25rem;
+    }
 }
 </style>
 
 <div class="student-mentor-hero">
-    <h1 class="page-title h4 mb-1"><i class="fas fa-user-tie me-2"></i>Mentorship</h1>
-    <p class="page-subtitle mb-0 text-white-50">Your assigned faculty mentor</p>
-</div>
-
-<div class="card student-mentor-card" style="max-width: 520px;">
-    <div class="card-header d-flex align-items-center gap-3">
-        <div class="student-mentor-avatar" aria-hidden="true">{{ mentor.short_name|slice:":2"|upper }}</div>
+    <div class="d-flex align-items-center gap-3 flex-wrap">
+        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="hero-logo">
         <div>
-            <div class="small opacity-75">Mentor</div>
-            <div class="fs-5 fw-semibold">{{ mentor.full_name }}</div>
+            <h1 class="page-title h4 mb-1"><i class="fas fa-user-tie me-2"></i>Mentorship</h1>
+            <p class="page-subtitle mb-0">Your assigned faculty mentor</p>
         </div>
     </div>
-    <div class="card-body px-4 py-2">
-        <div class="student-mentor-field">
-            <div class="label">Full name</div>
-            <div class="value">{{ mentor.full_name }}</div>
-        </div>
-        <div class="student-mentor-field">
-            <div class="label">Short name</div>
-            <div class="value">{{ mentor.short_name }}</div>
-        </div>
-        <div class="student-mentor-field">
-            <div class="label">Phone number</div>
-            <div class="value">
-                {% if mentor.mobile_no %}
-                <a href="tel:{{ mentor.mobile_no }}" class="text-decoration-none">{{ mentor.mobile_no }}</a>
+</div>
+
+<div class="card student-mentor-card">
+    <div class="card-header">
+        <i class="fas fa-id-card me-2"></i>Mentor profile
+    </div>
+    <div class="card-body px-4 pb-3">
+        <div class="student-mentor-profile">
+            <div class="student-mentor-photo-wrap" aria-hidden="true">
+                {% if mentor_profile_photo_url %}
+                <img src="{{ mentor_profile_photo_url }}" alt="Photo of {{ mentor.full_name }}" class="student-mentor-photo" width="105" height="135" decoding="async">
                 {% else %}
-                <span class="text-muted fw-normal">Not available</span>
+                <div class="student-mentor-avatar">{{ mentor.short_name|slice:":2"|upper }}</div>
                 {% endif %}
             </div>
+            <div class="student-mentor-intro">
+                <div class="mentor-role">Faculty mentor</div>
+                <div class="mentor-name">{{ mentor.full_name }}</div>
+                {% if mentor.designation %}
+                <div class="mentor-designation"><i class="fas fa-briefcase me-1"></i>{{ mentor.designation }}</div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="mt-2 pt-2">
+            {% if mentor.short_name %}
+            <div class="student-mentor-field">
+                <div class="label">Short name</div>
+                <div class="value">{{ mentor.short_name }}</div>
+            </div>
+            {% endif %}
+            <div class="student-mentor-field">
+                <div class="label">Phone number</div>
+                <div class="value">
+                    {% if mentor.mobile_no %}
+                    <a href="tel:{{ mentor.mobile_no }}" class="text-decoration-none">
+                        <i class="fas fa-phone-alt me-1 small"></i>{{ mentor.mobile_no }}
+                    </a>
+                    {% else %}
+                    <span class="text-muted fw-normal">Not available</span>
+                    {% endif %}
+                </div>
+            </div>
+            {% if mentor.email %}
+            <div class="student-mentor-field">
+                <div class="label">Email</div>
+                <div class="value">
+                    <a href="mailto:{{ mentor.email }}" class="text-decoration-none">
+                        <i class="fas fa-envelope me-1 small"></i>{{ mentor.email }}
+                    </a>
+                </div>
+            </div>
+            {% endif %}
         </div>
     </div>
 </div>

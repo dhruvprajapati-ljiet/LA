@@ -42,8 +42,21 @@ _DATA_URL_RE = re.compile(
 _MAX_DECODED_BYTES = 180_000
 _MAX_DATA_URL_CHARS = 280_000
 
-# Blue ink matching admission portal buttons (#2563eb)
-_SIGNATURE_INK_RGB = (37, 99, 235)
+# Blue ink on white background — dark enough for print/PDF (#1e40af family).
+_SIGNATURE_INK_RGB = (30, 64, 175)
+
+
+def _strip_white_background(img) -> None:
+    """Make near-white pixels transparent so only ink shows in the sign box."""
+    px = img.load()
+    for y in range(img.height):
+        for x in range(img.width):
+            r, g, b, a = px[x, y]
+            if a < 8:
+                px[x, y] = (255, 255, 255, 0)
+                continue
+            if r > 238 and g > 238 and b > 238:
+                px[x, y] = (255, 255, 255, 0)
 
 
 def _encode_rgba_png(img) -> str:
@@ -70,22 +83,23 @@ def _blueify_signature_data_url(data_url: str) -> str:
         import io
 
         img = Image.open(io.BytesIO(decoded)).convert('RGBA')
+        _strip_white_background(img)
         pixels = img.load()
         ink = _SIGNATURE_INK_RGB
         for y in range(img.height):
             for x in range(img.width):
                 r, g, b, a = pixels[x, y]
                 if a > 12 and (r < 248 or g < 248 or b < 248):
-                    bold_a = min(255, a + 40) if a < 230 else a
+                    bold_a = min(255, a + 25) if a < 230 else a
                     pixels[x, y] = (ink[0], ink[1], ink[2], bold_a)
         return _encode_rgba_png(img)
     except Exception:
         return raw
 
 
-# Target pixel canvas before embed (scaled down by CSS / xhtml2pdf in the box).
-_PDF_SIGNATURE_MAX_W = 440
-_PDF_SIGNATURE_MAX_H = 170
+# Canvas aspect ~ signature box inner area (35mm × ~10.5mm).
+_PDF_SIGNATURE_MAX_W = 525
+_PDF_SIGNATURE_MAX_H = 158
 
 
 def _signature_ink_bbox(img) -> tuple[int, int, int, int] | None:
@@ -122,11 +136,12 @@ def _prepare_signature_for_pdf_export(data_url: str) -> str:
         import io
 
         img = Image.open(io.BytesIO(decoded)).convert('RGBA')
+        _strip_white_background(img)
         bbox = _signature_ink_bbox(img)
         if not bbox:
             return _blueify_signature_data_url(data_url)
 
-        pad = 6
+        pad = 2
         x0 = max(0, bbox[0] - pad)
         y0 = max(0, bbox[1] - pad)
         x1 = min(img.width, bbox[2] + pad)
@@ -134,15 +149,15 @@ def _prepare_signature_for_pdf_export(data_url: str) -> str:
         crop = img.crop((x0, y0, x1, y1))
 
         tw, th = _PDF_SIGNATURE_MAX_W, _PDF_SIGNATURE_MAX_H
-        fill_w = int(tw * 0.94)
-        fill_h = int(th * 0.90)
+        fill_w = int(tw * 0.99)
+        fill_h = int(th * 0.99)
         scale = min(fill_w / max(crop.width, 1), fill_h / max(crop.height, 1))
         nw = max(1, int(crop.width * scale))
         nh = max(1, int(crop.height * scale))
         crop = crop.resize((nw, nh), Image.Resampling.LANCZOS)
         canvas = Image.new('RGBA', (tw, th), (255, 255, 255, 0))
-        ox = (tw - crop.width) // 2
-        oy = (th - crop.height) // 2
+        ox = max(0, (tw - crop.width) // 2)
+        oy = max(0, th - crop.height - 1)
         canvas.paste(crop, (ox, oy), crop)
 
         ink = _SIGNATURE_INK_RGB
@@ -150,11 +165,12 @@ def _prepare_signature_for_pdf_export(data_url: str) -> str:
         for y in range(canvas.height):
             for x in range(canvas.width):
                 r, g, b, a = px[x, y]
-                if a > 12 and (r < 248 or g < 248 or b < 248):
-                    bold_a = min(255, a + 65) if a < 235 else a
+                if a > 10 and (r < 248 or g < 248 or b < 248):
+                    bold_a = min(255, a + 30) if a < 235 else a
                     px[x, y] = (ink[0], ink[1], ink[2], bold_a)
 
-        a_thick = canvas.split()[3].filter(ImageFilter.MaxFilter(5))
+        alpha = canvas.split()[3]
+        a_thick = alpha.filter(ImageFilter.MaxFilter(3))
         out = Image.new('RGBA', canvas.size, (255, 255, 255, 0))
         op = out.load()
         ap = a_thick.load()
@@ -163,12 +179,8 @@ def _prepare_signature_for_pdf_export(data_url: str) -> str:
                 av = ap[x, y]
                 if av < 14:
                     continue
-                r0, g0, b0, a0 = px[x, y]
-                strength = min(255, int(av * 1.22))
-                if a0 > 14:
-                    op[x, y] = (r0, g0, b0, strength)
-                else:
-                    op[x, y] = (ink[0], ink[1], ink[2], strength)
+                strength = min(255, int(av * 1.06))
+                op[x, y] = (ink[0], ink[1], ink[2], strength)
         return _encode_rgba_png(out)
     except Exception:
         return _blueify_signature_data_url(data_url)

@@ -933,6 +933,17 @@ def _annotate_admission_personal_print_classes(blocks: list[dict]) -> None:
                         extra.append('sif-print-label')
                 cls = ' '.join(extra) if extra else ''
                 c['adm_print_personal_cls'] = cls
+                if 'sif-print-form-title-row' not in cls.split():
+                    if 'sif-print-sr' in cls.split():
+                        _append_pdf_td_style(
+                            c,
+                            'vertical-align: middle; text-align: center;',
+                        )
+                    else:
+                        _append_pdf_td_style(
+                            c,
+                            'vertical-align: middle; text-align: left;',
+                        )
                 # xhtml2pdf: colWidths from <td width>; PmlTable applies % relative to table width.
                 # (Pt/mm on cells was ignored in practice; outer KeepInFrame "shrink" also broke widths.)
                 if cls and 'sif-print-sr' in cls.split() and int(c.get('colspan') or 1) == 1:

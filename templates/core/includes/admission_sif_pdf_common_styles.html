@@ -209,8 +209,8 @@
             min-height: 12mm !important;
             border: 1px solid #000 !important;
             box-sizing: border-box !important;
-            padding: 1mm 0.5mm !important;
-            vertical-align: middle !important;
+            padding: 0 !important;
+            vertical-align: bottom !important;
             text-align: center !important;
             background: #fff !important;
             font-size: 0 !important;
@@ -220,13 +220,18 @@
         .sif-photo-strip .sif-photo-sign-area img.sif-signature-img {
             width: 100% !important;
             max-width: 100% !important;
-            max-height: 14mm !important;
-            height: auto !important;
+            height: 100% !important;
+            max-height: 100% !important;
+            min-height: 0 !important;
             display: block !important;
-            margin: 0 auto !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: none !important;
+            outline: none !important;
+            box-shadow: none !important;
             object-fit: contain !important;
             object-position: center bottom !important;
-            background: #fff !important;
+            background: transparent !important;
         }
 
         table.sif {
@@ -260,6 +265,8 @@
         table.sif.sif-print-personal { table-layout: fixed; width: 100%; }
         table.sif.sif-print-personal td,
         table.sif.sif-print-personal th {
+            vertical-align: middle !important;
+            text-align: left !important;
             -pdf-keep-in-frame-mode: overflow !important;
         }
         /* Invisible row: primes colWidths (colgroup is ignored by xhtml2pdf). */
@@ -274,19 +281,37 @@
         table.sif.sif-print-personal td.sif-print-sr {
             width: 4% !important;
             min-width: 0 !important;
-            text-align: center;
+            text-align: center !important;
+            vertical-align: middle !important;
             font-weight: 800;
             background: #f0f0f0 !important;
             padding: 2px 1px !important;
             white-space: nowrap !important;
         }
-        table.sif.sif-print-personal td.sif-print-label { font-weight: 700; }
+        table.sif.sif-print-personal td.sif-print-label {
+            font-weight: 700;
+            vertical-align: middle !important;
+            text-align: left !important;
+        }
         table.sif.sif-print-personal td.sif-print-fullrow {
-            text-align: center;
+            text-align: center !important;
+            vertical-align: middle !important;
             font-weight: 800;
             background: #f5f5f5 !important;
         }
-        table.sif.sif-print-personal td.value-cell { font-weight: 600; }
+        table.sif.sif-print-personal td.value-cell {
+            font-weight: 600;
+            vertical-align: middle !important;
+            text-align: left !important;
+        }
+        table.sif.sif-print-personal td.label-cell {
+            vertical-align: middle !important;
+            text-align: left !important;
+        }
+        table.sif.sif-print-personal td.plain-cell {
+            vertical-align: middle !important;
+            text-align: left !important;
+        }
 
         /*
          * Mentor sheet: many columns. xhtml2pdf wraps EVERY <td> in KeepInFrame default mode "shrink",
