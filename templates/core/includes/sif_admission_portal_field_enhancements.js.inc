@@ -167,7 +167,7 @@
         if (current && !select.value) {
             var custom = document.createElement('option');
             custom.value = current;
-            custom.textContent = current + ' (existing)';
+            custom.textContent = current;
             custom.selected = true;
             select.appendChild(custom);
         }

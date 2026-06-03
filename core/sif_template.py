@@ -1033,7 +1033,7 @@ def _normalize_personal_sheet_continuation_rows(rows: list) -> None:
 
 
 # Bump when grid extraction changes so @lru_cache does not serve stale section shapes.
-SIF_SECTIONS_CACHE_REVISION = 16
+SIF_SECTIONS_CACHE_REVISION = 17
 
 
 def build_sif_fees_data_section() -> dict:
@@ -1195,6 +1195,8 @@ def _load_sif_sections_cached(_cache_revision: int, _workbook_stamp: str):
             _strip_uni_attempt_schedule_dates_from_rows(rows)
         if sheet_key in SIF_WIDE_FIELD_LAYOUT_KEYS_PERSONAL:
             _normalize_personal_sheet_continuation_rows(rows)
+        if sheet_key == SIF_WIDE_FIELD_LAYOUT_KEY_MENTOR:
+            _apply_mentor_details_label_overrides(rows)
         if cols_cap:
             _collapse_project_seminar_fragment_title_row(rows, editable_keys, cols_cap)
             _annotate_project_seminar_row_kinds(rows)
@@ -1250,6 +1252,17 @@ SIF_WIDE_FIELD_LAYOUT_KEYS_PERSONAL = frozenset(
     }
 )
 SIF_WIDE_FIELD_LAYOUT_KEY_MENTOR = '5_5_mentor_details_u'
+MENTOR_TELEPHONIC_DATE_COL_LABEL = 'Date (DD-MM-YYYY)'
+
+
+def _apply_mentor_details_label_overrides(rows: list) -> None:
+    """Page 5 mentor sheet: relabel telephonic-interaction Date column (web, print, PDF, faculty SIF)."""
+    for row in rows:
+        for cell in row.get('cells', []):
+            if cell.get('skip'):
+                continue
+            if _clean_text(cell.get('text', '')) == 'Date':
+                cell['text'] = MENTOR_TELEPHONIC_DATE_COL_LABEL
 
 
 # Semester result option grids (SPI/CPI etc.) — allow horizontal scroll so right columns stay reachable.

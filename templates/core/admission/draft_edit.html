@@ -433,13 +433,93 @@
     width: 33.33%;
     border: 2px dashed #000;
     min-height: 140px;
-    height: 46mm;
     text-align: center;
-    vertical-align: middle;
+    vertical-align: top;
     font-size: 0.85rem;
     font-weight: 800;
     background: #fafafa;
     padding: 0.5rem;
+}
+.adm-photo-cell { vertical-align: top !important; }
+.adm-photo-frame {
+    width: 100%;
+    max-width: 35mm;
+    aspect-ratio: 35 / 45;
+    margin: 0 auto 0.4rem;
+    border: 1px solid #000;
+    background: #fff;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+}
+.adm-photo-frame.has-photo { padding: 0; background: #fff; }
+.adm-photo-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+.adm-photo-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    padding: 0.25rem;
+    font-size: 0.85rem;
+    font-weight: 800;
+}
+.adm-photo-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    font-weight: 600;
+    font-size: 0.82rem;
+    color: #fff !important;
+    background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%) !important;
+    border: none !important;
+    border-radius: 8px;
+    padding: 0.45rem 0.65rem;
+    min-height: 2.1rem;
+    box-shadow: 0 2px 8px rgba(79, 70, 229, 0.3);
+}
+.adm-photo-action-btn.is-saved {
+    background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%) !important;
+    box-shadow: 0 2px 8px rgba(22, 163, 74, 0.35);
+}
+.adm-photo-page7-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+    margin-bottom: 0.5rem;
+}
+.adm-photo-card {
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 0.85rem;
+    background: #fff;
+}
+.adm-photo-card.is-done { border-color: #16a34a; }
+.adm-photo-card__thumb {
+    border: 1px dashed #94a3b8;
+    border-radius: 8px;
+    min-height: 140px;
+    max-width: 35mm;
+    aspect-ratio: 35 / 45;
+    margin: 0.65rem auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: #f8fafc;
+}
+.adm-photo-card__thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
 }
 .admission-photo-strip .sif-photo-hint {
     display: block;
@@ -727,34 +807,31 @@ body.adm-sig-modal-open { overflow: hidden; }
 
         {% if show_admission_photo_placeholder %}
         <table class="admission-photo-strip" aria-label="Passport photographs and signatures">
-            <tr>
-                <td>Father<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
-                <td>Mother<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
-                <td>Student<span class="sif-photo-hint">Affix passport-size photograph<br>3.5 × 4.5 cm</span></td>
-            </tr>
+            {% include "core/includes/sif_passport_photo_cells.inc.html" %}
             <tr>
                 <td>
                     <span class="adm-sig-slot-label">Father's signature</span>
                     <div class="adm-sig-preview" data-adm-sig-preview="father">{% if admission_signatures.father %}<img src="{{ admission_signatures.father }}" alt="Father signature">{% else %}<span class="adm-sig-preview-empty">—</span>{% endif %}</div>
-                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.father %} is-saved{% endif %}" data-adm-sig-open="father">{% if admission_signatures.father %}View / Replace{% else %}Add signature{% endif %}</button>
+                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.father %} is-saved{% endif %}" data-adm-sig-open="father"{% if photo_upload_disabled %} disabled{% endif %}>{% if admission_signatures.father %}View / Replace{% else %}Add signature{% endif %}</button>
                 </td>
                 <td>
                     <span class="adm-sig-slot-label">Mother's signature</span>
                     <div class="adm-sig-preview" data-adm-sig-preview="mother">{% if admission_signatures.mother %}<img src="{{ admission_signatures.mother }}" alt="Mother signature">{% else %}<span class="adm-sig-preview-empty">—</span>{% endif %}</div>
-                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.mother %} is-saved{% endif %}" data-adm-sig-open="mother">{% if admission_signatures.mother %}View / Replace{% else %}Add signature{% endif %}</button>
+                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.mother %} is-saved{% endif %}" data-adm-sig-open="mother"{% if photo_upload_disabled %} disabled{% endif %}>{% if admission_signatures.mother %}View / Replace{% else %}Add signature{% endif %}</button>
                 </td>
                 <td>
                     <span class="adm-sig-slot-label">Student's signature</span>
                     <div class="adm-sig-preview" data-adm-sig-preview="student">{% if admission_signatures.student %}<img src="{{ admission_signatures.student }}" alt="Student signature">{% else %}<span class="adm-sig-preview-empty">—</span>{% endif %}</div>
-                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.student %} is-saved{% endif %}" data-adm-sig-open="student">{% if admission_signatures.student %}View / Replace{% else %}Add signature{% endif %}</button>
+                    <button type="button" class="btn btn-sm adm-sig-action-btn{% if admission_signatures.student %} is-saved{% endif %}" data-adm-sig-open="student"{% if photo_upload_disabled %} disabled{% endif %}>{% if admission_signatures.student %}View / Replace{% else %}Add signature{% endif %}</button>
                 </td>
             </tr>
         </table>
-        <p class="small text-muted px-3 mb-2">Signatures are saved on <a href="?section=admission_signatures_page7">E-SIGN</a> and appear here and in print/PDF.</p>
+        <p class="small text-muted px-3 mb-2">Upload photos here or on <a href="?section=admission_signatures_page7">E-SIGN</a>. Signatures are saved on E-SIGN. Both appear in print/PDF (max 100 KB per photo).</p>
         {% endif %}
 
         {% if is_signatures_page7 %}
         <p id="adm-sig-progress-text" class="px-3 mb-2 small fw-semibold text-secondary">{{ filled_key_count }} / {{ total_editable_keys }} signatures saved</p>
+        {% include "core/includes/sif_passport_photo_page7.inc.html" %}
         <div class="adm-sig-page7-grid">
             {% for card in signature_cards %}
             <div class="adm-sig-card {% if card.has_signature %}is-done{% endif %}" data-adm-sig-card="{{ card.role }}">
@@ -881,11 +958,17 @@ body.adm-sig-modal-open { overflow: hidden; }
 {{ admission_signatures|json_script:"adm-sig-initial-json" }}
 {% include "core/includes/admission_sif_signature_capture.inc.html" %}
 {% endif %}
+{% if photo_save_url %}
+{{ admission_photos|json_script:"adm-photo-initial-json" }}
+{% endif %}
 {% endblock %}
 {% block extra_js %}
 {{ block.super }}
 {% if signature_save_url %}
 <script>{% include "core/includes/admission_sif_signatures.js.inc" %}</script>
+{% endif %}
+{% if photo_save_url %}
+<script>{% include "core/includes/admission_sif_photos.js.inc" %}</script>
 {% endif %}
 <script>
 (function () {
@@ -1151,7 +1234,7 @@ body.adm-sig-modal-open { overflow: hidden; }
         if (current && !select.value) {
             var custom = document.createElement('option');
             custom.value = current;
-            custom.textContent = current + ' (existing)';
+            custom.textContent = current;
             custom.selected = true;
             select.appendChild(custom);
         }
