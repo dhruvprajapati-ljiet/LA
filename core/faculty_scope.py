@@ -86,11 +86,11 @@ def _auto_merged_faculty_pks(faculty) -> set[int] | None:
         primary = [f for f in with_user_rows if f.user and f.user.username.lower() == sn_l]
         if len(primary) == 1:
             return set(cohort_pks)
-        name_keys = {(f.full_name or '').strip().lower() for f in cohort}
-        if len(name_keys) == 1 and all(
+        if all(
             f.user and _username_looks_like_faculty_duplicate_login(f.user.username, sn_l)
             for f in with_user_rows
         ):
+            # e.g. dvp121 + dvp127 (stub full_name on extra rows); no primary ``dvp`` login required.
             return set(cohort_pks)
     return None
 

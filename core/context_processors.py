@@ -946,7 +946,15 @@ def sidebar_links(request):
         dept = get_faculty_working_department(request) if faculty else None
         sidebar_dept = get_faculty_sidebar_department(request) if faculty else None
         exam_dept = get_faculty_exam_context_department(request) if faculty else None
-        dept_choices = list(faculty_portal_member_departments_qs(faculty)) if faculty else []
+        dept_choices_qs = faculty_portal_member_departments_qs(faculty) if faculty else None
+        dept_choices = []
+        if dept_choices_qs is not None:
+            seen_dept_ids = set()
+            for d in dept_choices_qs:
+                if d.pk in seen_dept_ids:
+                    continue
+                seen_dept_ids.add(d.pk)
+                dept_choices.append(d)
         dept_selected = sidebar_dept or dept or exam_dept
         nav_dept = sidebar_dept or dept
         _sem = getattr(dept, 'institute_semester', None) if dept else None
