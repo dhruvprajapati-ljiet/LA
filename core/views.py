@@ -7696,6 +7696,16 @@ def term_phases(request):
 
 # ---------- Admin: Daily Absent ----------
 
+def _daily_absent_faculty_display_name(faculty) -> str:
+    """Daily Absent column: prefer short name (e.g. DVP, PKS)."""
+    if not faculty:
+        return '—'
+    sn = (getattr(faculty, 'short_name', None) or '').strip()
+    if sn:
+        return sn
+    return (getattr(faculty, 'full_name', None) or '').strip() or '—'
+
+
 def _valid_dates(dept, term_phase):
     """Lecture days across all phases, excluding holidays. Uses get_all_schedule_days for versioned timetables."""
     if not term_phase:
@@ -7775,7 +7785,7 @@ def _daily_absent_enrich_and_missing(dept, selected_date, lectures_by_batch):
                 [x.strip() for x in (rec.absent_roll_numbers or '').split(',') if x.strip()] if rec else []
             )
             if not rec:
-                missing.append((effective_faculty.full_name, batch_name, slot.time_slot))
+                missing.append((_daily_absent_faculty_display_name(effective_faculty), batch_name, slot.time_slot))
     return missing
 
 
@@ -7807,7 +7817,7 @@ def _daily_absent_rows_for_batch(selected_date, lec_list):
     for idx, lec in enumerate(lec_list, 1):
         fac, subj = get_faculty_subject_for_slot(selected_date, lec.batch, lec.time_slot)
         subj_name = subj.name if subj else lec.subject.name
-        fac_name = fac.full_name if fac else lec.faculty.full_name
+        fac_name = _daily_absent_faculty_display_name(fac if fac else lec.faculty)
         att = _daily_absent_attendance_for_lecture(selected_date, lec, fac)
         absent_nos = (att.absent_roll_numbers or '').strip() if att else ''
         absents = [a.strip() for a in absent_nos.split(',') if a.strip()]
@@ -7966,7 +7976,7 @@ def daily_absent_excel(request):
         .get('last')
     )
     latest_att_ts = int(latest_att.timestamp()) if latest_att else 0
-    cache_key = f'daily_absent_excel:v1:dept:{dept.id}:date:{selected_date.isoformat()}:att:{latest_att_ts}'
+    cache_key = f'daily_absent_excel:v2-shortname:dept:{dept.id}:date:{selected_date.isoformat()}:att:{latest_att_ts}'
     bio_val = cache.get(cache_key)
     if not isinstance(bio_val, (bytes, bytearray)):
         wb = build_daily_absent_workbook(dept, selected_date, lectures_by_batch)
@@ -8014,7 +8024,7 @@ def daily_absent_pdf(request):
         )
         latest_att_ts = int(latest_att.timestamp()) if latest_att else 0
         cache_key = (
-            f'daily_absent_pdf:v1:dept:{dept.id}:date:{selected_date.isoformat()}:att:{latest_att_ts}'
+            f'daily_absent_pdf:v2-shortname:dept:{dept.id}:date:{selected_date.isoformat()}:att:{latest_att_ts}'
         )
         pdf_bytes = cache.get(cache_key)
         if not isinstance(pdf_bytes, (bytes, bytearray)):

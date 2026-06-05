@@ -19,7 +19,11 @@ from openpyxl.utils.cell import range_boundaries
 def build_daily_absent_workbook(dept, selected_date, lectures_by_batch: dict) -> Workbook:
     """Build the Daily Absent xlsx workbook (same layout as the Excel download)."""
     from core.models import FacultyAttendance
-    from core.views import _global_week_no_for_department_date, get_faculty_subject_for_slot
+    from core.views import (
+        _daily_absent_faculty_display_name,
+        _global_week_no_for_department_date,
+        get_faculty_subject_for_slot,
+    )
 
     wb = Workbook()
     ws = wb.active
@@ -149,7 +153,7 @@ def build_daily_absent_workbook(dept, selected_date, lectures_by_batch: dict) ->
             for idx, lec in enumerate(lec_list, 1):
                 fac, subj = get_faculty_subject_for_slot(selected_date, lec.batch, lec.time_slot)
                 subj_name = subj.name if subj else lec.subject.name
-                fac_name = fac.full_name if fac else lec.faculty.full_name
+                fac_name = _daily_absent_faculty_display_name(fac if fac else lec.faculty)
                 att = FacultyAttendance.objects.filter(
                     date=selected_date, batch=lec.batch, lecture_slot=lec.time_slot
                 ).first()
