@@ -15,7 +15,23 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
+
+
+def _postgres_ssl_options() -> dict:
+    """SSL for external hosts (Neon, Supabase, etc.). Set POSTGRES_SSLMODE=require in .env."""
+    sslmode = (os.environ.get('POSTGRES_SSLMODE') or '').strip()
+    return {'sslmode': sslmode} if sslmode else {}
+
+
+def _postgres_options_from_url_query(query: str) -> dict:
+    if not query:
+        return {}
+    q = parse_qs(query, keep_blank_values=True)
+    opts = {}
+    if 'sslmode' in q and q['sslmode'][0]:
+        opts['sslmode'] = q['sslmode'][0]
+    return opts
 
 
 def _postgres_from_url(url: str) -> dict:
@@ -23,6 +39,7 @@ def _postgres_from_url(url: str) -> dict:
     if parsed.scheme not in ('postgres', 'postgresql'):
         raise ValueError(f'Unsupported DATABASE_URL scheme: {parsed.scheme!r}')
     db_name = (parsed.path or '/').lstrip('/') or 'postgres'
+    options = _postgres_options_from_url_query(parsed.query) or _postgres_ssl_options()
     return {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': db_name,
@@ -31,7 +48,7 @@ def _postgres_from_url(url: str) -> dict:
         'HOST': parsed.hostname or '127.0.0.1',
         'PORT': str(parsed.port or 5432),
         'CONN_MAX_AGE': int(os.environ.get('POSTGRES_CONN_MAX_AGE', '60')),
-        'OPTIONS': {},
+        'OPTIONS': options,
     }
 
 
@@ -44,7 +61,7 @@ def _postgres_from_env() -> dict:
         'HOST': os.environ.get('POSTGRES_HOST', '127.0.0.1'),
         'PORT': os.environ.get('POSTGRES_PORT', '5432'),
         'CONN_MAX_AGE': int(os.environ.get('POSTGRES_CONN_MAX_AGE', '60')),
-        'OPTIONS': {},
+        'OPTIONS': _postgres_ssl_options(),
     }
 
 

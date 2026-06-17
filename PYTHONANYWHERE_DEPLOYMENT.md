@@ -156,7 +156,8 @@ Follow the prompts to create an admin account.
 ## 9. Access Your Site
 
 - **Main site**: `https://YOUR_USERNAME.pythonanywhere.com/`
-- **Admin**: `https://YOUR_USERNAME.pythonanywhere.com/admin/`
+- **Django admin (database tables):** `https://YOUR_USERNAME.pythonanywhere.com/dhoni/`  
+  (The old `/admin/` URL returns 404.)
 - **Portal (login)**: `https://YOUR_USERNAME.pythonanywhere.com/portal/`
 
 ---

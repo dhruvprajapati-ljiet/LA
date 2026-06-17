@@ -128,6 +128,64 @@ def _is_super_admin_user(request) -> bool:
         return True
 
 
+def get_departmental_admin_institute_semester(request):
+    """Academic semester for a departmental admin (from assigned department)."""
+    if not getattr(request, 'user', None) or not request.user.is_authenticated:
+        return None
+    try:
+        rp = request.user.role_profile
+        if rp.role == 'admin' and rp.department_id and rp.department:
+            return rp.department.institute_semester
+    except Exception:
+        pass
+    return None
+
+
+def get_departmental_admin_semester_name(request) -> str:
+    """Short semester label (I, II, III) for logged-in departmental admin."""
+    if not getattr(request, 'user', None) or not request.user.is_authenticated:
+        return ''
+    try:
+        rp = request.user.role_profile
+        if rp.role != 'admin' or not rp.department_id:
+            return ''
+        label = (getattr(rp, 'semester_name', None) or '').strip()
+        if label:
+            return label
+        from core.models import Department
+
+        dept = Department.objects.filter(pk=rp.department_id).only('dr_export_semester_label').first()
+        if dept:
+            return (dept.dr_export_semester_label or '').strip()
+    except Exception:
+        pass
+    return ''
+
+
+def sif_semester_name_for_department(dept) -> str:
+    """
+    Sem column value for SIF phone-call sheets (less attendance, poor marks).
+    Uses departmental admin semester_name when set, else department DR export label (I, II, III…).
+    """
+    if not dept:
+        return ''
+    try:
+        from accounts.models import UserRole
+
+        admin_label = (
+            UserRole.objects.filter(role='admin', department_id=dept.pk)
+            .exclude(semester_name='')
+            .order_by('-id')
+            .values_list('semester_name', flat=True)
+            .first()
+        )
+        if admin_label:
+            return str(admin_label).strip()[:20]
+    except Exception:
+        pass
+    return (getattr(dept, 'dr_export_semester_label', None) or '').strip()[:20]
+
+
 def departments_for_admin_request(request):
     """Departments visible to current admin: super admin → active semester only; dept admin → own dept."""
     from core.models import Department

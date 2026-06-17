@@ -1,24 +1,31 @@
 {% extends 'core/admin/base_admin.html' %}
 {% load static %}
-{% block title %}Create Departmental Admin - LJIET_Attendance{% endblock %}
+{% block title %}{% if form_type == 'edit' %}Edit{% else %}Create{% endif %} Departmental Admin - LJIET_Attendance{% endblock %}
 {% block content %}
 <div class="admin-hero">
     <div class="d-flex align-items-center gap-3">
         <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
         <div>
-            <h1 class="page-title mb-1">Create departmental admin</h1>
-            <p class="page-subtitle">Set username and password. This admin will only access the selected department's data and attendance.</p>
+            <h1 class="page-title mb-1">{% if form_type == 'edit' %}Edit departmental admin{% else %}Create departmental admin{% endif %}</h1>
+            <p class="page-subtitle">
+                {% if form_type == 'edit' %}
+                Change semester/department or reset password for <strong>{{ role_obj.user.username }}</strong>.
+                {% else %}
+                Set username and password. Pick the academic semester and department this admin will manage.
+                {% endif %}
+            </p>
         </div>
     </div>
     <a href="{% url 'core:departmental_admin_list' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i> Back</a>
 </div>
 <div class="card admin-card">
     <div class="card-body p-4">
-        <form method="post">
+        <form method="post" id="deptAdminForm">
             {% csrf_token %}
+            {% if form_type == 'create' %}
             <div class="mb-3">
                 <label class="form-label fw-semibold">Username</label>
-                <input type="text" name="username" required maxlength="150" autocomplete="username" class="form-control form-control-app" placeholder="e.g. ce_admin">
+                <input type="text" name="username" required maxlength="150" autocomplete="username" class="form-control form-control-app" placeholder="e.g. sy1_admin">
             </div>
             <div class="mb-3">
                 <label class="form-label fw-semibold">Password</label>
@@ -28,20 +35,83 @@
                 <label class="form-label fw-semibold">Confirm password</label>
                 <input type="password" name="password2" required minlength="6" autocomplete="new-password" class="form-control form-control-app" placeholder="Same as above">
             </div>
-            <div class="mb-4">
-                <label class="form-label fw-semibold">Department</label>
-                <select name="department_id" required class="form-select form-select-app">
-                    <option value="">Select department</option>
-                    {% for d in departments %}
-                    <option value="{{ d.pk }}">{{ d.name }}</option>
+            {% else %}
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Username</label>
+                <input type="text" class="form-control form-control-app" value="{{ role_obj.user.username }}" disabled>
+            </div>
+            <div class="mb-3">
+                <label class="form-label fw-semibold">New password <span class="text-muted fw-normal">(optional)</span></label>
+                <input type="password" name="password" minlength="6" autocomplete="new-password" class="form-control form-control-app" placeholder="Leave blank to keep current password">
+            </div>
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Confirm new password</label>
+                <input type="password" name="password2" minlength="6" autocomplete="new-password" class="form-control form-control-app" placeholder="Only if changing password">
+            </div>
+            {% endif %}
+            <div class="mb-3">
+                <label class="form-label fw-semibold" for="semesterNameInput">Semester name</label>
+                <input type="text" name="semester_name" id="semesterNameInput" maxlength="20"
+                       value="{{ selected_semester_name }}"
+                       class="form-control form-control-app" placeholder="e.g. I, II, III, IV">
+                <div class="form-text">Short label (Roman numerals or text). Used on Daily Report exports and wherever this department’s semester is shown.</div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label fw-semibold" for="instituteSemesterSelect">Academic semester</label>
+                <select name="institute_semester_id" id="instituteSemesterSelect" required class="form-select form-select-app">
+                    <option value="">Select semester</option>
+                    {% for s in semesters %}
+                    <option value="{{ s.pk }}" {% if selected_semester_id == s.pk %}selected{% endif %}>{{ s.label }} ({{ s.code }})</option>
                     {% endfor %}
                 </select>
             </div>
+            <div class="mb-4">
+                <label class="form-label fw-semibold" for="departmentSelect">Department</label>
+                <select name="department_id" id="departmentSelect" required class="form-select form-select-app">
+                    <option value="">Select department</option>
+                    {% for d in departments %}
+                    <option value="{{ d.pk }}" data-semester-id="{{ d.institute_semester_id }}" {% if selected_department_id == d.pk %}selected{% endif %}>{{ d.name }}</option>
+                    {% endfor %}
+                </select>
+                <div class="form-text">Departments are filtered by the semester selected above.</div>
+            </div>
             <div class="d-flex flex-wrap gap-2">
-                <button type="submit" class="btn btn-primary-app"><i class="fas fa-user-plus me-2"></i>Create</button>
+                <button type="submit" class="btn btn-primary-app">
+                    <i class="fas fa-save me-2"></i>{% if form_type == 'edit' %}Save changes{% else %}Create{% endif %}
+                </button>
                 <a href="{% url 'core:departmental_admin_list' %}" class="btn btn-outline-secondary">Cancel</a>
             </div>
         </form>
     </div>
 </div>
+<script>
+(function () {
+    var semSel = document.getElementById('instituteSemesterSelect');
+    var deptSel = document.getElementById('departmentSelect');
+    if (!semSel || !deptSel) return;
+
+    var allDeptOptions = Array.prototype.slice.call(deptSel.options).filter(function (o) { return o.value; });
+
+    function filterDepartments() {
+        var semId = semSel.value;
+        var keepValue = deptSel.value;
+        deptSel.innerHTML = '';
+        var blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = 'Select department';
+        deptSel.appendChild(blank);
+        allDeptOptions.forEach(function (opt) {
+            if (!semId || opt.getAttribute('data-semester-id') === semId) {
+                deptSel.appendChild(opt.cloneNode(true));
+            }
+        });
+        if (keepValue && deptSel.querySelector('option[value="' + keepValue + '"]')) {
+            deptSel.value = keepValue;
+        }
+    }
+
+    semSel.addEventListener('change', filterDepartments);
+    filterDepartments();
+})();
+</script>
 {% endblock %}

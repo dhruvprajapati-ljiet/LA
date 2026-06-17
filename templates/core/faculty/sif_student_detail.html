@@ -2083,19 +2083,6 @@ tr.sif-phone-data-row--active td.value-cell {
                     <i class="fas fa-save me-1"></i>Save this page
                 </button>
                 {% endif %}
-                {% if sif_show_fetch_db %}
-                {% if selected_section_sem_no %}
-                <label class="small text-muted mb-0 ms-2">Semester for fetch:</label>
-                <select name="fetch_semester" class="form-select form-select-sm" style="max-width: 120px;">
-                    {% for opt in marksheet_semester_options %}
-                    <option value="{{ opt.value }}" {% if opt.value == selected_section_sem_no %}selected{% endif %}>{{ opt.label }}</option>
-                    {% endfor %}
-                </select>
-                {% endif %}
-                <button type="submit" name="action" value="fetch" class="btn btn-outline-secondary" {% if is_page_locked and not is_page_unlocked %}disabled{% endif %}>
-                    <i class="fas fa-download me-1"></i>Fetch from DB
-                </button>
-                {% endif %}
                 {% if not is_page_locked or is_page_unlocked %}
                 <button type="submit" name="action" value="delete_section" class="btn btn-outline-danger ms-auto"
                         onclick="return confirm('Delete all saved answers for this page?');">

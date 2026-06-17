@@ -1,0 +1,107 @@
+{# Page 8: WhatsApp OTP verification — professional layout #}
+<div class="adm-wa-page8">
+    <div class="adm-wa-intro">
+        <div class="adm-wa-intro__icon" aria-hidden="true"><i class="fab fa-whatsapp"></i></div>
+        <div class="adm-wa-intro__text">
+            <h4>Verify contact numbers on WhatsApp</h4>
+            <p>
+                Confirm the student&rsquo;s and parents&rsquo; active WhatsApp numbers.
+                Verified numbers are saved automatically to the SIF
+                (<em>Student&rsquo;s / Father&rsquo;s / Mother&rsquo;s Mobile No. &mdash; WhatsApp No.</em>).
+            </p>
+        </div>
+    </div>
+
+    {% if whatsapp_otp_backend == 'console' %}
+    <div class="adm-wa-dev-banner" role="status">
+        <i class="fas fa-flask" aria-hidden="true"></i>
+        <span><strong>Development mode.</strong> OTP is logged on the server console until WhatsApp API credentials are added to <code>.env</code>.</span>
+    </div>
+    {% elif not whatsapp_otp_configured %}
+    <div class="adm-wa-dev-banner adm-wa-dev-banner--warn" role="alert">
+        <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+        <span>WhatsApp API is not configured. Contact the institute admin to enable live OTP delivery.</span>
+    </div>
+    {% endif %}
+
+    <div class="adm-wa-progress-card">
+        <div class="adm-wa-progress-card__head">
+            <strong>Verification progress</strong>
+            <span id="adm-phone-progress-text">{{ phones_verified_count|default:0 }} of 3 verified</span>
+        </div>
+        <div class="adm-wa-progress-track" aria-hidden="true">
+            <div class="adm-wa-progress-fill" id="adm-phone-progress-fill" style="width: {% widthratio phones_verified_count|default:0 3 100 %}%;"></div>
+        </div>
+    </div>
+
+    <div class="adm-wa-grid">
+        {% for card in phone_verify_cards %}
+        <div class="adm-phone-card adm-wa-card {% if card.is_verified %}is-done{% endif %}" data-adm-phone-card="{{ card.role }}">
+            <div class="adm-wa-card__accent"></div>
+            <div class="adm-wa-card__inner">
+                <div class="adm-wa-card__head">
+                    <div class="adm-wa-card__icon" aria-hidden="true">
+                        {% if card.role == 'student' %}<i class="fas fa-user-graduate"></i>
+                        {% elif card.role == 'father' %}<i class="fas fa-user-tie"></i>
+                        {% else %}<i class="fas fa-user"></i>{% endif %}
+                    </div>
+                    <div class="adm-wa-card__titles">
+                        <span class="adm-wa-card__role">
+                            {% if card.role == 'student' %}Student{% elif card.role == 'father' %}Father{% else %}Mother{% endif %}
+                        </span>
+                        <span class="adm-wa-card__field">{{ card.label }}</span>
+                    </div>
+                    <span class="adm-wa-status adm-phone-card__status {% if card.is_verified %}adm-wa-status--verified{% else %}adm-wa-status--pending{% endif %}" data-adm-phone-status="{{ card.role }}">
+                        {% if card.is_verified %}<i class="fas fa-check-circle"></i> Verified{% else %}Pending{% endif %}
+                    </span>
+                </div>
+
+                <div class="adm-phone-card__body">
+                    {% if card.is_verified %}
+                    <div class="adm-wa-verified-box">
+                        <div class="adm-wa-verified-box__icon"><i class="fas fa-check"></i></div>
+                        <div class="adm-wa-verified-box__number" data-adm-phone-display="{{ card.role }}">
+                            <i class="fab fa-whatsapp" aria-hidden="true"></i>
+                            {{ card.phone|slice:":2" }}******{{ card.phone|slice:"-2:" }}
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary adm-wa-btn-change" data-adm-phone-change="{{ card.role }}">
+                            <i class="fas fa-pen me-1"></i>Change number
+                        </button>
+                    </div>
+                    {% else %}
+                    <label class="adm-wa-field-label" for="adm-phone-input-{{ card.role }}">Mobile number</label>
+                    <div class="adm-wa-input-group">
+                        <span class="adm-wa-input-prefix">+91</span>
+                        <input type="tel" class="form-control" id="adm-phone-input-{{ card.role }}"
+                               data-adm-phone-input="{{ card.role }}" inputmode="numeric" maxlength="10"
+                               pattern="[6-9][0-9]{9}" placeholder="10-digit number" autocomplete="tel">
+                    </div>
+                    <button type="button" class="btn btn-sm adm-phone-send-btn adm-wa-btn-send" data-adm-phone-send="{{ card.role }}">
+                        <i class="fab fa-whatsapp"></i> Send OTP on WhatsApp
+                    </button>
+                    <div class="adm-wa-otp-panel adm-phone-otp-block" data-adm-phone-otp-block="{{ card.role }}" hidden>
+                        <label class="adm-wa-field-label" for="adm-phone-otp-{{ card.role }}">Enter 6-digit OTP</label>
+                        <input type="text" class="form-control mb-0" id="adm-phone-otp-{{ card.role }}"
+                               data-adm-phone-otp="{{ card.role }}" inputmode="numeric" maxlength="6"
+                               pattern="[0-9]{6}" placeholder="• • • • • •" autocomplete="one-time-code">
+                        <button type="button" class="btn btn-sm adm-phone-verify-btn adm-wa-btn-verify" data-adm-phone-verify="{{ card.role }}">
+                            <i class="fas fa-shield-alt me-1"></i> Verify &amp; save
+                        </button>
+                        <p class="adm-wa-resend-hint" data-adm-phone-resend-hint="{{ card.role }}"></p>
+                    </div>
+                    {% endif %}
+                </div>
+
+                <p class="adm-phone-card-error adm-wa-card-error" data-adm-phone-error="{{ card.role }}" hidden role="alert"></p>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="adm-wa-footer">
+        {% if prev_key %}
+        <a href="?section={{ prev_key }}" class="btn btn-outline-dark btn-sm"><i class="fas fa-arrow-left me-1"></i>Previous (E-SIGN)</a>
+        {% endif %}
+        <a href="?section=1_personal_info1_l" class="btn btn-outline-primary btn-sm ms-auto"><i class="fas fa-id-card me-1"></i>View on SIF Page 1</a>
+    </div>
+</div>

@@ -7,7 +7,7 @@
         <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
         <div>
             <h1 class="page-title mb-1">Departmental Admins</h1>
-            <p class="page-subtitle">Admins assigned to a department can only access that department's data and attendance.</p>
+            <p class="page-subtitle">Admins assigned to a department can only access that department's data and attendance for its academic semester.</p>
         </div>
     </div>
     <div class="d-flex gap-2">
@@ -17,21 +17,43 @@
 </div>
 <div class="card admin-card overflow-hidden">
     <div class="table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover mb-0 align-middle">
             <thead>
                 <tr>
                     <th>Username</th>
+                    <th>Semester name</th>
+                    <th>Academic semester</th>
                     <th>Department</th>
+                    <th class="text-end" style="width: 8rem;">Actions</th>
                 </tr>
             </thead>
             <tbody>
                 {% for r in admins %}
                 <tr>
                     <td class="fw-medium">{{ r.user.username }}</td>
+                    <td class="text-secondary fw-semibold">
+                        {{ r.semester_name|default:r.department.dr_export_semester_label|default:"—" }}
+                    </td>
+                    <td class="text-secondary">
+                        {{ r.department.institute_semester.label }}
+                        <span class="small font-monospace text-muted">({{ r.department.institute_semester.code }})</span>
+                    </td>
                     <td class="text-secondary">{{ r.department.name }}</td>
+                    <td class="text-end text-nowrap">
+                        <a href="{% url 'core:departmental_admin_edit' r.pk %}" class="btn btn-sm btn-outline-primary" title="Edit">
+                            <i class="fas fa-pen"></i>
+                        </a>
+                        <form method="post" action="{% url 'core:departmental_admin_delete' r.pk %}" class="d-inline"
+                              onsubmit="return confirm('Delete departmental admin &quot;{{ r.user.username }}&quot;? This cannot be undone.');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete">
+                                <i class="fas fa-trash-alt"></i>
+                            </button>
+                        </form>
+                    </td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="2" class="text-center text-secondary py-5">No departmental admins yet. Create one to give a department its own admin login.</td></tr>
+                <tr><td colspan="5" class="text-center text-secondary py-5">No departmental admins yet. Create one to give a department its own admin login.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

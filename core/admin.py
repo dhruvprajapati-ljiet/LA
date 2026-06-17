@@ -1,7 +1,13 @@
 from django.contrib import admin
 from .models import (
-    InstituteSemester, AdmissionYear, Department, Batch, Subject, Faculty, FacultyDepartmentMembership, Student,
-    ScheduleSlot, TermPhase, PhaseHoliday, FacultyAttendance, LectureCancellation, ExtraLecture, ExtraLectureRequest,
+    InstituteSemester, InstituteSifUnlockSetting, AdmissionYear, Department, Batch, Subject,
+    Faculty, FacultyDepartmentMembership, FacultyPortalReview, FacultyPortalSuggestion, Student,
+    AdmissionSifDraft, StudentSifRecord, SifPageLock, RiskStudentMentorLog,
+    DrEffectiveLoadRule, InstituteExamPhaseRiskThreshold, DepartmentExamPhaseRiskThreshold,
+    ScheduleSlot, TermPhase, PhaseHoliday, FacultyAttendance, FacultyCombineDrCache,
+    AttendanceNotificationLog, AttendanceLockSetting,
+    LectureCancellation, LectureAdjustment, LectureMerge,
+    ExtraLecture, ExtraLectureRequest,
     ExamPhase, ExamPhaseSubject, StudentMark, HODWeekLock, FacultyDoubtSession,
     FacultyDoubtRequest, FacultyDoubtRequestStudent,
     FacultyProjectRequest, FacultyProjectRequestStudent,
@@ -284,3 +290,169 @@ class SupervisionDutyAdmin(admin.ModelAdmin):
     list_filter = ('phase__department', 'phase', 'completion_status', 'is_proxy')
     search_fields = ('faculty__full_name', 'faculty_name_raw', 'subject_name')
     raw_id_fields = ('phase', 'faculty', 'original_faculty')
+
+
+# —— SIF (admission + enrolled students) ——
+
+@admin.register(AdmissionSifDraft)
+class AdmissionSifDraftAdmin(admin.ModelAdmin):
+    list_display = (
+        'merit_number', 'student_name', 'admission_year', 'department',
+        'is_approved', 'is_active', 'linked_student', 'updated_at',
+    )
+    list_filter = ('is_approved', 'is_active', 'admission_year', 'department')
+    search_fields = ('merit_number', 'student_name', 'faculty_name')
+    raw_id_fields = ('admission_year', 'institute_semester', 'department', 'created_by', 'linked_student', 'approved_by')
+    readonly_fields = ('created_at', 'updated_at', 'approved_at')
+
+
+@admin.register(StudentSifRecord)
+class StudentSifRecordAdmin(admin.ModelAdmin):
+    list_display = ('student', 'department', 'section_key', 'section_label', 'updated_by', 'updated_at')
+    list_filter = ('department', 'section_key')
+    search_fields = ('student__roll_no', 'student__name', 'section_key', 'section_label')
+    raw_id_fields = ('student', 'department', 'updated_by')
+    readonly_fields = ('updated_at',)
+
+
+@admin.register(SifPageLock)
+class SifPageLockAdmin(admin.ModelAdmin):
+    list_display = ('institute_semester', 'department', 'section_key', 'section_label', 'is_locked', 'updated_at')
+    list_filter = ('institute_semester', 'is_locked')
+    search_fields = ('section_key', 'section_label')
+    raw_id_fields = ('institute_semester', 'department')
+    readonly_fields = ('updated_at',)
+
+
+@admin.register(InstituteSifUnlockSetting)
+class InstituteSifUnlockSettingAdmin(admin.ModelAdmin):
+    list_display = ('pk', 'updated_at')
+    readonly_fields = ('updated_at',)
+
+
+# —— Institute / DR / risk thresholds ——
+
+@admin.register(DrEffectiveLoadRule)
+class DrEffectiveLoadRuleAdmin(admin.ModelAdmin):
+    list_display = (
+        'institute_semester', 'lecture_type', 'batch_strength_min', 'batch_strength_max',
+        'effective_load', 'name_of_lecture',
+    )
+    list_filter = ('institute_semester', 'lecture_type')
+    raw_id_fields = ('institute_semester',)
+
+
+@admin.register(InstituteExamPhaseRiskThreshold)
+class InstituteExamPhaseRiskThresholdAdmin(admin.ModelAdmin):
+    list_display = ('institute_semester', 'phase_name', 'fail_below_marks')
+    list_filter = ('institute_semester',)
+    raw_id_fields = ('institute_semester',)
+
+
+@admin.register(DepartmentExamPhaseRiskThreshold)
+class DepartmentExamPhaseRiskThresholdAdmin(admin.ModelAdmin):
+    list_display = ('department', 'phase_name', 'fail_below_marks')
+    list_filter = ('department',)
+    raw_id_fields = ('department',)
+
+
+# —— Faculty portal feedback ——
+
+@admin.register(FacultyPortalReview)
+class FacultyPortalReviewAdmin(admin.ModelAdmin):
+    list_display = ('faculty', 'department', 'website_rating', 'created_at')
+    list_filter = ('department', 'website_rating')
+    search_fields = ('faculty__short_name', 'faculty__full_name', 'website_review')
+    raw_id_fields = ('faculty', 'department')
+    readonly_fields = ('created_at',)
+
+
+@admin.register(FacultyPortalSuggestion)
+class FacultyPortalSuggestionAdmin(admin.ModelAdmin):
+    list_display = ('faculty', 'department', 'created_at')
+    list_filter = ('department',)
+    search_fields = ('faculty__short_name', 'suggestion_text')
+    raw_id_fields = ('faculty', 'department')
+    readonly_fields = ('created_at',)
+
+
+# —— Risk / attendance extras ——
+
+@admin.register(RiskStudentMentorLog)
+class RiskStudentMentorLogAdmin(admin.ModelAdmin):
+    list_display = ('student', 'department', 'faculty', 'kind', 'phase', 'week_index', 'call_date', 'updated_at')
+    list_filter = ('kind', 'phase', 'department')
+    search_fields = ('student__roll_no', 'student__name', 'subject_name', 'remarks')
+    raw_id_fields = ('student', 'department', 'faculty')
+    readonly_fields = ('updated_at',)
+
+
+@admin.register(FacultyCombineDrCache)
+class FacultyCombineDrCacheAdmin(admin.ModelAdmin):
+    list_display = ('faculty', 'date', 'batch', 'lecture_slot', 'subject', 'effective_load', 'updated_at')
+    list_filter = ('department', 'date')
+    search_fields = ('faculty__short_name', 'batch__name', 'lecture_slot')
+    raw_id_fields = ('department', 'faculty', 'batch', 'subject')
+    readonly_fields = ('updated_at',)
+
+
+@admin.register(AttendanceNotificationLog)
+class AttendanceNotificationLogAdmin(admin.ModelAdmin):
+    list_display = ('student', 'notification_type', 'sent_at')
+    list_filter = ('notification_type',)
+    search_fields = ('student__roll_no', 'student__name')
+    raw_id_fields = ('student',)
+    readonly_fields = ('sent_at',)
+
+
+@admin.register(AttendanceLockSetting)
+class AttendanceLockSettingAdmin(admin.ModelAdmin):
+    list_display = ('department', 'enabled', 'lock_hour', 'lock_minute')
+    list_filter = ('enabled',)
+    raw_id_fields = ('department',)
+
+
+# —— Lecture schedule overrides ——
+
+@admin.register(LectureAdjustment)
+class LectureAdjustmentAdmin(admin.ModelAdmin):
+    list_display = ('date', 'batch', 'time_slot', 'new_faculty', 'new_subject', 'created_at')
+    list_filter = ('date', 'batch__department')
+    search_fields = ('batch__name', 'time_slot')
+    raw_id_fields = ('batch', 'original_faculty', 'original_subject', 'new_faculty', 'new_subject')
+    readonly_fields = ('created_at',)
+
+
+@admin.register(LectureMerge)
+class LectureMergeAdmin(admin.ModelAdmin):
+    list_display = (
+        'date', 'host_batch', 'host_time_slot', 'guest_batch', 'guest_time_slot', 'created_at',
+    )
+    list_filter = ('date',)
+    search_fields = ('host_batch__name', 'guest_batch__name')
+    raw_id_fields = (
+        'host_batch', 'guest_batch', 'guest_original_faculty', 'guest_original_subject',
+    )
+    readonly_fields = ('created_at',)
+
+
+# —— Doubt / project request students (standalone browse) ——
+
+@admin.register(FacultyDoubtRequestStudent)
+class FacultyDoubtRequestStudentAdmin(admin.ModelAdmin):
+    list_display = ('request', 'student')
+    raw_id_fields = ('request', 'student')
+
+
+@admin.register(FacultyProjectRequestStudent)
+class FacultyProjectRequestStudentAdmin(admin.ModelAdmin):
+    list_display = ('request', 'student')
+    raw_id_fields = ('request', 'student')
+
+
+@admin.register(PaperCheckingAllocation)
+class PaperCheckingAllocationAdmin(admin.ModelAdmin):
+    list_display = ('duty', 'department', 'department_code_raw', 'block_range')
+    list_filter = ('duty__phase', 'department')
+    search_fields = ('department_code_raw', 'block_range')
+    raw_id_fields = ('duty', 'department')

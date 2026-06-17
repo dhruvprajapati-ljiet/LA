@@ -45,6 +45,12 @@ class UserRole(models.Model):
         default=True,
         help_text='For Admission role: can create additional admission users under the same intake.',
     )
+    semester_name = models.CharField(
+        max_length=20,
+        blank=True,
+        default='',
+        help_text='Short semester label for departmental admin (e.g. I, II, III). Used on reports and exports.',
+    )
 
     def clean(self):
         super().clean()

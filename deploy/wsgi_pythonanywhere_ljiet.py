@@ -1,7 +1,11 @@
 # Paste into PythonAnywhere WSGI file:
 #   /var/www/ljiet_pythonanywhere_com_wsgi.py
 #
-# Forces the same SQLite file as manage.py (fixes "no such column" when web used another db).
+# Loads project .env, then picks the database:
+#   - PostgreSQL when DB_ENGINE=postgresql or DATABASE_URL starts with postgres://
+#   - SQLite otherwise (default SQLITE_PATH = project/db.sqlite3)
+#
+# Bash and the web app must use the same .env — do not set conflicting DB vars on the Web tab.
 
 import os
 import sys
@@ -13,8 +17,6 @@ if project_home not in sys.path:
 
 os.chdir(project_home)
 
-_db = str(Path(project_home) / 'db.sqlite3')
-
 _env_file = Path(project_home) / '.env'
 if _env_file.is_file():
     try:
@@ -24,9 +26,27 @@ if _env_file.is_file():
     except ImportError:
         pass
 
-# Must be set AFTER .env so this path always wins over DATABASE_URL / old PA env vars
-os.environ['SQLITE_PATH'] = _db
-os.environ.pop('DATABASE_URL', None)
+
+def _postgres_configured() -> bool:
+    engine = (os.environ.get('DB_ENGINE') or '').strip().lower()
+    if engine in ('postgresql', 'postgres', 'pg'):
+        return True
+    url = (os.environ.get('DATABASE_URL') or '').strip().lower()
+    return url.startswith('postgres://') or url.startswith('postgresql://')
+
+
+def _apply_database_env() -> None:
+    if _postgres_configured():
+        # PostgreSQL from .env — do not pin SQLite (config/database.py checks SQLITE_PATH first).
+        os.environ.pop('SQLITE_PATH', None)
+        return
+    # SQLite: ignore stale DATABASE_URL from old PA Web-tab env vars.
+    os.environ.pop('DATABASE_URL', None)
+    if not (os.environ.get('SQLITE_PATH') or '').strip():
+        os.environ['SQLITE_PATH'] = str(Path(project_home) / 'db.sqlite3')
+
+
+_apply_database_env()
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 

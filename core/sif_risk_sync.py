@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from datetime import date, datetime
 
 from django.db import transaction
 
 from core.models import Faculty, FacultyAttendance, RiskStudentMentorLog, Student, StudentSifRecord, Department
+from core.semester_scope import sif_semester_name_for_department
 from core.sqlite_retry import student_sif_record_update_or_create_retry
 from core.sif_template import load_sif_sections
 
@@ -117,7 +119,7 @@ def _clear_less_attendance_row_payload(
 def _clear_poor_marks_row_payload(
     out: dict[str, str], editable_keys: set[str], row_num: int
 ) -> None:
-    # Clear cols 2–9: col 2 (Sem) must stay blank when filling from Risk/DB (removes stale "Sem-1-2").
+    # Clear cols 2–9 before refill (col 2 = Sem, filled from current department semester name).
     for col in range(2, 10):
         key = f'R{row_num}C{col}'
         if key in editable_keys:
@@ -180,6 +182,32 @@ def poor_marks_exam_cell_text(
     return f'{phase} - Marks of that exam'
 
 
+def _sif_sem_label_for_student(student: Student, dept: Department) -> str:
+    """Sem column for this save: current student department’s configured semester name."""
+    sem_dept = student.department if getattr(student, 'department_id', None) else dept
+    return sif_semester_name_for_department(sem_dept or dept)
+
+
+def _set_sif_sem_column(
+    out: dict,
+    editable_keys: set[str],
+    row_num: int,
+    sem_label: str,
+) -> None:
+    """
+    Write Sem (col 2) only when the row has no semester yet.
+    Keeps older rows (e.g. II) when the student moves to a new academic period (e.g. IV).
+    """
+    if not sem_label:
+        return
+    key = f'R{row_num}C2'
+    if key not in editable_keys:
+        return
+    if str(out.get(key) or '').strip():
+        return
+    out[key] = sem_label
+
+
 def sync_sif_from_risk_save(
     student: Student,
     dept: Department,
@@ -188,6 +216,7 @@ def sync_sif_from_risk_save(
     kind: str,
     phase: str | None = None,
     week_index: int | None = None,
+    risk_date=None,
 ) -> bool:
     """
     Push Risk mentor logs into SIF phone-call sections for this student.
@@ -206,9 +235,228 @@ def sync_sif_from_risk_save(
         return _sync_less_attendance(
             student, dept, faculty, sections, v, phase_filter=phase, week_index_filter=week_index
         )
+    if kind == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
+        return _sync_less_attendance_daily(
+            student, dept, faculty, sections, v, risk_date=risk_date
+        )
     if kind == RiskStudentMentorLog.KIND_MARKS_SUBJECT:
         return _sync_poor_marks(student, dept, faculty, sections, phase_filter=phase)
     return False
+
+
+def _daily_student_key(d: date) -> str:
+    return f'DAY||{d.isoformat()}'
+
+
+def _parse_daily_student_key(raw: str):
+    parts = (raw or '').split('||')
+    if len(parts) != 2 or parts[0] != 'DAY':
+        return None
+    try:
+        return datetime.strptime(parts[1].strip(), '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _risk_log_remarks_text(lg: RiskStudentMentorLog) -> str:
+    fac = (lg.faculty_remarks or '').strip()
+    par = (lg.parent_remarks or '').strip()
+    rem = (lg.remarks or '').strip()
+    parts = [x for x in (fac, par) if x]
+    if parts:
+        return ' | '.join(parts)
+    return rem
+
+
+def _sync_less_attendance_daily(
+    student: Student,
+    dept: Department,
+    faculty: Faculty,
+    sections: list[dict],
+    v,
+    *,
+    risk_date,
+) -> bool:
+    """Push one daily risky-student log into SIF less-attendance phone-call rows."""
+    from datetime import date as date_cls
+
+    from core.risk_students_excel import _cum_dates_through_phase_week
+
+    if not risk_date:
+        return False
+    if isinstance(risk_date, str):
+        risk_date = _parse_daily_student_key(f'DAY||{risk_date}') or None
+    if not isinstance(risk_date, date_cls):
+        return False
+
+    less_secs = _less_attendance_sections(sections)
+    if not less_secs:
+        return False
+
+    daily_key = _daily_student_key(risk_date)
+    lg = (
+        RiskStudentMentorLog.objects.filter(
+            student=student,
+            department=dept,
+            kind=RiskStudentMentorLog.KIND_ATTENDANCE_DAILY,
+            subject_name=daily_key,
+        )
+        .order_by('-updated_at')
+        .first()
+    )
+    if not lg:
+        return False
+
+    key_date = _parse_daily_student_key(lg.subject_name or '') or risk_date
+    gw = v._global_week_no_for_department_date(dept, key_date)
+    if not gw:
+        return False
+
+    week_map, _, _ = v._student_phase_weeks_and_dates(dept, student.batch)
+    phase = (lg.phase or '').strip().upper()
+    if phase not in {'T1', 'T2', 'T3', 'T4'}:
+        phase = 'T1'
+    weeks = week_map.get(phase) or []
+    widx = None
+    for i, week_dates in enumerate(weeks):
+        if key_date in week_dates:
+            widx = i
+            break
+    if widx is None:
+        return False
+
+    str_roll = str(student.roll_no)
+    mentor_name = ''
+    if getattr(student, 'mentor_id', None):
+        mentor_name = (student.mentor.short_name or student.mentor.full_name or '').strip()
+    if not mentor_name:
+        mentor_name = (faculty.short_name or faculty.full_name or '').strip()
+
+    cancelled_set = v.get_cancelled_lectures_set(dept)
+    cum_dates = _cum_dates_through_phase_week(week_map, phase, widx)
+    batch_scheduled = set()
+    v._add_batch_schedule_pairs_for_attendance(
+        dept, student.batch, cum_dates, batch_scheduled, cancelled_set
+    )
+    batch_att_map = {}
+    for att in FacultyAttendance.objects.filter(batch=student.batch, date__in=cum_dates).only(
+        'date', 'lecture_slot', 'absent_roll_numbers'
+    ):
+        batch_att_map[(att.date, att.lecture_slot)] = set(
+            x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()
+        )
+    held = len(batch_scheduled)
+    attended = sum(
+        1
+        for (d, slot) in batch_scheduled
+        if (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)]
+    )
+    pct = round(attended / held * 100, 2) if held else 0
+    remarks = _risk_log_remarks_text(lg)
+
+    slots: list[tuple[dict, int, int]] = []
+    for sec in less_secs:
+        srm = sec.get('srno_row_map') or {}
+        for sr in sorted(int(x) for x in srm.keys()):
+            slots.append((sec, srm[sr], sr))
+    slots.sort(key=lambda x: x[2])
+    if not slots:
+        return False
+
+    rec_map = {
+        r.section_key: r
+        for r in StudentSifRecord.objects.filter(student=student, section_key__in=[s['key'] for s in less_secs])
+    }
+    existing_payload_by_key: dict[str, dict] = {}
+    for sec in less_secs:
+        sk = sec['key']
+        rec = rec_map.get(sk)
+        existing_payload_by_key[sk] = (
+            dict(rec.payload) if rec and isinstance(rec.payload, dict) else {}
+        )
+
+    def row_has_data(payload: dict, row_num: int) -> bool:
+        for c in range(2, 11):
+            if str(payload.get(f'R{row_num}C{c}') or '').strip():
+                return True
+        return False
+
+    def row_week(payload: dict, row_num: int) -> int | None:
+        raw = str(payload.get(f'R{row_num}C6') or '').strip()
+        if not raw:
+            return None
+        try:
+            return int(float(raw))
+        except (TypeError, ValueError):
+            return None
+
+    slot_meta = []
+    for idx, (sec, row_num, _sr) in enumerate(slots):
+        payload = existing_payload_by_key.get(sec['key']) or {}
+        slot_meta.append(
+            {
+                'idx': idx,
+                'sec': sec,
+                'row': row_num,
+                'filled': row_has_data(payload, row_num),
+                'week': row_week(payload, row_num),
+            }
+        )
+    occupied_idx = {m['idx'] for m in slot_meta if m['filled']}
+    last_filled_idx = max(occupied_idx) if occupied_idx else -1
+    free_after = [m for m in slot_meta if m['idx'] > last_filled_idx and not m['filled']]
+    slot_by_week = {m['week']: m for m in slot_meta if m['week'] is not None}
+
+    chosen = slot_by_week.get(gw)
+    used_slot_idx = set()
+    assignment: tuple[dict, int] | None = None
+    if chosen is not None:
+        used_slot_idx.add(chosen['idx'])
+        assignment = (chosen['sec'], chosen['row'])
+    else:
+        while free_after and free_after[0]['idx'] in used_slot_idx:
+            free_after.pop(0)
+        if free_after:
+            chosen = free_after.pop(0)
+            used_slot_idx.add(chosen['idx'])
+            assignment = (chosen['sec'], chosen['row'])
+
+    if not assignment:
+        return False
+
+    sec, row_num = assignment
+    sk = sec['key']
+    editable_keys = set(sec.get('editable_keys') or [])
+    out = dict(existing_payload_by_key.get(sk) or {})
+    sem_label = _sif_sem_label_for_student(student, dept)
+
+    def set_cell(r: int, c: int, val) -> None:
+        key = f'R{r}C{c}'
+        if key in editable_keys:
+            out[key] = '' if val is None else str(val)
+
+    _set_sif_sem_column(out, editable_keys, row_num, sem_label)
+    set_cell(row_num, 3, lg.call_date.strftime('%d-%m-%Y') if lg.call_date else '')
+    set_cell(row_num, 4, lg.call_time.strftime('%H:%M') if lg.call_time else '')
+    set_cell(row_num, 5, lg.contact_person or '')
+    set_cell(row_num, 6, gw)
+    set_cell(row_num, 7, f'{pct:.2f}')
+    set_cell(row_num, 8, remarks)
+    set_cell(row_num, 9, '')
+    set_cell(row_num, 10, mentor_name)
+
+    with transaction.atomic():
+        student_sif_record_update_or_create_retry(
+            student=student,
+            section_key=sk,
+            defaults={
+                'department': dept,
+                'section_label': sec['label'],
+                'payload': out,
+                'updated_by': faculty,
+            },
+        )
+    return True
 
 
 def _sync_less_attendance(
@@ -336,6 +584,7 @@ def _sync_less_attendance(
         by_sec.setdefault(sec['key'], []).append((row_num, gw, lg))
 
     wrote = False
+    sem_label = _sif_sem_label_for_student(student, dept)
 
     with transaction.atomic():
         for sec in less_secs:
@@ -376,6 +625,7 @@ def _sync_less_attendance(
                     if key in editable_keys:
                         out[key] = '' if val is None else str(val)
 
+                _set_sif_sem_column(out, editable_keys, row_num, sem_label)
                 set_cell(row_num, 3, lg.call_date.strftime('%d-%m-%Y') if lg.call_date else '')
                 set_cell(row_num, 4, lg.call_time.strftime('%H:%M') if lg.call_time else '')
                 set_cell(row_num, 5, lg.contact_person or '')
@@ -447,6 +697,8 @@ def _sync_poor_marks(
     }
 
     wrote = False
+    sem_label = _sif_sem_label_for_student(student, dept)
+
     with transaction.atomic():
         for phase in ['T1', 'T2', 'T3', 'T4']:
             sec_list = secs_by_phase.get(phase) or []
@@ -491,7 +743,7 @@ def _sync_poor_marks(
                         if key in editable_keys:
                             out[key] = '' if val is None else str(val)
 
-                    # Sem (col 2): left empty for mentor manual entry.
+                    _set_sif_sem_column(out, editable_keys, row_num, sem_label)
                     exam_txt = poor_marks_exam_cell_text(
                         dept, student, lg.phase, lg.subject_name or ''
                     )

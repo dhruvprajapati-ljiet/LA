@@ -2644,24 +2644,133 @@ def departmental_admin_list(request):
     managed = get_managed_institute_semester(request)
     if managed:
         admins = admins.filter(department__institute_semester=managed)
-    admins = admins.order_by('department__name', 'user__username')
+    admins = admins.order_by(
+        'department__institute_semester__sort_order',
+        'department__institute_semester_id',
+        'department__name',
+        'user__username',
+    )
     ctx = {'admins': admins}
     return render(request, 'core/admin/departmental_admin_list.html', ctx)
 
 
-@login_required
-def departmental_admin_create(request):
-    """Create a departmental admin: username, password, department. Super admin only."""
+def _departmental_admin_manage_guard(request):
     if not user_can_admin(request):
         return redirect('accounts:role_redirect')
     if not is_super_admin(request):
-        messages.error(request, 'Only super admin can create departmental admins.')
+        messages.error(request, 'Only super admin can manage departmental admins.')
         return redirect('core:admin_dashboard')
+    return None
+
+
+def _departmental_admin_role_or_404(pk: int) -> UserRole:
+    return get_object_or_404(
+        UserRole.objects.select_related('user', 'department', 'department__institute_semester'),
+        pk=pk,
+        role='admin',
+        department__isnull=False,
+    )
+
+
+def _departmental_admin_semester_scope_ok(request, role_obj: UserRole) -> bool:
+    from core.semester_scope import get_managed_institute_semester
+
+    managed = get_managed_institute_semester(request)
+    if not managed:
+        return True
+    return role_obj.department.institute_semester_id == managed.pk
+
+
+def _resolve_departmental_admin_department(request, *, institute_semester_id, department_id):
+    from core.models import InstituteSemester
+    from core.semester_scope import departments_for_admin_request, get_managed_institute_semester
+
+    try:
+        sem_id = int(institute_semester_id)
+        dept_id = int(department_id)
+    except (TypeError, ValueError):
+        return None, 'Select semester and department.'
+    managed = get_managed_institute_semester(request)
+    if managed and managed.pk != sem_id:
+        return None, 'Invalid semester for your account.'
+    sem = InstituteSemester.objects.filter(pk=sem_id).first()
+    if not sem:
+        return None, 'Invalid semester.'
+    dept = departments_for_admin_request(request).filter(pk=dept_id, institute_semester=sem).first()
+    if not dept:
+        return None, 'Invalid department for this semester.'
+    return dept, None
+
+
+def _departmental_admin_form_context(request, role_obj=None):
+    from core.models import Department, InstituteSemester
+    from core.semester_scope import get_managed_institute_semester
+
+    managed = get_managed_institute_semester(request)
+    if managed:
+        semesters = InstituteSemester.objects.filter(pk=managed.pk)
+    else:
+        semesters = InstituteSemester.objects.order_by('-sort_order', '-pk')
+    departments = (
+        Department.objects.filter(institute_semester__in=semesters)
+        .select_related('institute_semester')
+        .order_by('institute_semester__sort_order', 'institute_semester_id', 'name')
+    )
+    selected_semester_id = None
+    selected_department_id = None
+    selected_semester_name = ''
+    if role_obj and role_obj.department_id:
+        selected_department_id = role_obj.department_id
+        selected_semester_id = role_obj.department.institute_semester_id
+        selected_semester_name = (role_obj.semester_name or '').strip()
+        if not selected_semester_name:
+            selected_semester_name = (role_obj.department.dr_export_semester_label or '').strip()
+    return {
+        'semesters': semesters,
+        'departments': departments,
+        'selected_semester_id': selected_semester_id,
+        'selected_department_id': selected_department_id,
+        'selected_semester_name': selected_semester_name,
+        'role_obj': role_obj,
+        'form_type': 'edit' if role_obj else 'create',
+    }
+
+
+def _normalize_departmental_admin_semester_name(raw: str) -> str:
+    return (raw or '').strip()[:20]
+
+
+def _sync_department_semester_label(dept, semester_name: str) -> None:
+    """Keep department DR export label aligned with admin semester name when set."""
+    if not dept:
+        return
+    label = _normalize_departmental_admin_semester_name(semester_name)
+    if label and dept.dr_export_semester_label != label:
+        dept.dr_export_semester_label = label
+        dept.save(update_fields=['dr_export_semester_label'])
+
+
+def _apply_departmental_admin_assignment(role_obj, dept, *, semester_name: str) -> None:
+    label = _normalize_departmental_admin_semester_name(semester_name)
+    role_obj.department = dept
+    role_obj.semester_name = label
+    role_obj.save(update_fields=['department', 'semester_name'])
+    _sync_department_semester_label(dept, label)
+
+
+@login_required
+def departmental_admin_create(request):
+    """Create a departmental admin: username, password, semester, department. Super admin only."""
+    blocked = _departmental_admin_manage_guard(request)
+    if blocked:
+        return blocked
     if request.method == 'POST':
         username = (request.POST.get('username') or '').strip()
         password = request.POST.get('password') or ''
         password2 = request.POST.get('password2') or ''
+        institute_semester_id = request.POST.get('institute_semester_id')
         department_id = request.POST.get('department_id')
+        semester_name = request.POST.get('semester_name', '')
         if not username:
             messages.error(request, 'Username is required.')
         elif User.objects.filter(username=username).exists():
@@ -2670,23 +2779,108 @@ def departmental_admin_create(request):
             messages.error(request, 'Password must be at least 6 characters.')
         elif password != password2:
             messages.error(request, 'Passwords do not match.')
+        elif not institute_semester_id:
+            messages.error(request, 'Please select an academic semester.')
         elif not department_id:
             messages.error(request, 'Please select a department.')
         else:
-            from core.semester_scope import departments_for_admin_request
-
-            dept = departments_for_admin_request(request).filter(pk=department_id).first()
-            if not dept:
-                messages.error(request, 'Invalid department.')
+            dept, err = _resolve_departmental_admin_department(
+                request,
+                institute_semester_id=institute_semester_id,
+                department_id=department_id,
+            )
+            if err:
+                messages.error(request, err)
             else:
                 user = User.objects.create_user(username=username, password=password)
-                UserRole.objects.create(user=user, role='admin', department=dept)
-                messages.success(request, f'Departmental admin "{username}" created for {dept.name}.')
+                role = UserRole.objects.create(
+                    user=user,
+                    role='admin',
+                    department=dept,
+                    semester_name=_normalize_departmental_admin_semester_name(semester_name),
+                )
+                _sync_department_semester_label(dept, role.semester_name)
+                sem_label = role.semester_name or '—'
+                messages.success(
+                    request,
+                    f'Departmental admin "{username}" created for {dept.name} '
+                    f'({dept.institute_semester.label}, semester name {sem_label}).',
+                )
                 return redirect('core:departmental_admin_list')
-    from core.semester_scope import departments_for_admin_request
-
-    ctx = {'departments': departments_for_admin_request(request).order_by('name')}
+    ctx = _departmental_admin_form_context(request)
     return render(request, 'core/admin/departmental_admin_form.html', ctx)
+
+
+@login_required
+def departmental_admin_edit(request, pk):
+    """Edit departmental admin department (semester) and optional password."""
+    blocked = _departmental_admin_manage_guard(request)
+    if blocked:
+        return blocked
+    role_obj = _departmental_admin_role_or_404(pk)
+    if not _departmental_admin_semester_scope_ok(request, role_obj):
+        messages.error(request, 'Not allowed.')
+        return redirect('core:departmental_admin_list')
+    if request.method == 'POST':
+        institute_semester_id = request.POST.get('institute_semester_id')
+        department_id = request.POST.get('department_id')
+        semester_name = request.POST.get('semester_name', '')
+        password = request.POST.get('password') or ''
+        password2 = request.POST.get('password2') or ''
+        dept, err = _resolve_departmental_admin_department(
+            request,
+            institute_semester_id=institute_semester_id,
+            department_id=department_id,
+        )
+        if err:
+            messages.error(request, err)
+        elif password or password2:
+            if len(password) < 6:
+                messages.error(request, 'Password must be at least 6 characters.')
+            elif password != password2:
+                messages.error(request, 'Passwords do not match.')
+            else:
+                _apply_departmental_admin_assignment(role_obj, dept, semester_name=semester_name)
+                role_obj.user.set_password(password)
+                role_obj.user.save(update_fields=['password'])
+                sem_label = role_obj.semester_name or '—'
+                messages.success(
+                    request,
+                    f'Updated "{role_obj.user.username}" — {dept.name} '
+                    f'({dept.institute_semester.label}, semester name {sem_label}).',
+                )
+                return redirect('core:departmental_admin_list')
+        else:
+            _apply_departmental_admin_assignment(role_obj, dept, semester_name=semester_name)
+            sem_label = role_obj.semester_name or '—'
+            messages.success(
+                request,
+                f'Updated "{role_obj.user.username}" — {dept.name} '
+                f'({dept.institute_semester.label}, semester name {sem_label}).',
+            )
+            return redirect('core:departmental_admin_list')
+    ctx = _departmental_admin_form_context(request, role_obj=role_obj)
+    return render(request, 'core/admin/departmental_admin_form.html', ctx)
+
+
+@login_required
+@require_POST
+def departmental_admin_delete(request, pk):
+    """Delete a departmental admin login."""
+    blocked = _departmental_admin_manage_guard(request)
+    if blocked:
+        return blocked
+    role_obj = _departmental_admin_role_or_404(pk)
+    if not _departmental_admin_semester_scope_ok(request, role_obj):
+        messages.error(request, 'Not allowed.')
+        return redirect('core:departmental_admin_list')
+    if role_obj.user_id == request.user.id:
+        messages.error(request, 'You cannot delete your own login.')
+        return redirect('core:departmental_admin_list')
+    username = role_obj.user.username
+    role_obj.user.delete()
+    messages.success(request, f'Departmental admin "{username}" deleted.')
+    return redirect('core:departmental_admin_list')
 
 
 @login_required
@@ -20291,6 +20485,10 @@ def _sif_fetch_phone_workbook_payload(
         if not mentor_name and faculty:
             mentor_name = (faculty.short_name or faculty.full_name or '').strip()
 
+        from core.sif_risk_sync import _set_sif_sem_column, _sif_sem_label_for_student
+
+        sem_label = _sif_sem_label_for_student(student, dept)
+
         for gw in srnos_in_page:
             row_num = srno_row_map.get(gw)
             if not row_num:
@@ -20330,6 +20528,7 @@ def _sif_fetch_phone_workbook_payload(
             )
             pct = round(attended / held * 100, 2) if held else 0
 
+            _set_sif_sem_column(out, editable_keys, row_num, sem_label)
             set_cell(row_num, 3, lg.call_date.strftime('%d-%m-%Y') if lg.call_date else '')
             set_cell(row_num, 4, lg.call_time.strftime('%H:%M') if lg.call_time else '')
             set_cell(row_num, 5, lg.contact_person or '')
@@ -20377,9 +20576,12 @@ def _sif_fetch_phone_workbook_payload(
 
         target_row = srno_row_map.get(min(srno_row_map.keys()))
         if log_row:
+            from core.sif_risk_sync import _set_sif_sem_column, _sif_sem_label_for_student
+
             ph = phase or log_row.phase
             exam_txt = poor_marks_exam_cell_text(dept, student, ph, log_row.subject_name or '')
-            set_cell(target_row, 2, '')
+            sem_label = _sif_sem_label_for_student(student, dept)
+            _set_sif_sem_column(out, editable_keys, target_row, sem_label)
             set_cell(target_row, 3, log_row.call_date.strftime('%d-%m-%Y') if log_row.call_date else '')
             set_cell(target_row, 4, log_row.call_time.strftime('%H:%M') if log_row.call_time else '')
             set_cell(target_row, 5, log_row.contact_person or '')
@@ -21128,7 +21330,6 @@ def _sif_student_detail_workspace(
             if (payload_by_key.get(sk) or {}).get(ck, '').strip():
                 filled_key_count += 1
         sif_layout_preset = 'phone_wide'
-        sif_show_fetch_db = slug != 'other'
         important_field_keys = []
         aadhar_field_keys = []
         abc_field_keys = []
@@ -21205,7 +21406,6 @@ def _sif_student_detail_workspace(
             total_editable_keys = len(vis_keys)
             filled_key_count = sum(1 for k in vis_keys if (payload.get(k) or '').strip())
         sif_layout_preset = sif_template.sif_section_field_layout_preset(selected_key)
-        sif_show_fetch_db = selected_key != sif_template.SIF_FEES_DATA_SECTION_KEY
         # Sheets 28–46 + 50: Project Seminar / Internship / Placement / MOOC /
         # Apology / Assurance / Hostel / Higher-Edu — print as full-page
         # landscape "handwriting forms" matching the Home Visit / PTM look.
@@ -21308,7 +21508,6 @@ def _sif_student_detail_workspace(
             'total_editable_keys': total_editable_keys,
             'filled_key_count': filled_key_count,
             'sif_layout_preset': sif_layout_preset,
-            'sif_show_fetch_db': sif_show_fetch_db,
             'mode': 'view' if read_only else 'edit',
             'sif_read_only': read_only,
             'sif_show_pdf_download': not read_only,
@@ -24015,33 +24214,49 @@ def _risk_student_info_save_to_sif_commit(
     mode = (request.POST.get('mode') or '').strip().lower()
     phase = (request.POST.get('phase') or 'T1').strip().upper()
     q_fallback = request.POST.get('next_qs') or ''
-    if mode not in {'attendance', 'marks'}:
-        return False, q_fallback, 0
-    if phase not in {'T1', 'T2', 'T3', 'T4'}:
-        phase = 'T1'
+    widx = None
 
-    if mode == 'attendance':
-        kind = RiskStudentMentorLog.KIND_ATTENDANCE_WEEK
+    if mode == 'daily':
+        risk_date_raw = (request.POST.get('risk_date') or '').strip()
         try:
-            widx = int(request.POST.get('log_week_idx', ''))
+            risk_date = datetime.strptime(risk_date_raw, '%Y-%m-%d').date()
         except (TypeError, ValueError):
             return False, q_fallback, 0
+        daily_key = _risk_daily_student_key(risk_date)
+        kind = RiskStudentMentorLog.KIND_ATTENDANCE_DAILY
         logs_qs = RiskStudentMentorLog.objects.filter(
             department=dept,
             kind=kind,
-            phase=phase,
-            week_index=widx,
+            subject_name=daily_key,
             student__mentor_id__in=m_ids_allow,
         )
+    elif mode in {'attendance', 'marks'}:
+        if phase not in {'T1', 'T2', 'T3', 'T4'}:
+            phase = 'T1'
+        if mode == 'attendance':
+            kind = RiskStudentMentorLog.KIND_ATTENDANCE_WEEK
+            try:
+                widx = int(request.POST.get('log_week_idx', ''))
+            except (TypeError, ValueError):
+                return False, q_fallback, 0
+            logs_qs = RiskStudentMentorLog.objects.filter(
+                department=dept,
+                kind=kind,
+                phase=phase,
+                week_index=widx,
+                student__mentor_id__in=m_ids_allow,
+            )
+        else:
+            kind = RiskStudentMentorLog.KIND_MARKS_SUBJECT
+            logs_qs = RiskStudentMentorLog.objects.filter(
+                department=dept,
+                kind=kind,
+                phase=phase,
+                student__mentor_id__in=m_ids_allow,
+            )
+        risk_date = None
     else:
-        kind = RiskStudentMentorLog.KIND_MARKS_SUBJECT
-        widx = None
-        logs_qs = RiskStudentMentorLog.objects.filter(
-            department=dept,
-            kind=kind,
-            phase=phase,
-            student__mentor_id__in=m_ids_allow,
-        )
+        return False, q_fallback, 0
 
     student_ids = list(logs_qs.values_list('student_id', flat=True).distinct())
     if not student_ids:
@@ -24055,7 +24270,7 @@ def _risk_student_info_save_to_sif_commit(
             id__in=student_ids,
             department=dept,
             mentor_id__in=m_ids_allow,
-        ).select_related('mentor', 'batch')
+        ).select_related('mentor', 'batch', 'department', 'department__institute_semester')
     }
     synced_n = 0
     for sid in student_ids:
@@ -24065,14 +24280,10 @@ def _risk_student_info_save_to_sif_commit(
         fac = scope_faculty or stu.mentor
         if not fac:
             continue
-        if sync_sif_from_risk_save(
-            stu,
-            dept,
-            fac,
-            kind=kind,
-            phase=phase,
-            week_index=widx,
-        ):
+        kwargs = {'kind': kind, 'phase': phase, 'week_index': widx}
+        if mode == 'daily':
+            kwargs['risk_date'] = risk_date
+        if sync_sif_from_risk_save(stu, dept, fac, **kwargs):
             synced_n += 1
     return True, q_fallback, synced_n
 
@@ -24183,6 +24394,15 @@ def admin_risk_student_info_save(request):
     return _redirect_risk_student_info_after_save(kind, q, is_admin=True, dual=from_dual)
 
 
+def _risk_save_to_sif_list_url(request, *, is_admin=False, from_dual=False) -> str:
+    mode = (request.POST.get('mode') or '').strip().lower()
+    if from_dual:
+        return 'core:admin_risk_student_info_dual' if is_admin else 'core:faculty_risk_student_info_dual'
+    if mode == 'daily':
+        return 'core:admin_daily_risk_student_info' if is_admin else 'core:faculty_daily_risk_student_info'
+    return 'core:admin_risk_student_info' if is_admin else 'core:faculty_risk_student_info'
+
+
 @login_required
 @require_POST
 def faculty_risk_student_info_save_to_sif(request):
@@ -24193,11 +24413,14 @@ def faculty_risk_student_info_save_to_sif(request):
         return redirect('accounts:logout')
     dept = get_faculty_working_department(request)
     from_dual = _risk_post_from_dual(request)
+    mode = (request.POST.get('mode') or '').strip().lower()
     if not dept:
         messages.error(request, 'No department context.')
-        return redirect(reverse('core:faculty_risk_student_info_dual' if from_dual else 'core:faculty_risk_student_info'))
+        return redirect(reverse(_risk_save_to_sif_list_url(request, from_dual=from_dual)))
     if from_dual:
         blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_dual')
+    elif mode == 'daily':
+        blocked = _faculty_portal_guard_redirect(request, 'faculty_daily_risk_student_info')
     else:
         blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_save')
     if blocked:
@@ -24205,13 +24428,19 @@ def faculty_risk_student_info_save_to_sif(request):
 
     m_ids = set(faculty_ids_equivalent_for_portal(faculty))
     ok, q, synced_n = _risk_student_info_save_to_sif_commit(request, dept, faculty, m_ids)
+    list_url = _risk_save_to_sif_list_url(request, from_dual=from_dual)
     if not ok:
-        messages.error(request, 'Invalid phase/week selection for Save to SIF.')
+        if mode == 'daily':
+            messages.error(request, 'Invalid date selection for Save to SIF.')
+        else:
+            messages.error(request, 'Invalid phase/week selection for Save to SIF.')
     elif synced_n == 0:
-        messages.info(request, 'No saved rows found for this selected phase/week to push into SIF.')
+        if mode == 'daily':
+            messages.info(request, 'No saved daily logs found for this date to push into SIF.')
+        else:
+            messages.info(request, 'No saved rows found for this selected phase/week to push into SIF.')
     else:
         messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
-    list_url = 'core:faculty_risk_student_info_dual' if from_dual else 'core:faculty_risk_student_info'
     if q:
         return redirect(f'{reverse(list_url)}?{q}')
     return redirect(reverse(list_url))
@@ -24224,7 +24453,8 @@ def admin_risk_student_info_save_to_sif(request):
         return redirect('accounts:role_redirect')
     dept = get_admin_department(request)
     from_dual = _risk_post_from_dual(request)
-    list_url = 'core:admin_risk_student_info_dual' if from_dual else 'core:admin_risk_student_info'
+    mode = (request.POST.get('mode') or '').strip().lower()
+    list_url = _risk_save_to_sif_list_url(request, is_admin=True, from_dual=from_dual)
     if not dept:
         messages.error(request, 'No department selected.')
         return redirect(reverse(list_url))
@@ -24232,6 +24462,10 @@ def admin_risk_student_info_save_to_sif(request):
         if not admin_risk_student_info_dual_allowed(request):
             messages.error(request, 'Risk info (individual + overall) is off for this department.')
             return redirect('core:admin_dashboard')
+    elif mode == 'daily':
+        blocked = _admin_daily_risk_student_features_guard_redirect(request)
+        if blocked:
+            return blocked
     else:
         blocked = _admin_risk_student_features_guard_redirect(request)
         if blocked:
@@ -24243,7 +24477,7 @@ def admin_risk_student_info_save_to_sif(request):
     ctx_faculty = Faculty.objects.filter(pk=ctx_fid, department=dept).first() if ctx_fid else None
     if ctx_faculty:
         m_ids = set(faculty_ids_equivalent_for_portal(ctx_faculty))
-    elif from_dual:
+    elif from_dual or mode == 'daily':
         m_ids = set(Faculty.objects.filter(department=dept).values_list('id', flat=True))
     else:
         messages.error(request, 'Select a faculty mentor first, then use Save to SIF.')
@@ -24253,9 +24487,15 @@ def admin_risk_student_info_save_to_sif(request):
         request, dept, ctx_faculty, m_ids
     )
     if not ok:
-        messages.error(request, 'Invalid phase/week selection for Save to SIF.')
+        if mode == 'daily':
+            messages.error(request, 'Invalid date selection for Save to SIF.')
+        else:
+            messages.error(request, 'Invalid phase/week selection for Save to SIF.')
     elif synced_n == 0:
-        messages.info(request, 'No saved rows found for this selected phase/week to push into SIF.')
+        if mode == 'daily':
+            messages.info(request, 'No saved daily logs found for this date to push into SIF.')
+        else:
+            messages.info(request, 'No saved rows found for this selected phase/week to push into SIF.')
     else:
         messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
     if q:
@@ -24348,6 +24588,51 @@ def student_attendance_summary(request):
 
 def _student_attendance_pct(attended, held):
     return round(attended / held * 100, 2) if held else 0
+
+
+def _student_cumulative_phases_label(phase):
+    """e.g. T3 -> 'T1+T2+T3'."""
+    phases = ['T1', 'T2', 'T3', 'T4']
+    idx = phases.index(phase) if phase in phases else 0
+    return '+'.join(phases[: idx + 1])
+
+
+def _student_cross_phase_cumulative_dates(phase, week_idx, week_map, phase_dates):
+    """All dates from T1 through prior phases, plus current phase through week_idx (inclusive).
+
+    week_idx None = all weeks in the selected phase."""
+    phases = ['T1', 'T2', 'T3', 'T4']
+    phase_order_idx = phases.index(phase) if phase in phases else 0
+    cum_dates = set()
+    for i in range(phase_order_idx):
+        cum_dates.update(phase_dates.get(phases[i], []))
+    weeks = week_map.get(phase, [])
+    if weeks:
+        if week_idx is not None:
+            for i in range(min(int(week_idx) + 1, len(weeks))):
+                cum_dates.update(weeks[i])
+        else:
+            cum_dates.update(phase_dates.get(phase, []))
+    elif phase_dates.get(phase):
+        cum_dates.update(phase_dates[phase])
+    return cum_dates
+
+
+def _student_prior_phases_attendance(batch_scheduled, batch_att_map, str_roll, phase, phase_dates):
+    """Held/attended for all phases strictly before ``phase``."""
+    phases = ['T1', 'T2', 'T3', 'T4']
+    phase_order_idx = phases.index(phase) if phase in phases else 0
+    prior_dates = set()
+    for i in range(phase_order_idx):
+        prior_dates.update(phase_dates.get(phases[i], []))
+    if not prior_dates:
+        return 0, 0
+    held = sum(1 for (d, slot) in batch_scheduled if d in prior_dates)
+    attended = sum(
+        1 for (d, slot) in batch_scheduled
+        if d in prior_dates and (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)]
+    )
+    return held, attended
 
 
 def _student_lecture_rows_cached(batch_scheduled, slot_subj_cache, batch_att_map, str_roll):
@@ -24560,11 +24845,17 @@ def student_attendance_analytics(request):
     selected_week_summary = None
     phase_start_date = None
     phase_end_date = None
+    prior_cum_held, prior_cum_attended = _student_prior_phases_attendance(
+        batch_scheduled_upto_today, batch_att_map, str_roll, phase, phase_dates
+    )
+    cumulative_phases_label = _student_cumulative_phases_label(phase)
     if period_type in ('week', 'phase') and tp and week_map.get(phase):
         phase_start_date = getattr(tp, f'{phase.lower()}_start', None)
         phase_end_date = getattr(tp, f'{phase.lower()}_end', None)
         weeks_list = week_map[phase]
         week_dates_sets = [set(w) for w in weeks_list]
+        cumulative_held = prior_cum_held
+        cumulative_attended = prior_cum_attended
         for i, week_dates in enumerate(weeks_list):
             week_set = week_dates_sets[i]
             week_held = sum(1 for (d, slot) in batch_scheduled_upto_today if d in week_set)
@@ -24593,22 +24884,28 @@ def student_attendance_analytics(request):
     period_dates_set = set()
     cumulative_dates_set = set()
     week_only_dates_set = set()
+    weeks_list_for_phase = week_map.get(phase, [])
+    end_week_idx = selected_week_idx
+    if period_type == 'phase' and weeks_list_for_phase:
+        end_week_idx = len(weeks_list_for_phase) - 1
+    elif period_type == 'week' and selected_week_idx is None and weeks_list_for_phase:
+        end_week_idx = len(weeks_list_for_phase) - 1
     if period_type == 'date' and selected_date:
         period_dates_set = {selected_date}
         cumulative_dates_set = period_dates_set
-    elif period_type == 'week' and selected_week_idx is not None and week_map.get(phase):
-        weeks_list = week_map[phase]
-        for i in range(min(selected_week_idx + 1, len(weeks_list))):
-            cumulative_dates_set.update(weeks_list[i])
-        if 0 <= selected_week_idx < len(weeks_list):
-            week_only_dates_set = set(weeks_list[selected_week_idx])
+    elif period_type in ('week', 'phase') and weeks_list_for_phase:
+        cumulative_dates_set = _student_cross_phase_cumulative_dates(
+            phase, end_week_idx, week_map, phase_dates
+        )
+        if period_type == 'week' and selected_week_idx is not None and 0 <= selected_week_idx < len(weeks_list_for_phase):
+            week_only_dates_set = set(weeks_list_for_phase[selected_week_idx])
         period_dates_set = cumulative_dates_set
-    elif period_type == 'phase' and phase_dates.get(phase):
-        period_dates_set = set(phase_dates[phase])
-        cumulative_dates_set = period_dates_set
+    elif period_type in ('week', 'phase') and phase_dates.get(phase):
+        cumulative_dates_set = _student_cross_phase_cumulative_dates(phase, None, week_map, phase_dates)
+        period_dates_set = cumulative_dates_set
     else:
         period_dates_set = set(phase_dates.get(phase, []) or phase_dates_all)
-        cumulative_dates_set = period_dates_set
+        cumulative_dates_set = _student_cross_phase_cumulative_dates(phase, None, week_map, phase_dates)
 
     subj_stats_period, period_overall_held, period_overall_attended = _student_attendance_stats_from_rows(
         lecture_rows, period_dates_set
@@ -24657,35 +24954,46 @@ def student_attendance_analytics(request):
                 'pct': _student_attendance_pct(s['attended'], s['held']),
             })
 
-    # Summary cards: respect filters
+    selected_week_num = None
+    if selected_week_summary:
+        selected_week_num = selected_week_summary.get('week_num')
+
+    # Summary cards: respect filters (cumulative = T1+…+selected phase through selected week)
     summary_scope_label = ''
     if period_type == 'date' and selected_date:
         total_held = day_held
         total_attended = day_attended
         overall_pct = day_pct if day_pct is not None else 0
         summary_scope_label = selected_date.strftime('%d %b %Y')
-    elif period_type == 'week' and selected_week_summary is not None:
-        total_held = selected_week_summary['cum_held']
-        total_attended = selected_week_summary['cum_attended']
-        overall_pct = selected_week_summary['cum_pct']
-        summary_scope_label = f'{phase} · cumulative through Week {selected_week_summary["week_num"]}'
-    elif period_type == 'phase' and selected_week_summary is not None:
-        total_held = selected_week_summary['cum_held']
-        total_attended = selected_week_summary['cum_attended']
-        overall_pct = selected_week_summary['cum_pct']
-        summary_scope_label = f'{phase} · full phase cumulative'
+    elif period_type in ('week', 'phase') and weeks_summary:
+        if selected_week_summary is not None:
+            total_held = selected_week_summary['cum_held']
+            total_attended = selected_week_summary['cum_attended']
+            overall_pct = selected_week_summary['cum_pct']
+        else:
+            last_w = weeks_summary[-1]
+            total_held = last_w['cum_held']
+            total_attended = last_w['cum_attended']
+            overall_pct = last_w['cum_pct']
+        if selected_week_num:
+            summary_scope_label = f'{cumulative_phases_label} · cumulative through Week {selected_week_num}'
+        else:
+            summary_scope_label = f'{cumulative_phases_label} · full cumulative'
+    elif period_type in ('week', 'phase'):
+        _, total_held, total_attended = _student_attendance_stats_from_rows(
+            lecture_rows, cumulative_dates_set
+        )
+        overall_pct = _student_attendance_pct(total_attended, total_held)
+        summary_scope_label = f'{cumulative_phases_label} · full cumulative'
     else:
-        phase_dates_set = set(phase_dates.get(phase, []) or phase_dates_all)
-        total_held = period_overall_held
-        total_attended = period_overall_attended
-        overall_pct = _student_attendance_pct(period_overall_attended, period_overall_held)
-        summary_scope_label = f'{phase} · phase overall'
+        _, total_held, total_attended = _student_attendance_stats_from_rows(
+            lecture_rows, cumulative_dates_set
+        )
+        overall_pct = _student_attendance_pct(total_attended, total_held)
+        summary_scope_label = f'{cumulative_phases_label} · cumulative'
 
     phase_weeks = week_map.get(phase, [])
     week_options = [(i, phase_week_offsets.get(phase, 0) + i + 1) for i in range(len(phase_weeks))]
-    selected_week_num = None
-    if selected_week_summary:
-        selected_week_num = selected_week_summary.get('week_num')
 
     ctx = {
         'student': student,
@@ -24714,6 +25022,7 @@ def student_attendance_analytics(request):
         'week_only_attended': week_only_attended,
         'week_only_pct': week_only_pct,
         'summary_scope_label': summary_scope_label,
+        'cumulative_phases_label': cumulative_phases_label,
         'total_held': total_held,
         'total_attended': total_attended,
         'overall_pct': overall_pct,

@@ -45,6 +45,14 @@ def _parse_env(text: str) -> dict[str, str]:
     return out
 
 
+def _postgres_configured(data: dict[str, str]) -> bool:
+    engine = (data.get('DB_ENGINE') or '').strip().lower()
+    if engine in ('postgresql', 'postgres', 'pg'):
+        return True
+    url = (data.get('DATABASE_URL') or '').strip().lower()
+    return url.startswith('postgres://') or url.startswith('postgresql://')
+
+
 def main() -> int:
     if not ENV_PATH.is_file():
         print(f'No .env at {ENV_PATH}; copy deploy/pythonanywhere-ljiet.env.example to .env first.')
@@ -56,6 +64,9 @@ def main() -> int:
     lines = raw.splitlines()
 
     for key, val in DEFAULTS.items():
+        if key == 'SQLITE_PATH' and _postgres_configured(data):
+            print('Skipping SQLITE_PATH default (PostgreSQL configured in .env).')
+            continue
         if key not in data:
             lines.append(f'{key}={val}')
             print(f'Added: {key}={val}')

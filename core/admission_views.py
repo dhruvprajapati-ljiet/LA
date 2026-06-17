@@ -29,6 +29,21 @@ from core.admission_sif_photos import (
     photos_filled_count,
     save_photo_in_payloads,
 )
+from core.admission_sif_phone_verify import (
+    ADMISSION_PHONE_VERIFY_NAV_HEADING,
+    ADMISSION_PHONE_VERIFY_NAV_LABEL,
+    ADMISSION_PHONE_VERIFY_PAGE8_KEY,
+    ADMISSION_PHONE_VERIFY_ROLES,
+    apply_verified_phone_to_payloads,
+    clear_verified_phone_in_payloads,
+    get_phone_verify_updated_at,
+    get_verified_phones_from_payloads,
+    issue_otp_for_role,
+    mask_mobile,
+    phone_verify_cards_for_ui,
+    phones_verified_count,
+    verify_otp_for_role,
+)
 from core.admission_sif_signatures import (
     ADMISSION_SIGNATURE_ROLES,
     ADMISSION_SIGNATURES_NAV_HEADING,
@@ -42,6 +57,7 @@ from core.admission_sif_signatures import (
     signature_cards_for_ui,
     signatures_filled_count,
 )
+from core.whatsapp_otp import whatsapp_otp_backend, whatsapp_otp_configured
 from core.admission_extra_page6 import (
     ADMISSION_EXTRA_PAGE6_CELL_PREFIX,
     ADMISSION_EXTRA_PAGE6_FIELDS,
@@ -829,6 +845,19 @@ def _admission_draft_photo_context(
         'photos_filled_count': photos_filled_count(photos),
         'photo_save_url': reverse('core:admission_draft_photo', args=[draft.pk]),
         'photo_upload_disabled': photo_upload_disabled,
+    }
+
+
+def _admission_draft_phone_verify_context(draft: AdmissionSifDraft) -> dict:
+    verified = get_verified_phones_from_payloads(draft.payloads)
+    return {
+        'admission_verified_phones': verified,
+        'phone_verify_cards': phone_verify_cards_for_ui(verified),
+        'phones_verified_count': phones_verified_count(verified),
+        'phone_verify_save_url': reverse('core:admission_draft_phone_verify', args=[draft.pk]),
+        'phone_verify_updated_at': get_phone_verify_updated_at(draft.payloads),
+        'whatsapp_otp_backend': whatsapp_otp_backend(),
+        'whatsapp_otp_configured': whatsapp_otp_configured(),
     }
 
 
@@ -1734,6 +1763,16 @@ def admission_draft_edit(request, pk):
             'theme_idx': (len(workbook_sections) + 1) % 8,
         }
     )
+    nav.append(
+        {
+            'key': ADMISSION_PHONE_VERIFY_PAGE8_KEY,
+            'label': ADMISSION_PHONE_VERIFY_NAV_LABEL,
+            'display_heading': ADMISSION_PHONE_VERIFY_NAV_HEADING,
+            'short_label': ADMISSION_PHONE_VERIFY_NAV_LABEL,
+            'index': len(workbook_sections) + 3,
+            'theme_idx': (len(workbook_sections) + 2) % 8,
+        }
+    )
     nav_keys = {n['key'] for n in nav}
 
     selected_key = (request.GET.get('section') or nav[0]['key']).strip()
@@ -1981,12 +2020,14 @@ def admission_draft_edit(request, pk):
                     )
                 ),
                 'is_signatures_page7': False,
+                'is_phone_verify_page8': False,
                 'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
                 'signature_cards': [],
                 'signature_save_url': reverse(
                     'core:admission_draft_signature', args=[draft.pk]
                 ),
                 **_admission_draft_photo_context(draft),
+                **_admission_draft_phone_verify_context(draft),
                 **_admission_draft_timestamp_context(draft),
             },
         )
@@ -2007,6 +2048,7 @@ def admission_draft_edit(request, pk):
                 'nav_sections': nav,
                 'is_extra_page6': False,
                 'is_signatures_page7': True,
+                'is_phone_verify_page8': False,
                 'selected_key': selected_key,
                 'selected_display_heading': ADMISSION_SIGNATURES_NAV_HEADING,
                 'selected_display_subheading': (
@@ -2046,6 +2088,66 @@ def admission_draft_edit(request, pk):
                     'core:admission_draft_signature', args=[draft.pk]
                 ),
                 **_admission_draft_photo_context(draft),
+                **_admission_draft_phone_verify_context(draft),
+                **_admission_draft_timestamp_context(draft),
+            },
+        )
+
+    if selected_key == ADMISSION_PHONE_VERIFY_PAGE8_KEY:
+        verified = get_verified_phones_from_payloads(draft.payloads)
+        filled = phones_verified_count(verified)
+        total_keys = len(ADMISSION_PHONE_VERIFY_ROLES)
+        nav_index = next((i for i, n in enumerate(nav) if n['key'] == selected_key), 0)
+        prev_key = nav[nav_index - 1]['key'] if nav_index > 0 else None
+        next_key = nav[nav_index + 1]['key'] if nav_index + 1 < len(nav) else None
+        title_settings = sif_title_settings_for_draft(draft)
+        return render(
+            request,
+            'core/admission/draft_edit.html',
+            {
+                'draft': draft,
+                'nav_sections': nav,
+                'is_extra_page6': False,
+                'is_signatures_page7': False,
+                'is_phone_verify_page8': True,
+                'selected_key': selected_key,
+                'selected_display_heading': ADMISSION_PHONE_VERIFY_NAV_HEADING,
+                'selected_display_subheading': (
+                    'Verify student, father, and mother WhatsApp numbers with a one-time code. '
+                    'Verified numbers are saved automatically to the matching SIF fields '
+                    '(Student\'s / Father\'s / Mother\'s Mobile No. — WhatsApp No.).'
+                ),
+                'sif_layout_preset': '',
+                '_sif_grid_cap': 3,
+                'filled_key_count': filled,
+                'total_editable_keys': total_keys,
+                'prev_key': prev_key,
+                'next_key': next_key,
+                'page_index': nav_index + 1,
+                'page_total': len(nav),
+                'show_admission_photo_placeholder': False,
+                'admission_sif_form_title': _admission_form_title_for_draft(draft),
+                'admission_sif_title_configured': title_settings.is_configured(),
+                'important_field_keys': (),
+                'aadhar_field_keys': (),
+                'abc_field_keys': (),
+                'mobile10_field_keys': (),
+                'pin6_field_keys': (),
+                'field_error_map': field_error_map,
+                'selected_lock_page_no': None,
+                'is_locked_page': False,
+                'is_page_unlocked': False,
+                'lock_password_set': False,
+                'admission_sif_nav_lock_by_key': admission_sif_nav_lock_by_key,
+                'selected_section': None,
+                'selected_rows': [],
+                'admission_required_field_keys': [],
+                'admission_most_important_field_keys': [],
+                'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
+                'signature_cards': [],
+                'signature_save_url': '',
+                **_admission_draft_photo_context(draft),
+                **_admission_draft_phone_verify_context(draft),
                 **_admission_draft_timestamp_context(draft),
             },
         )
@@ -2119,6 +2221,7 @@ def admission_draft_edit(request, pk):
             'admission_sif_nav_lock_by_key': admission_sif_nav_lock_by_key,
             'is_extra_page6': False,
             'is_signatures_page7': False,
+            'is_phone_verify_page8': False,
             'admission_signatures': get_admission_signatures_from_payloads(draft.payloads),
             'signature_cards': [],
             'signature_save_url': reverse(
@@ -2128,9 +2231,90 @@ def admission_draft_edit(request, pk):
                 draft,
                 photo_upload_disabled=bool(is_locked_page and not is_page_unlocked),
             ),
+            **_admission_draft_phone_verify_context(draft),
             **_admission_draft_timestamp_context(draft),
         },
     )
+
+
+@admission_login_required
+def admission_draft_phone_verify(request, pk):
+    """AJAX: send WhatsApp OTP, verify, or clear student / father / mother mobile."""
+    if err := _admission_guard(request):
+        return JsonResponse({'ok': False, 'error': 'Not allowed.'}, status=403)
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'POST required.'}, status=405)
+    draft = _get_admission_draft_for_request(request, pk)
+    action = (request.POST.get('action') or '').strip().lower()
+    role = (request.POST.get('role') or '').strip().lower()
+
+    if action == 'send_otp':
+        phone = (request.POST.get('phone') or '').strip()
+        ok, msg, extra = issue_otp_for_role(
+            draft.pk,
+            role,
+            phone,
+            student_name=draft.student_name or '',
+        )
+        if not ok:
+            return JsonResponse({'ok': False, 'error': msg, **extra}, status=400)
+        payload = {'ok': True, 'message': msg, 'role': role, **extra}
+        if whatsapp_otp_backend() == 'console' and extra.get('dev_otp'):
+            payload['dev_otp'] = extra['dev_otp']
+        return JsonResponse(payload)
+
+    if action == 'verify_otp':
+        phone = (request.POST.get('phone') or '').strip()
+        otp = (request.POST.get('otp') or '').strip()
+        ok, err_msg = verify_otp_for_role(draft.pk, role, phone, otp)
+        if not ok:
+            return JsonResponse({'ok': False, 'error': err_msg}, status=400)
+        payloads, apply_err = apply_verified_phone_to_payloads(
+            dict(draft.payloads or {}),
+            role,
+            phone,
+        )
+        if apply_err:
+            return JsonResponse({'ok': False, 'error': apply_err}, status=400)
+        draft.payloads = payloads
+        draft.save(update_fields=['payloads', 'updated_at'])
+        draft.refresh_from_db()
+        verified = get_verified_phones_from_payloads(payloads)
+        entry = verified.get(role) or {}
+        phone10 = entry.get('phone') or ''
+        updated_display = timezone.localtime(draft.updated_at).strftime('%d %b %Y, %I:%M %p')
+        return JsonResponse(
+            {
+                'ok': True,
+                'role': role,
+                'phone': phone10,
+                'phone_masked': mask_mobile(phone10),
+                'verified_phones': verified,
+                'filled_count': phones_verified_count(verified),
+                'draft_updated_display': updated_display,
+                'phone_verify_updated_display': updated_display,
+            }
+        )
+
+    if action == 'clear':
+        payloads = clear_verified_phone_in_payloads(dict(draft.payloads or {}), role)
+        draft.payloads = payloads
+        draft.save(update_fields=['payloads', 'updated_at'])
+        draft.refresh_from_db()
+        verified = get_verified_phones_from_payloads(payloads)
+        updated_display = timezone.localtime(draft.updated_at).strftime('%d %b %Y, %I:%M %p')
+        return JsonResponse(
+            {
+                'ok': True,
+                'role': role,
+                'verified_phones': verified,
+                'filled_count': phones_verified_count(verified),
+                'draft_updated_display': updated_display,
+                'phone_verify_updated_display': updated_display,
+            }
+        )
+
+    return JsonResponse({'ok': False, 'error': 'Invalid action.'}, status=400)
 
 
 @admission_login_required

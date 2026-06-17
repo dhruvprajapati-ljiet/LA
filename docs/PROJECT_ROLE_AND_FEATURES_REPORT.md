@@ -26,7 +26,7 @@ The portal is an **institute operations system** that goes well beyond simple at
 | `/login/admission/` | Same authentication; **branded** page for admission staff (session flag for admission portal context) |
 | `/portal/` | Main application (redirects to role-appropriate dashboard) |
 | `/portal/home/` | Authenticated users → role redirect; others → login |
-| `/admin/` | Django **admin** site (superuser/staff) |
+| `/dhoni/` | Django **admin** site (superuser/staff); `/admin/` is disabled (404) |
 
 All primary app screens live under **`/portal/...`**.
 

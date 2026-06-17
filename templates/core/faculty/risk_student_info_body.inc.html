@@ -167,7 +167,7 @@
             {{ phase }}{% if selected_week_global_num %} â€” Week {{ selected_week_global_num }}{% elif selected_week == 'all' or not selected_week %} â€” all weeks (cumulative){% endif %}: pick a date, <strong>Apply to all</strong>, then save each row you need. The same date is restored in this browser after a save until you change filters.
             {% if dual_attendance_mode and mode == 'attendance' %}<strong>Save to SIF</strong> (when term weeks exist) pushes saved attendance logs for this phase/week into SIF, same as Risk student info (logs).{% endif %}
             {% elif mode == 'daily' %}
-            {{ selected_risk_date|date:'d-M-Y' }} daily risky rows: pick a calling date, <strong>Apply to all</strong>, then save each row.
+            {{ selected_risk_date|date:'d-M-Y' }} daily risky rows: pick a calling date, <strong>Apply to all</strong>, then save each row. <strong>Save to SIF</strong> pushes saved logs for this date into SIF less-attendance phone-call sheets.
             {% else %}
             {{ phase }} (marks): apply one date to all fields shown, then save per row.
             {% if dual_attendance_mode %}<strong>Save to SIF</strong> pushes all saved marks rows for this phase into SIF poor-marks phone-call sheets.{% endif %}
@@ -182,7 +182,7 @@
         <button type="button" class="btn btn-sm btn-apply-bulk px-3 flex-shrink-0" id="riskBulkApplyDate" title="Copy this date into every student's Date of call field">
             Apply to all
         </button>
-        {% if mode != 'introduction' and mode != 'daily' %}
+        {% if mode != 'introduction' %}
         {% if mode != 'attendance' or log_week_idx != None %}
         <form method="post" action="{% if is_admin_proxy %}{% url 'core:admin_risk_student_info_save_to_sif' %}{% else %}{% url 'core:faculty_risk_student_info_save_to_sif' %}{% endif %}" class="d-grid d-sm-inline-flex report-export-busy-on-submit"
               data-report-export-title="Saving to SIF…"
@@ -191,12 +191,16 @@
             {% if dual_attendance_mode %}<input type="hidden" name="from_dual" value="1">{% endif %}
             <input type="hidden" name="next_qs" value="{{ request.GET.urlencode }}">
             <input type="hidden" name="mode" value="{{ mode }}">
+            {% if mode == 'daily' %}
+            <input type="hidden" name="risk_date" value="{{ selected_risk_date|date:'Y-m-d' }}">
+            {% else %}
             <input type="hidden" name="phase" value="{{ phase }}">
             <input type="hidden" name="log_week_idx" value="{% if log_week_idx != None %}{{ log_week_idx }}{% endif %}">
+            {% endif %}
             {% if is_admin_proxy and scope_faculty %}
             <input type="hidden" name="context_faculty_id" value="{{ scope_faculty.pk }}">
             {% endif %}
-            <button type="submit" class="btn btn-sm btn-success px-3 flex-shrink-0" title="Push current selected phase/week logs to SIF">
+            <button type="submit" class="btn btn-sm btn-success px-3 flex-shrink-0" title="Push saved logs to SIF less-attendance phone-call sheets">
                 Save to SIF
             </button>
         </form>

@@ -226,6 +226,21 @@ def sidebar_links(request):
         from core.semester_scope import is_semester_super_admin
 
         show_sif_nav = role == 'hod' or is_super_admin or is_semester_super_admin(request)
+        departmental_admin_semester = None
+        departmental_admin_semester_name = ''
+        try:
+            rp = request.user.role_profile
+            if rp.role == 'admin' and rp.department_id:
+                from core.models import Department
+
+                dept = Department.objects.select_related('institute_semester').filter(pk=rp.department_id).first()
+                if dept:
+                    departmental_admin_semester = dept.institute_semester
+                    departmental_admin_semester_name = (getattr(rp, 'semester_name', None) or '').strip()
+                    if not departmental_admin_semester_name:
+                        departmental_admin_semester_name = (dept.dr_export_semester_label or '').strip()
+        except Exception:
+            pass
         if show_sif_nav:
             links.insert(
                 3,
@@ -272,6 +287,8 @@ def sidebar_links(request):
                     active_name_extra=(
                         'departmental_admin_list',
                         'departmental_admin_create',
+                        'departmental_admin_edit',
+                        'departmental_admin_delete',
                         'departmental_hod_list',
                         'departmental_hod_create',
                         'semester_super_admin_list',
@@ -483,6 +500,8 @@ def sidebar_links(request):
         return {
             'sidebar_links': links,
             'is_super_admin': is_super_admin,
+            'departmental_admin_semester': departmental_admin_semester,
+            'departmental_admin_semester_name': departmental_admin_semester_name,
             'faculty_portal_flags': None,
             'is_exam_admin': False,
             'is_exam_coordination': False,
