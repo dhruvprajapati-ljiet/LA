@@ -6113,6 +6113,121 @@ def _dr_project_hours_for_faculty_group_prefetched(prs, faculty_id_set: set[int]
     return round(s, 4)
 
 
+def _dr_department_display_name(dept):
+    """Department code/name for DR headers (same as Dept column in export rows)."""
+    return (getattr(dept, 'name', None) or '').strip() or '—'
+
+
+def _dr_department_display_names(departments, calendar_dept=None):
+    """One or many department labels for DR headers."""
+    if calendar_dept:
+        return _dr_department_display_name(calendar_dept)
+    names = sorted({_dr_department_display_name(d) for d in (departments or []) if d})
+    return ', '.join(names) if names else '—'
+
+
+def _dr_apply_merged_banner(ws, row, col_start, col_end, text, *, font, fill, alignment, border=None):
+    """Merge a row band with consistent fill on every column (fixes Excel alignment gaps)."""
+    if col_end < col_start:
+        col_end = col_start
+    for c in range(col_start, col_end + 1):
+        cell = ws.cell(row, c)
+        cell.fill = fill
+        cell.alignment = alignment
+        if border is not None:
+            cell.border = border
+    if col_end > col_start:
+        ws.merge_cells(start_row=row, start_column=col_start, end_row=row, end_column=col_end)
+    anchor = ws.cell(row, col_start, value=text)
+    anchor.font = font
+    anchor.fill = fill
+    anchor.alignment = alignment
+
+
+def _dr_write_color_title_rows(ws, dept, college_name, ncols, line3_text, *, dept_label=None):
+    """Rows 1–3: college name, semester + department, third title line."""
+    sem = _dr_semester_for_department(dept)
+    if dept_label is None:
+        dept_label = _dr_department_display_name(dept)
+    sem_label = f'Semester-{sem}' if sem and sem != '—' else 'Semester —'
+
+    college_fill = PatternFill(start_color='1F4E79', end_color='1F4E79', fill_type='solid')
+    college_font = Font(name='Calibri', size=16, bold=True, color='FFFFFF')
+    sem_dept_fill = PatternFill(start_color='0D9488', end_color='0D9488', fill_type='solid')
+    sem_dept_font = Font(name='Calibri', size=14, bold=True, color='FFFFFF')
+    date_fill = PatternFill(start_color='F59E0B', end_color='F59E0B', fill_type='solid')
+    date_font = Font(name='Calibri', size=13, bold=True, color='FFFFFF')
+    center = Alignment(horizontal='center', vertical='center', wrap_text=True)
+
+    _dr_apply_merged_banner(
+        ws, 1, 1, ncols, f'COLLEGE NAME : {college_name}',
+        font=college_font, fill=college_fill, alignment=center,
+    )
+    _dr_apply_merged_banner(
+        ws, 2, 1, ncols, f'{sem_label}     |     Department : {dept_label}',
+        font=sem_dept_font, fill=sem_dept_fill, alignment=center,
+    )
+    _dr_apply_merged_banner(
+        ws, 3, 1, ncols, line3_text or '',
+        font=date_font, fill=date_fill, alignment=center,
+    )
+
+    ws.row_dimensions[1].height = 36
+    ws.row_dimensions[2].height = 30
+    ws.row_dimensions[3].height = 28
+
+    return {'hdr_row': 4, 'data_start': 5}
+
+
+def _dr_column_width_chars(ws, col_idx):
+    from openpyxl.utils import get_column_letter
+    letter = get_column_letter(col_idx)
+    dim = ws.column_dimensions.get(letter)
+    width = dim.width if dim and dim.width else 8.43
+    return max(1.0, float(width))
+
+
+def _dr_text_wrapped_lines(text, col_width_chars):
+    if text is None:
+        return 1
+    s = str(text)
+    if not s:
+        return 1
+    lines = 0
+    for part in s.split('\n'):
+        part = part or ' '
+        lines += max(1, int((len(part) + col_width_chars - 1) // col_width_chars))
+    return lines
+
+
+def _dr_auto_fit_header_row_height(ws, hdr_row, *, min_height=15.0, max_height=120.0):
+    """Auto-fit height for the column-name header row only."""
+    max_lines = 1
+    max_font = 12.0
+    for col in range(1, (ws.max_column or 1) + 1):
+        cell = ws.cell(hdr_row, col)
+        if cell.value is None:
+            continue
+        width = _dr_column_width_chars(ws, col)
+        wrap = not cell.alignment or cell.alignment.wrap_text is not False
+        lines = _dr_text_wrapped_lines(
+            cell.value,
+            width if wrap else max(width, len(str(cell.value)) or 1),
+        )
+        max_lines = max(max_lines, lines)
+        if cell.font and cell.font.size:
+            max_font = max(max_font, float(cell.font.size))
+    ws.row_dimensions[hdr_row].height = max(
+        min_height, min(max_height, max_lines * max_font * 1.33 + 6),
+    )
+
+
+def _dr_daily_sheet_title_rows(ws, dept, d, college_name, ncols):
+    """Rows 1–3 for a single-date daily DR tab."""
+    line3 = f'DAILY REPORT — {d.strftime("%A")}, {d.strftime("%d-%b-%Y")}'
+    return _dr_write_color_title_rows(ws, dept, college_name, ncols, line3)
+
+
 def _dr_write_daily_sheet(ws, dept, d, college_name):
     """One date tab: DR layout with merged faculty blocks."""
     thin = Border(left=Side(style='thin'), right=Side(style='thin'), top=Side(style='thin'), bottom=Side(style='thin'))
@@ -6137,8 +6252,6 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
     mass_bunk_num_font = Font(name='Calibri', size=12, color='7F1D1D', bold=True)
     reassigned_blank_row_fill = PatternFill(start_color='DC2626', end_color='DC2626', fill_type='solid')
     reassigned_blank_font = Font(name='Calibri', size=12, color='FFFFFF', bold=True)
-    title_font = Font(name='Calibri', size=14, bold=True)
-    subtitle_font = Font(name='Calibri', size=11, bold=True)
     hdr_font = Font(name='Calibri', size=12, bold=True)
     data_font = Font(name='Calibri', size=12)
     num_font = Font(name='Calibri', size=12)
@@ -6214,24 +6327,9 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
     COL_DS_TIME, COL_DS_H = 14, 15
     COL_PS_TIME, COL_PS_H = 16, 17
     COL_EFF, COL_DAY_TOTAL = 18, 19
-    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
-    c = ws.cell(1, 1, value=f'COLLEGE NAME : {college_name}')
-    c.font = title_font
-    c.alignment = Alignment(horizontal='center', vertical='center')
-
-    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ncols)
-    c2 = ws.cell(2, 1, value=f'DAILY REPORT — {d.strftime("%A")}, {d.strftime("%d-%b-%Y")} — Sem {_dr_semester_for_department(dept)}')
-    c2.font = subtitle_font
-    c2.alignment = Alignment(horizontal='center', vertical='center')
-
-    ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=2)
-    ws.cell(3, 1, value='FACULTY DETAILS').font = hdr_font
-    ws.cell(3, 1).fill = hdr_fill
-    ws.cell(3, 1).alignment = Alignment(horizontal='center', vertical='center')
-    ws.merge_cells(start_row=3, start_column=3, end_row=3, end_column=ncols)
-    ws.cell(3, 3, value='LECTURE DETAILS').font = hdr_font
-    ws.cell(3, 3).fill = hdr_fill
-    ws.cell(3, 3).alignment = Alignment(horizontal='center', vertical='center')
+    layout = _dr_daily_sheet_title_rows(ws, dept, d, college_name, ncols)
+    hdr_row = layout['hdr_row']
+    data_start = layout['data_start']
 
     hdrs = [
         'Sr No', 'Name of Faculty', 'Lec. No', 'Faculty Initials',
@@ -6242,10 +6340,11 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
         'Effective Load', "Today's Eff. Load Taken",
     ]
     for col, h in enumerate(hdrs, start=1):
-        cell = ws.cell(4, col, value=h)
+        cell = ws.cell(hdr_row, col, value=h)
         cell.font = hdr_font
         cell.border = thin
         cell.alignment = dr_cell_align
+        cell.fill = hdr_fill
         if col >= COL_PRESENT and col <= COL_TOTAL:
             cell.fill = present_fill
         elif col in (COL_DS_TIME, COL_DS_H, COL_PS_TIME, COL_PS_H):
@@ -6255,7 +6354,7 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
 
     if not rows:
         msg = ws.cell(
-            5, 1,
+            data_start, 1,
             value='No faculty in this department, or no teaching-phase data for this date.',
         )
         msg.font = data_font
@@ -6265,6 +6364,7 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
             (6, 38, 8, 10, 8, 12, 8, 10, 22, 8, 12, 12, 10, 18, 11, 18, 11, 10, 12),
         ):
             ws.column_dimensions[col_letter].width = w
+        _dr_auto_fit_header_row_height(ws, hdr_row)
         return
 
     rows.sort(
@@ -6277,7 +6377,7 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
     )
 
     from itertools import groupby
-    data_row = 5
+    data_row = data_start
     sr_fac = 0
     group_idx = 0
     grand_lecture_rows = 0
@@ -6505,6 +6605,7 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
         (6, 38, 8, 10, 8, 12, 8, 10, 22, 8, 12, 12, 10, 18, 11, 18, 11, 10, 12),
     ):
         ws.column_dimensions[col_letter].width = w
+    _dr_auto_fit_header_row_height(ws, hdr_row)
 
 
 def _dr_term_phase_dates_set(dept):
@@ -6750,8 +6851,6 @@ def _dr_write_combine_sheet(
     thick_sep = Side(style='thick', color='1F2937')
     hdr_fill = PatternFill(start_color='1F4E79', end_color='1F4E79', fill_type='solid')
     hdr_font = Font(name='Calibri', size=12, bold=True, color='FFFFFF')
-    title_font = Font(name='Calibri', size=14, bold=True)
-    subtitle_font = Font(name='Calibri', size=11, bold=True)
     data_font = Font(name='Calibri', size=12)
     num_font = Font(name='Calibri', size=12)
     band_fills = [
@@ -6815,31 +6914,31 @@ def _dr_write_combine_sheet(
         subtitle_line3 = f'{_dr_phase_label(phase)} — Week {global_week_num} — Sem {sem} ({week_range})'
 
     ncols = 13
-    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
-    ws.cell(1, 1, value=title_line1).font = title_font
-    ws.cell(1, 1).alignment = Alignment(horizontal='center', vertical='center')
-
-    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ncols)
-    ws.cell(2, 1, value=f'COLLEGE NAME : {college_name}').font = subtitle_font
-    ws.cell(2, 1).alignment = Alignment(horizontal='center', vertical='center')
-
-    ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=ncols)
-    ws.cell(3, 1, value=subtitle_line3).font = subtitle_font
-    ws.cell(3, 1).alignment = Alignment(horizontal='center', vertical='center')
+    line3_parts = [p for p in (title_line1, subtitle_line3) if p]
+    line3_text = '  |  '.join(line3_parts)
+    layout = _dr_write_color_title_rows(ws, dept, college_name, ncols, line3_text)
+    hdr_row = layout['hdr_row']
+    data_start = layout['data_start']
 
     hdrs = [
         'Sr No', 'Name of Faculty', 'Short Form', 'Course', 'DEPT', 'SEM', 'DIV', 'SUBJECT',
         hdr_lectures, 'Total effective load (0.75×)', 'Doubt solving (h)', 'Project solving (h)', hdr_overall,
     ]
     for col, h in enumerate(hdrs, start=1):
-        cell = ws.cell(4, col, value=h)
+        cell = ws.cell(hdr_row, col, value=h)
         cell.font = hdr_font
         cell.fill = hdr_fill
         cell.border = thin
         cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
 
     if not keys_sorted and not doubt_fac_ids and not project_fac_ids:
-        ws.cell(5, 1, value='No data for this week.').font = data_font
+        ws.cell(data_start, 1, value='No data for this week.').font = data_font
+        for col_letter, w in zip(
+            'ABCDEFGHIJKLM',
+            (6, 38, 10, 8, 12, 8, 10, 24, 12, 14, 12, 12, 14),
+        ):
+            ws.column_dimensions[col_letter].width = w
+        _dr_auto_fit_header_row_height(ws, hdr_row)
         return
 
     fac_ids_order = sorted(
@@ -6850,7 +6949,7 @@ def _dr_write_combine_sheet(
         ),
     )
 
-    row = 5
+    row = data_start
     sr = 0
     group_idx = 0
     grand_lectures = 0.0
@@ -6985,13 +7084,13 @@ def _dr_write_combine_sheet(
         if cc == ncols:
             b_kw['right'] = block_side
         cell.border = Border(**b_kw)
-    ws.row_dimensions[total_row].height = 24
 
     for col_letter, w in zip(
         'ABCDEFGHIJKLM',
         (6, 38, 10, 8, 12, 8, 10, 24, 12, 14, 12, 12, 14),
     ):
         ws.column_dimensions[col_letter].width = w
+    _dr_auto_fit_header_row_height(ws, hdr_row)
 
 
 def _dr_write_combine_sheet_departments(
@@ -7119,44 +7218,37 @@ def _dr_write_combine_sheet_departments(
         )
 
     ncols = 13
-    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
-    _t1 = ws.cell(1, 1, value=title_line1)
-    _t1.font = title_font
-    _t1.fill = title_fill
-    _t1.alignment = Alignment(horizontal='center', vertical='center')
-
-    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ncols)
-    _t2 = ws.cell(2, 1, value=f'COLLEGE NAME : {college_name}')
-    _t2.font = college_font
-    _t2.fill = college_fill
-    _t2.alignment = Alignment(horizontal='center', vertical='center')
-
-    ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=ncols)
-    _t3 = ws.cell(3, 1, value=subtitle_line3)
-    _t3.font = meta_font
-    _t3.fill = meta_fill
-    _t3.alignment = Alignment(horizontal='center', vertical='center')
-
-    ws.row_dimensions[1].height = 34
-    ws.row_dimensions[2].height = 28
-    ws.row_dimensions[3].height = 26
+    header_dept = calendar_dept or (dept_list[0] if dept_list else None)
+    dept_label_hdr = _dr_department_display_names(dept_list, calendar_dept=calendar_dept)
+    line3_parts = [p for p in (title_line1, subtitle_line3) if p]
+    line3_text = '  |  '.join(line3_parts)
+    layout = _dr_write_color_title_rows(
+        ws, header_dept, college_name, ncols, line3_text, dept_label=dept_label_hdr,
+    )
+    hdr_row = layout['hdr_row']
+    data_start = layout['data_start']
 
     hdrs = [
         'Sr No', 'Name of Faculty', 'Short Form', 'Course', 'DEPT', 'SEM', 'DIV', 'SUBJECT',
         hdr_lectures, 'Total effective load (0.75×)', 'Doubt solving (h)', 'Project solving (h)', hdr_overall,
     ]
     for col, h in enumerate(hdrs, start=1):
-        cell = ws.cell(4, col, value=h)
+        cell = ws.cell(hdr_row, col, value=h)
         cell.font = hdr_font
         cell.fill = hdr_fill_right if col >= 9 else hdr_fill_left
         cell.border = thin
         cell.alignment = Alignment(wrap_text=True, vertical='center', horizontal='center')
-    ws.row_dimensions[4].height = 32
 
     if not keys_sorted and not doubt_fac_ids and not project_fac_ids:
-        _empty = ws.cell(5, 1, value='No data for this week.')
+        _empty = ws.cell(data_start, 1, value='No data for this week.')
         _empty.font = Font(name='Calibri', size=11, italic=True, color='64748B')
         _empty.fill = PatternFill(start_color='F1F5F9', end_color='F1F5F9', fill_type='solid')
+        for col_letter, w in zip(
+            'ABCDEFGHIJKLM',
+            (6, 38, 10, 8, 12, 8, 10, 24, 12, 14, 12, 12, 14),
+        ):
+            ws.column_dimensions[col_letter].width = w
+        _dr_auto_fit_header_row_height(ws, hdr_row)
         return
 
     all_fac_ids = set(k[0] for k in keys_sorted) | set(doubt_fac_ids) | set(project_fac_ids)
@@ -7190,7 +7282,7 @@ def _dr_write_combine_sheet_departments(
             return None
         return min(facs, key=lambda f: ((f.full_name or '').lower(), f.pk))
 
-    row = 5
+    row = data_start
     sr = 0
     group_idx = 0
     fallback_dept = (dept_list[0].name or '')[:80] if dept_list else ''
@@ -7372,13 +7464,13 @@ def _dr_write_combine_sheet_departments(
         if cc == ncols:
             b_kw['right'] = block_side
         cell.border = Border(**b_kw)
-    ws.row_dimensions[total_row].height = 24
 
     for col_letter, w in zip(
         'ABCDEFGHIJKLM',
         (6, 38, 10, 8, 12, 8, 10, 24, 12, 14, 12, 12, 14),
     ):
         ws.column_dimensions[col_letter].width = w
+    _dr_auto_fit_header_row_height(ws, hdr_row)
 
 
 def _build_daily_report_phase_workbook(dept, phase):
