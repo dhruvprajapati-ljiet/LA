@@ -22,7 +22,7 @@ from core.models import (
     Student,
     StudentMark,
 )
-from core.risk_policy import attendance_risk_min_percent, mark_fail_below_threshold
+from core.risk_policy import DEFAULT_MARK_FAIL_BELOW, attendance_risk_min_percent, mark_fail_below_threshold
 
 PHASES = ('T1', 'T2', 'T3', 'T4')
 
@@ -321,6 +321,114 @@ def _phase_fail_rows_long(dept: Department, term_key: str) -> list[dict]:
                 'name': s.name,
                 'subject': m.subject.name,
                 'mark': val,
+                'mentor': (ment.short_name if ment else '') or (ment.full_name if ment else ''),
+                **_risk_row_phone_fields(s),
+            }
+        )
+    rows.sort(
+        key=lambda r: (
+            r['subject'].upper(),
+            (r['mentor'] or '').upper(),
+            str(r['div']),
+            str(r['roll']),
+        )
+    )
+    return rows
+
+
+def _mark_threshold_for_term(dept: Department, term_key: str) -> float:
+    """Phase cutoff from institute/department risk criteria (T4 also checks SEE)."""
+    k = (term_key or 'T1').upper()
+    thr = float(mark_fail_below_threshold(dept, k))
+    if k == 'T4':
+        thr_see = float(mark_fail_below_threshold(dept, 'SEE'))
+        if thr_see != float(DEFAULT_MARK_FAIL_BELOW) or thr == float(DEFAULT_MARK_FAIL_BELOW):
+            return thr_see if thr_see != float(DEFAULT_MARK_FAIL_BELOW) else thr
+    return thr
+
+
+def _marks_phase_chain(term_key: str) -> tuple[str, ...]:
+    k = (term_key or 'T1').upper()
+    if k not in PHASES:
+        k = 'T1'
+    idx = PHASES.index(k)
+    return PHASES[: idx + 1]
+
+
+def _cumulative_marks_threshold_sum(dept: Department, phase_chain: tuple[str, ...]) -> float:
+    return sum(_mark_threshold_for_term(dept, pk) for pk in phase_chain)
+
+
+def dual_marks_risk_rows(dept: Department, mentee_ids: list[int], term_key: str) -> list[dict]:
+    """
+    Dual risk (individual + overall) marks rows for one selected phase.
+
+    Per subject: at-risk if mark in selected phase is below that phase cutoff, and/or
+    cumulative marks across T1…selected phase are below the sum of phase cutoffs
+  (e.g. T2: phase < 9 or T1+T2 < 18; T3: phase < 9 or T1+T2+T3 < 27; T4/SEE likewise).
+    """
+    if not mentee_ids:
+        return []
+    tk = (term_key or 'T1').upper()
+    if tk not in PHASES:
+        tk = 'T1'
+    phase_chain = _marks_phase_chain(tk)
+    sel_thr = _mark_threshold_for_term(dept, tk)
+    cum_thr = _cumulative_marks_threshold_sum(dept, phase_chain)
+
+  # (student_id, subject_id) -> {phase marks, subject name, student}
+    by_student_subject: dict[tuple[int, int], dict] = {}
+    for pk in phase_chain:
+        ep = _exam_phase_for_term(dept, pk)
+        if not ep:
+            continue
+        marks_qs = StudentMark.objects.filter(
+            exam_phase=ep,
+            student_id__in=mentee_ids,
+            student__department=dept,
+        ).select_related('student', 'student__batch', 'student__mentor', 'subject')
+        for m in marks_qs:
+            if m.marks_obtained is None:
+                continue
+            key = (m.student_id, m.subject_id)
+            bucket = by_student_subject.setdefault(
+                key,
+                {'student': m.student, 'subject': m.subject.name, 'marks_by_phase': {}},
+            )
+            bucket['marks_by_phase'][pk] = float(m.marks_obtained)
+
+    rows = []
+    for (_sid, _subj_id), data in by_student_subject.items():
+        marks_by_phase = data.get('marks_by_phase') or {}
+        if not marks_by_phase:
+            continue
+        cum_sum = sum(marks_by_phase.get(pk, 0.0) for pk in phase_chain)
+        phase_mark = marks_by_phase.get(tk)
+        flags: list[str] = []
+        if phase_mark is not None and phase_mark < sel_thr:
+            flags.append('phase')
+        if cum_sum < cum_thr:
+            flags.append('cumulative')
+        if not flags:
+            continue
+        s = data['student']
+        ment = s.mentor
+        display_mark = phase_mark if phase_mark is not None else marks_by_phase.get(phase_chain[-1])
+        rows.append(
+            {
+                'student_id': s.id,
+                'roll': s.roll_no,
+                'div': s.batch.name if s.batch else '',
+                'branch': dept.name,
+                'enrollment': s.enrollment_no or '',
+                'name': s.name,
+                'subject': data['subject'],
+                'mark': display_mark,
+                'phase_mark': phase_mark,
+                'phase_threshold': sel_thr,
+                'cumulative_mark': round(cum_sum, 2),
+                'cumulative_threshold': cum_thr,
+                'risk_flags': flags,
                 'mentor': (ment.short_name if ment else '') or (ment.full_name if ment else ''),
                 **_risk_row_phone_fields(s),
             }
@@ -1554,6 +1662,342 @@ def build_dual_risk_studentwise_workbook(
         data_rows=rows,
         log_by_student=log_by,
         att_risk_pct=att_pct,
+        mentor_label=mentor_label,
+    )
+    return wb
+
+
+def _dual_marks_badge_text(flags: list[str] | None) -> str:
+    parts = []
+    if flags and 'phase' in flags:
+        parts.append('Phase')
+    if flags and 'cumulative' in flags:
+        parts.append('Cumulative')
+    return ' + '.join(parts) if parts else ''
+
+
+def _dual_marks_logs_for_rows(
+    dept: Department,
+    phase: str,
+    rows: list[dict],
+) -> dict[tuple[int, str], RiskStudentMentorLog]:
+    sids = {r['student_id'] for r in rows if r.get('student_id')}
+    if not sids:
+        return {}
+    logs = RiskStudentMentorLog.objects.filter(
+        department=dept,
+        kind=RiskStudentMentorLog.KIND_MARKS_SUBJECT,
+        phase=phase,
+        student_id__in=sids,
+    )
+    return {(lg.student_id, lg.subject_name or ''): lg for lg in logs}
+
+
+def _apply_dual_marks_phase_sheet(
+    ws,
+    dept: Department,
+    semester_label: str,
+    term_key: str,
+    data_rows: list[dict],
+    log_by_marks_key: dict[tuple[int, str], RiskStudentMentorLog] | None = None,
+    *,
+    phase_thr: float,
+    cum_thr: float,
+    mentor_label: str = '',
+) -> None:
+    """Subject-grouped dual marks sheet: Phase + Cumulative risk badges per row."""
+    thin = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+    title_fill = PatternFill(start_color=HEADER_BLUE, end_color=HEADER_BLUE, fill_type='solid')
+    yellow_fill = PatternFill(start_color=HEADER_YELLOW, end_color=HEADER_YELLOW, fill_type='solid')
+    mentor_fill = PatternFill(start_color=MENTOR_PINK, end_color=MENTOR_PINK, fill_type='solid')
+    band_fills = (
+        PatternFill(start_color='FFFFFF', end_color='FFFFFF', fill_type='solid'),
+        PatternFill(start_color='DDEBF7', end_color='DDEBF7', fill_type='solid'),
+    )
+    ncols = 17
+    end_letter = get_column_letter(ncols)
+    line_a = f'{dept.name} {semester_label}'.strip() if semester_label else dept.name
+    if mentor_label:
+        line_a = f'{line_a} · {mentor_label}'
+    ws.merge_cells(f'A1:{end_letter}1')
+    c1 = ws.cell(row=1, column=1, value=line_a)
+    c1.fill = title_fill
+    c1.font = Font(bold=True, size=14)
+    c1.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+
+    line_b = (
+        f'{term_key}: Phase mark < {phase_thr:g} and/or cumulative T1–{term_key} < {cum_thr:g} '
+        f'(institute cutoffs). RISK = Phase / Cumulative / both.'
+    )
+    ws.merge_cells(f'A2:{end_letter}2')
+    c2 = ws.cell(row=2, column=1, value=line_b)
+    c2.fill = yellow_fill
+    c2.font = Font(bold=True, size=11)
+    c2.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+
+    headers = [
+        'Roll no.',
+        'Div',
+        'BRANCH',
+        'Enrollment No',
+        'Name',
+        'SUBJECT',
+        'PHASE MARK',
+        'CUM. MARKS',
+        'RISK',
+        'MENTOR NAME',
+        'CONTACT PERSON (FATHER/MOTHER)',
+        'DATE OF PHONE CALL',
+        'TIME',
+        'CALL DURATION',
+        'FACULTY REMARKS',
+        'PARENT REMARKS',
+        'SAVED AT',
+    ]
+    hr = 4
+    for col, h in enumerate(headers, start=1):
+        cell = ws.cell(row=hr, column=col, value=h)
+        cell.font = Font(bold=True)
+        cell.border = thin
+        cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        if col == 10:
+            cell.fill = mentor_fill
+
+    widths = [10, 8, 14, 18, 32, 14, 12, 12, 14, 12, 22, 16, 10, 12, 24, 24, 18]
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+
+    if not data_rows:
+        ws.cell(row=hr + 1, column=1, value='No at-risk marks rows for this phase.')
+        return
+
+    log_by_marks_key = log_by_marks_key or {}
+    row = hr + 1
+    idx = 0
+    group_ord = 0
+    while idx < len(data_rows):
+        subj = data_rows[idx]['subject']
+        grp_fill = band_fills[group_ord % 2]
+        group_ord += 1
+        start_row = row
+        while idx < len(data_rows) and data_rows[idx]['subject'] == subj:
+            r = data_rows[idx]
+            sid = r.get('student_id')
+            sk = (sid, r.get('subject') or '') if sid is not None else None
+            contact, call_d, call_t, duration, fac_rem, par_rem, saved_at = _export_dual_log_cells(
+                log_by_marks_key.get(sk) if sk else None
+            )
+            flags = r.get('risk_flags') or []
+            phase_mark = r.get('phase_mark') if 'phase' in flags else ''
+            cum_mark = r.get('cumulative_mark') if 'cumulative' in flags else ''
+            vals = [
+                r['roll'],
+                r['div'],
+                r['branch'],
+                r['enrollment'],
+                r['name'],
+                None,
+                phase_mark,
+                cum_mark,
+                _dual_marks_badge_text(flags),
+                r['mentor'],
+                contact,
+                call_d,
+                call_t,
+                duration,
+                fac_rem,
+                par_rem,
+                saved_at,
+            ]
+            for c, v in enumerate(vals, start=1):
+                if c == 6:
+                    continue
+                cell = ws.cell(row=row, column=c, value=v)
+                cell.border = thin
+                cell.fill = mentor_fill if c == 10 else grp_fill
+                cell.alignment = Alignment(
+                    horizontal='left' if c in (5, 15, 16) else 'center',
+                    vertical='center',
+                    wrap_text=True,
+                )
+            idx += 1
+            row += 1
+        end_row = row - 1
+        ws.merge_cells(start_row=start_row, start_column=6, end_row=end_row, end_column=6)
+        sc = ws.cell(row=start_row, column=6, value=subj)
+        sc.font = Font(bold=True)
+        sc.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        sc.border = thin
+        sc.fill = grp_fill
+        for rr in range(start_row + 1, end_row + 1):
+            c6 = ws.cell(row=rr, column=6)
+            c6.border = thin
+            c6.fill = grp_fill
+        if idx < len(data_rows):
+            row += 1
+
+
+def build_dual_marks_phasewise_workbook(
+    dept: Department,
+    end_phase: str,
+    *,
+    student_ids: list[int] | None = None,
+    mentor_label: str = '',
+) -> Workbook:
+    """One sheet per phase (T1…selected): dual Phase + Cumulative marks, subjects grouped."""
+    end_phase = (end_phase or 'T1').upper()
+    if end_phase not in PHASES:
+        end_phase = 'T1'
+    end_idx = PHASES.index(end_phase)
+    students = _dual_risk_students_for_export(dept, student_ids)
+    mentee_ids = [s.id for s in students]
+    sem = dept.institute_semester.label if dept.institute_semester_id else ''
+
+    wb = Workbook()
+    first = True
+    used_titles: set[str] = set()
+
+    for ph in PHASES[: end_idx + 1]:
+        rows = dual_marks_risk_rows(dept, mentee_ids, ph)
+        log_by = _dual_marks_logs_for_rows(dept, ph, rows)
+        title = ph[:31]
+        base_title = title
+        n = 2
+        while title in used_titles:
+            suffix = f'_{n}'
+            title = (base_title[: 31 - len(suffix)] + suffix)[:31]
+            n += 1
+        used_titles.add(title)
+
+        if first:
+            ws = wb.active
+            ws.title = title
+            first = False
+        else:
+            ws = wb.create_sheet(title=title)
+
+        _apply_dual_marks_phase_sheet(
+            ws,
+            dept,
+            sem,
+            ph,
+            rows,
+            log_by,
+            phase_thr=_mark_threshold_for_term(dept, ph),
+            cum_thr=_cumulative_marks_threshold_sum(dept, _marks_phase_chain(ph)),
+            mentor_label=mentor_label,
+        )
+
+    if first:
+        ws = wb.active
+        ws.title = 'Marks'
+        ws.cell(row=1, column=1, value='No at-risk marks rows for any phase on this selection.')
+
+    return wb
+
+
+def build_dual_marks_facultywise_workbook(
+    dept: Department,
+    end_phase: str,
+    *,
+    mentor_faculty_ids: list[int] | None = None,
+) -> Workbook:
+    """One sheet per mentor: dual marks at-risk for the selected phase (subject-grouped)."""
+    from core.models import Faculty
+
+    end_phase = (end_phase or 'T1').upper()
+    if end_phase not in PHASES:
+        end_phase = 'T1'
+    sem = dept.institute_semester.label if dept.institute_semester_id else ''
+    phase_thr = _mark_threshold_for_term(dept, end_phase)
+    cum_thr = _cumulative_marks_threshold_sum(dept, _marks_phase_chain(end_phase))
+
+    students_qs = Student.objects.filter(department=dept, mentor__isnull=False).select_related(
+        'batch', 'mentor'
+    )
+    if mentor_faculty_ids is not None:
+        students_qs = students_qs.filter(mentor_id__in=mentor_faculty_ids)
+    students = list(students_qs)
+    by_mentor: dict[int, list[Student]] = defaultdict(list)
+    for s in students:
+        if s.mentor_id:
+            by_mentor[int(s.mentor_id)].append(s)
+
+    wb = Workbook()
+    default_ws = wb.active
+    wb.remove(default_ws)
+    used_titles: set[str] = set()
+
+    mentor_ids = sorted(by_mentor.keys())
+    mentors = {
+        m.id: m
+        for m in Faculty.objects.filter(id__in=mentor_ids).only('id', 'short_name', 'full_name')
+    }
+
+    for mid in mentor_ids:
+        mentee_ids = [s.id for s in by_mentor[mid]]
+        rows = dual_marks_risk_rows(dept, mentee_ids, end_phase)
+        if not rows:
+            continue
+        m = mentors.get(mid)
+        tab = ((m.short_name if m else None) or (m.full_name if m else None) or f'Mentor_{mid}').strip()
+        tab = tab[:31]
+        base_tab = tab
+        n = 2
+        while tab in used_titles:
+            suffix = f'_{n}'
+            tab = (base_tab[: 27 - len(suffix)] + suffix)[:31]
+            n += 1
+        used_titles.add(tab)
+        ws = wb.create_sheet(title=tab)
+        mentor_lbl = (m.short_name if m else '') or (m.full_name if m else '') or f'Mentor {mid}'
+        log_by = _dual_marks_logs_for_rows(dept, end_phase, rows)
+        _apply_dual_marks_phase_sheet(
+            ws,
+            dept,
+            sem,
+            end_phase,
+            rows,
+            log_by,
+            phase_thr=phase_thr,
+            cum_thr=cum_thr,
+            mentor_label=f'Mentor: {mentor_lbl}',
+        )
+
+    if not wb.sheetnames:
+        ws = wb.create_sheet('Marks')
+        ws.cell(row=1, column=1, value='No at-risk marks rows for any mentor on this selection.')
+
+    return wb
+
+
+def build_dual_marks_studentwise_workbook(
+    dept: Department,
+    end_phase: str,
+    mentee_ids: list[int],
+    *,
+    mentor_label: str = '',
+) -> Workbook:
+    """Single sheet: dual marks at-risk for one mentor at selected phase."""
+    end_phase = (end_phase or 'T1').upper()
+    if end_phase not in PHASES:
+        end_phase = 'T1'
+    rows = dual_marks_risk_rows(dept, mentee_ids, end_phase)
+    log_by = _dual_marks_logs_for_rows(dept, end_phase, rows)
+    sem = dept.institute_semester.label if dept.institute_semester_id else ''
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = end_phase[:31]
+    _apply_dual_marks_phase_sheet(
+        ws,
+        dept,
+        sem,
+        end_phase,
+        rows,
+        log_by,
+        phase_thr=_mark_threshold_for_term(dept, end_phase),
+        cum_thr=_cumulative_marks_threshold_sum(dept, _marks_phase_chain(end_phase)),
         mentor_label=mentor_label,
     )
     return wb

@@ -43,6 +43,48 @@
     {% endif %}
     </div>
 </div>
+{% elif dual_attendance_mode and mode == 'marks' and not needs_faculty_pick %}
+<div class="d-flex flex-wrap justify-content-end align-items-stretch align-items-sm-center gap-2 mb-3 risk-toolbar">
+    <span class="text-secondary small risk-toolbar-note">
+        Excel uses the <strong>phase</strong> selected above.
+        <strong>Phase-wise</strong> = one sheet per T1…{{ phase }} (subjects grouped; T2+ shows Phase mark and Cumulative marks).
+        <strong>Student-wise</strong> = one sheet for the chosen mentor.
+        {% if is_admin_proxy and not scope_faculty %}
+        <strong>Faculty-wise</strong> = one sheet per mentor (all mentors).
+        {% elif is_admin_proxy %}
+        <strong>Faculty-wise</strong> = this mentor’s sheet only.
+        {% endif %}
+    </span>
+    <div class="risk-export-actions d-flex flex-wrap gap-2">
+    {% if is_admin_proxy %}
+    {% if scope_faculty %}
+    <a href="{% url 'core:admin_risk_student_info_dual_excel' %}?faculty={{ scope_faculty.pk }}&phase={{ phase }}&mode=marks&export_kind=studentwise" class="btn btn-sm btn-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building Excel…" data-report-export-detail="Preparing student-wise dual marks export.">
+        <i class="fas fa-file-excel me-1"></i><span class="risk-excel-text">Student-wise</span>
+    </a>
+    <a href="{% url 'core:admin_risk_student_info_dual_excel' %}?faculty={{ scope_faculty.pk }}&phase={{ phase }}&mode=marks&export_kind=phasewise" class="btn btn-sm btn-outline-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building Excel…" data-report-export-detail="Preparing phase-wise dual marks export.">
+        <i class="fas fa-file-excel me-1"></i><span class="risk-excel-text">Phase-wise</span>
+    </a>
+    <a href="{% url 'core:admin_risk_student_info_dual_excel' %}?faculty={{ scope_faculty.pk }}&phase={{ phase }}&mode=marks&export_kind=facultywise" class="btn btn-sm btn-outline-primary shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building Excel…" data-report-export-detail="Preparing faculty-wise dual marks export.">
+        <i class="fas fa-file-excel me-1"></i><span class="risk-excel-text">Faculty-wise</span>
+    </a>
+    {% else %}
+    <a href="{% url 'core:admin_risk_student_info_dual_excel' %}?phase={{ phase }}&mode=marks&export_kind=phasewise" class="btn btn-sm btn-outline-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building Excel…" data-report-export-detail="Preparing phase-wise export for all mentors.">
+        <i class="fas fa-file-excel me-1"></i><span class="risk-excel-text">Phase-wise (all)</span>
+    </a>
+    <a href="{% url 'core:admin_risk_student_info_dual_excel' %}?phase={{ phase }}&mode=marks&export_kind=facultywise" class="btn btn-sm btn-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building Excel…" data-report-export-detail="Preparing one sheet per mentor.">
+        <i class="fas fa-file-excel me-1"></i><span class="risk-excel-text">Faculty-wise (all mentors)</span>
+    </a>
+    {% endif %}
+    {% else %}
+    <a href="{% url 'core:faculty_risk_student_info_dual_excel' %}?phase={{ phase }}&mode=marks&export_kind=studentwise" class="btn btn-sm btn-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building Excel…" data-report-export-detail="Preparing your student-wise dual marks export.">
+        <i class="fas fa-file-excel me-1"></i><span class="risk-excel-text">Download Excel (student-wise)</span>
+    </a>
+    <a href="{% url 'core:faculty_risk_student_info_dual_excel' %}?phase={{ phase }}&mode=marks&export_kind=phasewise" class="btn btn-sm btn-outline-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building Excel…" data-report-export-detail="Preparing phase-wise sheets T1 through your selection.">
+        <i class="fas fa-file-excel me-1"></i><span class="risk-excel-text">Download Excel (phase-wise)</span>
+    </a>
+    {% endif %}
+    </div>
+</div>
 {% elif not needs_faculty_pick and not dual_attendance_mode %}
 <div class="d-flex flex-wrap justify-content-end align-items-stretch align-items-sm-center gap-2 mb-3 risk-toolbar">
     <span class="text-secondary small risk-toolbar-note">
@@ -109,6 +151,10 @@
     Showing data for <strong>all mentors</strong> in this department (pick phase/week above, then download Excel).
     {% elif dual_attendance_mode and mode == 'attendance' %}
     {% if admin_all_mentors_view %}Showing at-risk students for <strong>all mentors</strong> in this department. {% endif %}Students below <strong>{{ att_risk_min_pct|floatformat:2 }}%</strong> attendance. <span class="risk-flag-badge risk-flag-badge--overall">Overall</span> = cumulative through {% if selected_week_global_num %}Week {{ selected_week_global_num }}{% else %}{{ phase }}{% endif %}. <span class="risk-flag-badge risk-flag-badge--week">Week</span> = that week only. Both can appear on one row. Pick a <strong>specific week</strong> (not &ldquo;All cumulative&rdquo;) to evaluate week-only at-risk students.
+    {% elif dual_attendance_mode and mode == 'marks' %}
+    {% if admin_all_mentors_view %}Showing at-risk marks for <strong>all mentors</strong> in this department. {% endif %}
+    <span class="risk-flag-badge risk-flag-badge--phase">Phase</span> = mark in {{ phase }} below <strong>{{ marks_dual_phase_threshold|floatformat:-2 }}</strong>.
+    <span class="risk-flag-badge risk-flag-badge--cumulative">Cumulative</span> = sum of marks from T1 through {{ phase }} below <strong>{{ marks_dual_cumulative_threshold|floatformat:-2 }}</strong> (sum of institute cutoffs). Both badges can appear on one row.
     {% elif mode == 'attendance' %}
     Showing mentees below {{ att_risk_min_pct|floatformat:2 }}% for {{ phase }}{% if selected_week_global_num %} — through Week {{ selected_week_global_num }}{% else %} — cumulative through {{ phase }}{% endif %}.
     {% if log_week_global_num %}
@@ -163,6 +209,10 @@
         <div class="bulk-hint mt-1">
             {% if mode == 'introduction' %}
             Introduction call: optionally set one <strong>date</strong> (and duration in each row) for all students, then <strong>Apply to all</strong> for dates only â€” save each row you need.
+            {% elif dual_attendance_mode and mode == 'marks' %}
+            {% if admin_all_mentors_view %}Showing at-risk marks for <strong>all mentors</strong> in this department. {% endif %}
+            <span class="risk-flag-badge risk-flag-badge--phase">Phase</span> = mark in {{ phase }} below <strong>{{ marks_dual_phase_threshold|floatformat:-2 }}</strong>.
+            <span class="risk-flag-badge risk-flag-badge--cumulative">Cumulative</span> = sum of marks from T1 through {{ phase }} below <strong>{{ marks_dual_cumulative_threshold|floatformat:-2 }}</strong> (sum of institute cutoffs). Both badges can appear on one row.
             {% elif mode == 'attendance' %}
             {{ phase }}{% if selected_week_global_num %} â€” Week {{ selected_week_global_num }}{% elif selected_week == 'all' or not selected_week %} â€” all weeks (cumulative){% endif %}: pick a date, <strong>Apply to all</strong>, then save each row you need. The same date is restored in this browser after a save until you change filters.
             {% if dual_attendance_mode and mode == 'attendance' %}<strong>Save to SIF</strong> (when term weeks exist) pushes saved attendance logs for this phase/week into SIF, same as Risk student info (logs).{% endif %}
@@ -218,6 +268,9 @@
             {% if dual_attendance_mode and mode == 'attendance' %}
             {% if 'overall' in row.risk_flags %}<span class="risk-flag-badge risk-flag-badge--overall">Overall</span>{% endif %}
             {% if 'week' in row.risk_flags %}<span class="risk-flag-badge risk-flag-badge--week">Week {{ selected_week_global_num }}</span>{% endif %}
+            {% elif dual_attendance_mode and mode == 'marks' %}
+            {% if 'phase' in row.risk_flags %}<span class="risk-flag-badge risk-flag-badge--phase">Phase</span>{% endif %}
+            {% if 'cumulative' in row.risk_flags %}<span class="risk-flag-badge risk-flag-badge--cumulative">Cumulative</span>{% endif %}
             {% endif %}
             <span class="student-name">{{ row.name }}</span>
             <span class="opacity-75 student-div">· {{ row.div }}</span>
@@ -251,6 +304,16 @@
             {% endif %}
             {% if 'week' in row.risk_flags %}
             <span class="pct-badge week-pct-badge" title="Selected week only">Week {{ row.week_pct|floatformat:2 }}% · {{ row.week_attended }}/{{ row.week_held }}</span>
+            {% endif %}
+        </div>
+        {% elif dual_attendance_mode and mode == 'marks' %}
+        <div class="d-flex flex-wrap gap-1 justify-content-end">
+            <span class="mark-badge">{{ row.subject }}</span>
+            {% if 'phase' in row.risk_flags and row.phase_mark is not None %}
+            <span class="mark-badge" title="Mark in {{ phase }} below cutoff">{{ phase }} {{ row.phase_mark|floatformat:-2 }} / {{ row.phase_threshold|floatformat:-2 }}</span>
+            {% endif %}
+            {% if 'cumulative' in row.risk_flags %}
+            <span class="mark-badge week-pct-badge" title="Cumulative T1–{{ phase }} below cutoff">{{ row.cumulative_mark|floatformat:-2 }} / {{ row.cumulative_threshold|floatformat:-2 }} cum.</span>
             {% endif %}
         </div>
         {% elif mode == 'attendance' %}

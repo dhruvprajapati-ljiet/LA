@@ -22959,7 +22959,12 @@ def _risk_student_info_build_context(
             )
     elif mentorship_students:
         if mode == 'marks':
-            risk_data = mentee_phase_fail_rows(dept, [s.id for s in mentorship_students], phase)
+            if dual_attendance:
+                from core.risk_students_excel import dual_marks_risk_rows
+
+                risk_data = dual_marks_risk_rows(dept, [s.id for s in mentorship_students], phase)
+            else:
+                risk_data = mentee_phase_fail_rows(dept, [s.id for s in mentorship_students], phase)
             if risk_data:
                 log_qs = RiskStudentMentorLog.objects.filter(
                     department=dept,
@@ -23020,6 +23025,20 @@ def _risk_student_info_build_context(
         f'{dept.id}|{phase}|{week_param}|{mode}|{selected_risk_date.isoformat()}|{sid_key}{dual_tag}'
     )
 
+    marks_dual_phase_threshold = None
+    marks_dual_cumulative_threshold = None
+    if dual_attendance and mode == 'marks':
+        from core.risk_students_excel import (
+            _cumulative_marks_threshold_sum,
+            _mark_threshold_for_term,
+            _marks_phase_chain,
+        )
+
+        marks_dual_phase_threshold = float(_mark_threshold_for_term(dept, phase))
+        marks_dual_cumulative_threshold = float(
+            _cumulative_marks_threshold_sum(dept, _marks_phase_chain(phase))
+        )
+
     return {
         'department': dept,
         'faculty': scope_faculty,
@@ -23043,6 +23062,8 @@ def _risk_student_info_build_context(
         'selected_risk_date': selected_risk_date,
         'daily_export_scope': _daily_export_scope_from_request(request),
         'dual_attendance_mode': bool(dual_attendance),
+        'marks_dual_phase_threshold': marks_dual_phase_threshold,
+        'marks_dual_cumulative_threshold': marks_dual_cumulative_threshold,
     }
 
 
@@ -23126,7 +23147,12 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
         phase = 'T1'
 
     if kind == RiskStudentMentorLog.KIND_MARKS_SUBJECT:
-        fails = mentee_phase_fail_rows(dept, [student.id], phase)
+        if _risk_post_from_dual(request):
+            from core.risk_students_excel import dual_marks_risk_rows
+
+            fails = dual_marks_risk_rows(dept, [student.id], phase)
+        else:
+            fails = mentee_phase_fail_rows(dept, [student.id], phase)
         subj_ok = {r['subject'] for r in fails}
         if subject_name not in subj_ok:
             return False, q_fallback, False
@@ -23686,17 +23712,26 @@ def _risk_dual_excel_workbook_and_filename(
     export_kind: str,
     phase: str,
     week_param: str,
+    mode: str = 'attendance',
 ):
     from core.risk_students_excel import (
+        build_dual_marks_facultywise_workbook,
+        build_dual_marks_phasewise_workbook,
+        build_dual_marks_studentwise_workbook,
         build_dual_risk_facultywise_workbook,
         build_dual_risk_studentwise_workbook,
         build_dual_risk_weekwise_workbook,
         workbook_to_bytes,
     )
 
+    mode = (mode or 'attendance').strip().lower()
     export_kind = (export_kind or 'studentwise').strip().lower()
-    if export_kind not in {'studentwise', 'weekwise', 'facultywise'}:
-        export_kind = 'studentwise'
+    if mode == 'marks':
+        allowed = {'studentwise', 'phasewise', 'facultywise'}
+    else:
+        allowed = {'studentwise', 'weekwise', 'facultywise'}
+    if export_kind not in allowed:
+        export_kind = 'studentwise' if mode == 'marks' else 'studentwise'
 
     if scope_faculty:
         mentee_ids, batch_for_weeks = _risk_student_info_excel_mentee_ids_and_batch(dept, scope_faculty)
@@ -23714,7 +23749,34 @@ def _risk_dual_excel_workbook_and_filename(
     safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
     wlabel = week_idx + 1
 
-    if export_kind == 'facultywise':
+    if mode == 'marks':
+        if export_kind == 'facultywise':
+            wb = build_dual_marks_facultywise_workbook(
+                dept,
+                phase,
+                mentor_faculty_ids=mentor_ids if scope_faculty else None,
+            )
+            fname = f'Dual_Marks_Facultywise_{safe_dept}_{phase}_{mentor_tag}.xlsx'
+        elif export_kind == 'phasewise':
+            student_ids = mentee_ids if scope_faculty else None
+            wb = build_dual_marks_phasewise_workbook(
+                dept,
+                phase,
+                student_ids=student_ids,
+                mentor_label=mentor_lbl,
+            )
+            fname = f'Dual_Marks_Phasewise_{safe_dept}_{phase}_{mentor_tag}.xlsx'
+        else:
+            if not scope_faculty:
+                return None, None
+            wb = build_dual_marks_studentwise_workbook(
+                dept,
+                phase,
+                mentee_ids,
+                mentor_label=mentor_lbl,
+            )
+            fname = f'Dual_Marks_Studentwise_{safe_dept}_{phase}_{mentor_tag}.xlsx'
+    elif export_kind == 'facultywise':
         wb = build_dual_risk_facultywise_workbook(
             dept,
             phase,
@@ -23767,6 +23829,7 @@ def faculty_risk_student_info_dual_excel(request):
         phase = 'T1'
     week_param = request.GET.get('week', 'all')
     export_kind = (request.GET.get('export_kind') or 'studentwise').strip().lower()
+    mode = (request.GET.get('mode') or 'attendance').strip().lower()
 
     data, fname = _risk_dual_excel_workbook_and_filename(
         dept,
@@ -23774,6 +23837,7 @@ def faculty_risk_student_info_dual_excel(request):
         export_kind=export_kind,
         phase=phase,
         week_param=week_param,
+        mode=mode,
     )
     if not data:
         messages.error(request, 'Could not build Excel export.')
@@ -23800,6 +23864,7 @@ def admin_risk_student_info_dual_excel(request):
         phase = 'T1'
     week_param = request.GET.get('week', 'all')
     export_kind = (request.GET.get('export_kind') or 'studentwise').strip().lower()
+    mode = (request.GET.get('mode') or 'attendance').strip().lower()
 
     pick_id = request.GET.get('faculty')
     scope = Faculty.objects.filter(pk=pick_id, department=dept).first() if pick_id else None
@@ -23813,6 +23878,7 @@ def admin_risk_student_info_dual_excel(request):
         export_kind=export_kind,
         phase=phase,
         week_param=week_param,
+        mode=mode,
     )
     if not data:
         messages.error(request, 'Could not build Excel export.')

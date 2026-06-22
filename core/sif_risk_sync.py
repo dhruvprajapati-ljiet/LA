@@ -144,21 +144,35 @@ def poor_marks_exam_cell_text(
     from django.db.models import Q
 
     from core.models import StudentMark
-    from core.risk_students_excel import _exam_phase_for_term, mentee_phase_fail_rows
+    from core.risk_students_excel import _exam_phase_for_term, dual_marks_risk_rows, mentee_phase_fail_rows
 
     subj = (subject_name or '').strip()
     subj_key = subj.lower()
 
-    rows = mentee_phase_fail_rows(dept, [student.id], phase)
+    rows = dual_marks_risk_rows(dept, [student.id], phase)
+    if not rows:
+        rows = mentee_phase_fail_rows(dept, [student.id], phase)
     for r in rows:
         rs = (r.get('subject') or '').strip()
         if rs.lower() != subj_key:
             continue
-        m = r.get('mark')
-        if m is None:
-            continue
-        ms = _format_mark_for_exam_cell(m)
-        return f'{phase} - {ms} marks'
+        flags = r.get('risk_flags') or []
+        parts = []
+        if 'phase' in flags:
+            pm = r.get('phase_mark')
+            if pm is None:
+                pm = r.get('mark')
+            if pm is not None:
+                parts.append(f'{phase} - {_format_mark_for_exam_cell(pm)} marks')
+        if 'cumulative' in flags and r.get('cumulative_mark') is not None:
+            cm = _format_mark_for_exam_cell(r['cumulative_mark'])
+            ct = r.get('cumulative_threshold')
+            if ct is not None:
+                parts.append(f'Cum {cm} / {float(ct):g}')
+            else:
+                parts.append(f'Cum {cm}')
+        if parts:
+            return ' · '.join(parts)
 
     # Direct marks table (handles name/code drift vs risk row subject string).
     ep = _exam_phase_for_term(dept, phase)
