@@ -107,7 +107,7 @@ ADMISSION_EXTRA_PAGE6_FIELDS = (
         'label': 'Hostel room type',
         'help_text': '',
         'widget': 'select',
-        'choices': (('AC', 'AC'), ('NON-AC', 'NON-AC')),
+        'choices': (('AC', 'AC'), ('NON-AC', 'NON-AC'), ('NA', 'NA')),
     },
 )
 
