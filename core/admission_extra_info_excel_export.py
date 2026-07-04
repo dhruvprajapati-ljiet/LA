@@ -63,7 +63,7 @@ def admission_extra_information_excel_bytes(drafts: Iterable[object]) -> bytes:
 
     fixed_headers = [
         'Sr. no',
-        'Merit number',
+        'ACPC Application Number',
         "Student's full name",
         "Student's Aadhar Card No.",
         "Student's ABC ID",

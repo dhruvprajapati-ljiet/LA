@@ -135,7 +135,7 @@ def admission_drafts_to_excel_bytes(
     ws = wb.active
     ws.title = 'Admission SIF'
 
-    headers = ['Sr. no', 'Merit number'] + [c.header for c in cols]
+    headers = ['Sr. no', 'ACPC Application Number'] + [c.header for c in cols]
     ncols = len(headers)
     start_i = _sif_numbering_start_index(cols)
 

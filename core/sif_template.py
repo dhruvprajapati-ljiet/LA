@@ -1048,7 +1048,7 @@ def _normalize_personal_sheet_continuation_rows(rows: list) -> None:
 
 
 # Bump when grid extraction changes so @lru_cache does not serve stale section shapes.
-SIF_SECTIONS_CACHE_REVISION = 19
+SIF_SECTIONS_CACHE_REVISION = 20
 
 _SIF_FORM_TITLE_FALLBACK = (
     "Student's Information Form ( L J I E T - Regular / D2D Batch- 20__ - 20__ )"

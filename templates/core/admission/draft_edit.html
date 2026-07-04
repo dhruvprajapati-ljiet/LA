@@ -1,4 +1,4 @@
-﻿{% extends 'core/admission/base.html' %}
+{% extends 'core/admission/base.html' %}
 {% load static %}
 {% load sif_tags %}
 {% block title %}Admission SIF &middot; {{ draft.student_name }}{% endblock %}
@@ -1164,7 +1164,7 @@ body.adm-sig-modal-open { overflow: hidden; }
 <div class="adm-hero">
     <div>
         <h1 class="page-title">{{ draft.student_name }}</h1>
-        <p class="page-subtitle">Merit <strong>{{ draft.merit_number }}</strong>{% if draft.department %} &middot; {{ draft.department.name }}{% endif %}{% if draft.institute_semester %} &middot; {{ draft.institute_semester.label }}{% endif %}</p>
+        <p class="page-subtitle">ACPC Application Number <strong>{{ draft.merit_number }}</strong>{% if draft.department %} &middot; {{ draft.department.name }}{% endif %}{% if draft.institute_semester %} &middot; {{ draft.institute_semester.label }}{% endif %}</p>
     </div>
     <div class="d-flex flex-wrap gap-2">
         <a href="{% url 'core:admission_draft_print' draft.pk %}" class="adm-btn-cta" target="_blank" rel="noopener"><i class="fas fa-print"></i>Print preview</a>
@@ -1184,7 +1184,7 @@ body.adm-sig-modal-open { overflow: hidden; }
             Set <strong>admission type</strong>, <strong>start year</strong>, and <strong>end year</strong> in the sidebar under <strong>SIF title</strong> (main intake login) &mdash; they appear on every SIF, print preview, and PDF.
         </p>
         {% endif %}
-        <div class="sif-form-meta"><strong>Merit No.</strong> {{ draft.merit_number }} &nbsp;&middot;&nbsp; <strong>Name</strong> {{ draft.student_name }}</div>
+        <div class="sif-form-meta"><strong>ACPC Application Number</strong> {{ draft.merit_number }} &nbsp;&middot;&nbsp; <strong>Name</strong> {{ draft.student_name }}</div>
     </div>
 
     <nav class="adm-nav-grid" aria-label="SIF pages">
@@ -1650,7 +1650,7 @@ body.adm-sig-modal-open { overflow: hidden; }
     var bloodGroupOptions = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Other'];
     var mediumOfStudyOptions = ['Eng', 'Guj', 'Hindi', 'Other'];
     var boardInSchoolOptions = ['ICSE', 'CBSE', 'GSEB', 'NIOS', 'Other'];
-    var hostelHomeOptions = ['Hostel', 'Home'];
+    var hostelHomeOptions = ['Hostel', 'Home', 'PG'];
     var modeOfTransportOptions = ['Personal', 'Public', 'College'];
     var DOB_MONTH_DISPLAY = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
     var normalizeText = function (v) {
@@ -1922,7 +1922,7 @@ body.adm-sig-modal-open { overflow: hidden; }
             return;
         }
         if (rowTextNorm.indexOf('hostel / home') !== -1 || rowTextNorm.indexOf('hostel/home') !== -1) {
-            swapInputWithSelect(input, hostelHomeOptions, 'Select Hostel or Home');
+            swapInputWithSelect(input, hostelHomeOptions, 'Select Hostel, Home or PG');
             return;
         }
         if (rowTextNorm.indexOf('mode of transport') !== -1) {

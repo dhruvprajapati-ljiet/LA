@@ -90,7 +90,7 @@
 <div class="adm-hero">
     <div>
         <h1 class="page-title">New admission draft</h1>
-        <p class="page-subtitle">Enter merit number and name, then complete the {{ section_count }} SIF workbook pages (personal info + mentor).</p>
+        <p class="page-subtitle">Enter ACPC Application Number and name, then complete the {{ section_count }} SIF workbook pages (personal info + mentor).</p>
         {% if admission_year %}
         <p class="page-subtitle mb-0 mt-2"><strong>Intake:</strong> {{ admission_year.name }}</p>
         {% endif %}
@@ -104,7 +104,7 @@
         <form method="post" id="adm-draft-new-form">
             {% csrf_token %}
             <div class="mb-3">
-                <label class="form-label fw-semibold">Merit number <span class="text-danger">*</span></label>
+                <label class="form-label fw-semibold">ACPC Application Number <span class="text-danger">*</span></label>
                 <input type="text" name="merit_number" class="form-control" required maxlength="64" placeholder="e.g. 12345" autocomplete="off">
             </div>
             <div class="mb-4">
@@ -115,7 +115,7 @@
                 <label class="form-label fw-semibold">Faculty name <span class="text-danger">*</span></label>
                 <input type="text" name="faculty_name" class="form-control" required maxlength="200" placeholder="e.g. DVP">
             </div>
-            <div class="form-text mb-3">When students are added or uploaded with the same merit number, the first {{ section_count }} SIF pages can copy from this draft automatically.</div>
+            <div class="form-text mb-3">When students are added or uploaded with the same ACPC Application Number, the first {{ section_count }} SIF pages can copy from this draft automatically.</div>
             <button type="submit" class="btn adm-btn-primary px-4" id="adm-draft-new-submit"><i class="fas fa-arrow-right me-1"></i>Create &amp; open SIF</button>
         </form>
     </div>

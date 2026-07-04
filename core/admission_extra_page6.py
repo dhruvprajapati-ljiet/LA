@@ -93,7 +93,7 @@ ADMISSION_EXTRA_PAGE6_FIELDS = (
         'label': 'Transport',
         'help_text': '',
         'widget': 'select',
-        'choices': (('PUBLIC', 'PUBLIC'), ('PERSONAL', 'Personal')),
+        'choices': (('PUBLIC', 'PUBLIC'), ('PERSONAL', 'Personal'), ('COLLEGE', 'College')),
     },
     {
         'key': 'single_girl_child',

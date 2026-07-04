@@ -1669,7 +1669,7 @@ def admission_draft_new(request):
         name = (request.POST.get('student_name') or '').strip()
         faculty_name = (request.POST.get('faculty_name') or '').strip()
         if not merit or not name or not faculty_name:
-            messages.error(request, 'Merit number, student name, and faculty name are required.')
+            messages.error(request, 'ACPC Application Number, student name, and faculty name are required.')
             return redirect('core:admission_draft_new')
         try:
             draft_year = _resolve_admission_year_for_new_draft(request.user)
@@ -1680,7 +1680,7 @@ def admission_draft_new(request):
             )
             return redirect('core:admission_draft_new')
         if AdmissionSifDraft.objects.filter(admission_year_id=draft_year.id, merit_number__iexact=merit).exists():
-            messages.error(request, 'A draft with this merit number already exists for this intake.')
+            messages.error(request, 'A draft with this ACPC Application Number already exists for this intake.')
             return redirect('core:admission_draft_new')
         draft = AdmissionSifDraft.objects.create(
             admission_year=draft_year,

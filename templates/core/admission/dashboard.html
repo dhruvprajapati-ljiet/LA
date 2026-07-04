@@ -19,7 +19,7 @@
 <div class="adm-hero">
     <div>
         <h1 class="page-title"><i class="fas fa-id-card me-2"></i>Admission — pre-enrollment SIF</h1>
-        <p class="page-subtitle mb-0">Create drafts by merit number. When students are added or uploaded with the same merit, the first {{ section_count }} SIF pages copy automatically.</p>
+        <p class="page-subtitle mb-0">Create drafts by ACPC Application Number. When students are added or uploaded with the same ACPC Application Number, the first {{ section_count }} SIF pages copy automatically.</p>
         {% if admission_year %}
         <p class="page-subtitle adm-intake-pill mb-0">
             <i class="fas fa-graduation-cap" style="opacity:0.9;" aria-hidden="true"></i><span>Your intake: {{ admission_year.name }}</span>
@@ -60,7 +60,7 @@
                 <label class="visually-hidden" for="adm-search-q">Search drafts</label>
                 <div class="position-relative adm-search-field">
                     <i class="fas fa-search adm-search-field__icon" aria-hidden="true"></i>
-                    <input type="search" name="q" id="adm-search-q" value="{{ search_q }}" class="form-control adm-search-field__input" placeholder="Search by name or merit number…" autocomplete="off">
+                    <input type="search" name="q" id="adm-search-q" value="{{ search_q }}" class="form-control adm-search-field__input" placeholder="Search by name or ACPC Application Number…" autocomplete="off">
                 </div>
             </div>
             <div class="col-12 col-md-2">
@@ -102,7 +102,7 @@
                 <thead>
                     <tr>
                         <th scope="col" class="text-center" style="width:3.5rem;">Sr.</th>
-                        <th scope="col">Merit</th>
+                        <th scope="col">ACPC Application Number</th>
                         <th scope="col">Name</th>
                         <th scope="col">Faculty</th>
                         <th scope="col">Date</th>
@@ -177,7 +177,7 @@
                 <thead>
                     <tr>
                         <th scope="col" class="text-center" style="width:3.5rem;">Sr.</th>
-                        <th scope="col">Merit</th>
+                        <th scope="col">ACPC Application Number</th>
                         <th scope="col">Name</th>
                         <th scope="col">Faculty</th>
                         <th scope="col">Date</th>
@@ -270,7 +270,7 @@
             <table class="table adm-dashboard-table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th scope="col">Merit</th>
+                        <th scope="col">ACPC Application Number</th>
                         <th scope="col">Name</th>
                         <th scope="col">Faculty</th>
                         <th scope="col">Date</th>

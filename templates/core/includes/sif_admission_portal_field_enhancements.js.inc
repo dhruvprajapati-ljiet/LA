@@ -127,7 +127,7 @@
     var bloodGroupOptions = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Other'];
     var mediumOfStudyOptions = ['Eng', 'Guj', 'Hindi', 'Other'];
     var boardInSchoolOptions = ['ICSE', 'CBSE', 'GSEB', 'NIOS', 'Other'];
-    var hostelHomeOptions = ['Hostel', 'Home'];
+    var hostelHomeOptions = ['Hostel', 'Home', 'PG'];
     var modeOfTransportOptions = ['Personal', 'Public', 'College'];
     var DOB_MONTH_DISPLAY = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
     var normalizeText = function (v) {
@@ -400,7 +400,7 @@
             return;
         }
         if (rowTextNorm.indexOf('hostel / home') !== -1 || rowTextNorm.indexOf('hostel/home') !== -1) {
-            swapInputWithSelect(input, hostelHomeOptions, 'Select Hostel or Home');
+            swapInputWithSelect(input, hostelHomeOptions, 'Select Hostel, Home or PG');
             return;
         }
         if (rowTextNorm.indexOf('mode of transport') !== -1) {

@@ -7,7 +7,7 @@
 </div>
 <div class="card adm-card adm-card--fluid mx-auto" style="max-width: 520px;">
     <div class="card-body p-4">
-        <p class="mb-2">Remove admission SIF draft for <strong>{{ draft.student_name }}</strong> (merit <strong>{{ draft.merit_number }}</strong>)?</p>
+        <p class="mb-2">Remove admission SIF draft for <strong>{{ draft.student_name }}</strong> (ACPC Application Number <strong>{{ draft.merit_number }}</strong>)?</p>
         {% if draft.is_approved %}
         <p class="small text-warning mb-2">This record is in <strong>approved history</strong>. Deleting removes it from history permanently.</p>
         {% endif %}
