@@ -581,7 +581,7 @@
             </form>
             {% endif %}
             {% for item in sidebar_links %}
-            <a href="{{ item.url }}" class="sidebar-link offcanvas-nav-link d-flex align-items-center gap-3 text-decoration-none rounded-3 py-2 px-3 mb-1 {% if request.resolver_match.url_name == item.active_name %}active{% elif item.active_name_extra and request.resolver_match.url_name in item.active_name_extra %}active{% endif %}" data-bs-dismiss="offcanvas">
+            <a href="{{ item.url }}" class="sidebar-link offcanvas-nav-link d-flex align-items-center gap-3 text-decoration-none rounded-3 py-2 px-3 mb-1 {% if request.resolver_match.url_name == item.active_name %}active{% elif item.active_name_extra and request.resolver_match.url_name in item.active_name_extra %}active{% endif %}" data-bs-dismiss="offcanvas"{% if item.target %} target="{{ item.target }}"{% endif %}{% if item.rel %} rel="{{ item.rel }}"{% endif %}>
                 <i class="fas {{ item.icon }} fa-fw"></i>
                 <span>{{ item.label }}</span>
             </a>
@@ -607,7 +607,7 @@
             {% endif %}
             <nav class="d-flex flex-column gap-0">
                 {% for item in sidebar_links %}
-                <a href="{{ item.url }}" class="sidebar-link {% if request.resolver_match.url_name == item.active_name %}active{% elif item.active_name_extra and request.resolver_match.url_name in item.active_name_extra %}active{% endif %}">
+                <a href="{{ item.url }}" class="sidebar-link {% if request.resolver_match.url_name == item.active_name %}active{% elif item.active_name_extra and request.resolver_match.url_name in item.active_name_extra %}active{% endif %}"{% if item.target %} target="{{ item.target }}"{% endif %}{% if item.rel %} rel="{{ item.rel }}"{% endif %}>
                     <i class="fas {{ item.icon }}"></i>
                     <span>{{ item.label }}</span>
                 </a>
