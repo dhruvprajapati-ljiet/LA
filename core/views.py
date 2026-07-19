@@ -12911,6 +12911,581 @@ def week_wise_attendance_excel(request):
     return _compiled_attendance_subjectwise_excel_response(request, single_week_only=True)
 
 
+def _particular_days_date_range(start_date, end_date):
+    """Inclusive calendar dates from start_date through end_date."""
+    out = []
+    cur = start_date
+    while cur <= end_date:
+        out.append(cur)
+        cur += timedelta(days=1)
+    return out
+
+
+def _particular_days_safe_sheet_title(name: str, used: set[str]) -> str:
+    base = re.sub(r'[\\/*?:\[\]]', '_', (name or 'Batch').strip())[:31] or 'Batch'
+    title = base
+    n = 2
+    while title in used:
+        suffix = f'_{n}'
+        title = (base[: 31 - len(suffix)] + suffix)[:31]
+        n += 1
+    used.add(title)
+    return title
+
+
+def _particular_days_write_sheet(
+    ws,
+    *,
+    title_line: str,
+    range_label: str,
+    students: list,
+    batch_scheduled: dict,
+    batch_att_map: dict,
+    dept=None,
+):
+    """Write one particular-days sheet: Held / Attended / % with 100% in green."""
+    _ = dept
+    thin = Border(
+        left=Side(style='thin'),
+        right=Side(style='thin'),
+        top=Side(style='thin'),
+        bottom=Side(style='thin'),
+    )
+    header_fill = PatternFill(start_color='1E3A8A', end_color='1E3A8A', fill_type='solid')
+    header_font = Font(bold=True, color='FFFFFF')
+    title_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    range_fill = PatternFill(start_color='F59E0B', end_color='F59E0B', fill_type='solid')
+    green_fill = PatternFill(start_color='C6EFCE', end_color='C6EFCE', fill_type='solid')
+    green_font = Font(bold=True, color='006100')
+    center = Alignment(horizontal='center', vertical='center', wrap_text=True)
+
+    headers = [
+        'Sr. No',
+        'Roll No',
+        'Student Name',
+        'Batch',
+        'Enrollment No',
+        'Mentor',
+        'Lectures Held',
+        'Lectures Attended',
+        'Attendance %',
+    ]
+    ncols = len(headers)
+    end_letter = get_column_letter(ncols)
+
+    ws.merge_cells(f'A1:{end_letter}1')
+    c1 = ws.cell(row=1, column=1, value=title_line)
+    c1.fill = title_fill
+    c1.font = Font(bold=True, color='FFFFFF', size=13)
+    c1.alignment = Alignment(horizontal='center', vertical='center')
+
+    ws.merge_cells(f'A2:{end_letter}2')
+    c2 = ws.cell(row=2, column=1, value=range_label)
+    c2.fill = range_fill
+    c2.font = Font(bold=True, color='FFFFFF', size=11)
+    c2.alignment = Alignment(horizontal='center', vertical='center')
+
+    for col, h in enumerate(headers, start=1):
+        cell = ws.cell(row=4, column=col, value=h)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.border = thin
+        cell.alignment = center
+
+    widths = [8, 10, 32, 12, 18, 12, 14, 16, 14]
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.row_dimensions[1].height = 22
+    ws.row_dimensions[2].height = 20
+
+    for idx, s in enumerate(students, start=1):
+        row = 4 + idx
+        str_roll = str(s.roll_no)
+        scheduled = batch_scheduled.get(s.batch_id) or set()
+        att_map = batch_att_map.get(s.batch_id) or {}
+        held = len(scheduled)
+        attended = sum(
+            1
+            for (d, slot) in scheduled
+            if (d, slot) in att_map and str_roll not in att_map[(d, slot)]
+        )
+        pct = round(attended / held * 100, 2) if held else 0.0
+        mentor = ''
+        if s.mentor:
+            mentor = (s.mentor.short_name or s.mentor.full_name or '').strip()
+        vals = [
+            idx,
+            s.roll_no,
+            s.name,
+            s.batch.name if s.batch else '',
+            s.enrollment_no or '',
+            mentor,
+            held,
+            attended,
+            pct,
+        ]
+        for col, v in enumerate(vals, start=1):
+            cell = ws.cell(row=row, column=col, value=v)
+            cell.border = thin
+            cell.alignment = center if col != 3 else Alignment(horizontal='left', vertical='center')
+            if col == 9:
+                if held and pct >= 100:
+                    cell.fill = green_fill
+                    cell.font = green_font
+                cell.number_format = '0.00'
+
+
+@login_required
+def particular_days_attendance(request):
+    """Particular days attendance: pick start/end date, download held/attended/% Excel."""
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'Select a department first.')
+        return redirect('core:admin_dashboard')
+    return render(
+        request,
+        'core/admin/particular_days_attendance.html',
+        {
+            'department': dept,
+            'batch_count': Batch.objects.filter(department=dept).count(),
+        },
+    )
+
+
+@login_required
+def particular_days_attendance_excel(request):
+    """Excel: one sheet per batch (Held/Attended/%) + Combined sheet; 100% in green."""
+    if not user_can_admin(request):
+        return redirect('core:admin_dashboard')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'Select a department first.')
+        return redirect('core:admin_dashboard')
+
+    start_raw = (request.GET.get('start_date') or '').strip()
+    end_raw = (request.GET.get('end_date') or '').strip()
+    try:
+        start_date = datetime.strptime(start_raw, '%Y-%m-%d').date()
+        end_date = datetime.strptime(end_raw, '%Y-%m-%d').date()
+    except ValueError:
+        messages.error(request, 'Select a valid start date and end date.')
+        return redirect('core:particular_days_attendance')
+    if end_date < start_date:
+        messages.error(request, 'End date must be on or after the start date.')
+        return redirect('core:particular_days_attendance')
+
+    dates = _particular_days_date_range(start_date, end_date)
+    batches = list(Batch.objects.filter(department=dept).order_by('name'))
+    if not batches:
+        messages.error(request, 'No batches in this department.')
+        return redirect('core:particular_days_attendance')
+
+    students = list(
+        Student.objects.filter(department=dept, batch__in=batches)
+        .select_related('batch', 'mentor')
+        .order_by('batch__name')
+    )
+    students.sort(key=lambda s: (s.batch.name if s.batch else '', _roll_sort_key(s)))
+    if not students:
+        messages.error(request, 'No students in this department.')
+        return redirect('core:particular_days_attendance')
+
+    cancelled_set = get_cancelled_lectures_set(dept)
+    batch_scheduled: dict = defaultdict(set)
+    for batch in batches:
+        _add_batch_schedule_pairs_for_attendance(
+            dept, batch, dates, batch_scheduled[batch.id], cancelled_set
+        )
+
+    batch_att_map: dict = defaultdict(dict)
+    for att in FacultyAttendance.objects.filter(
+        batch__in=batches,
+        date__gte=start_date,
+        date__lte=end_date,
+    ).only('batch_id', 'date', 'lecture_slot', 'absent_roll_numbers'):
+        batch_att_map[att.batch_id][(att.date, att.lecture_slot)] = {
+            x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()
+        }
+
+    students_by_batch: dict = defaultdict(list)
+    for s in students:
+        if s.batch_id:
+            students_by_batch[s.batch_id].append(s)
+
+    sem_label = ''
+    if dept.institute_semester_id and dept.institute_semester:
+        sem_label = dept.institute_semester.label or ''
+    dept_label = dept.name or 'Dept'
+    range_label = (
+        f'Particular days attendance · {start_date.strftime("%d-%m-%Y")} to '
+        f'{end_date.strftime("%d-%m-%Y")}'
+    )
+
+    wb = Workbook()
+    used_titles: set[str] = set()
+    first = True
+    for batch in batches:
+        batch_students = students_by_batch.get(batch.id) or []
+        title = _particular_days_safe_sheet_title(batch.name, used_titles)
+        if first:
+            ws = wb.active
+            ws.title = title
+            first = False
+        else:
+            ws = wb.create_sheet(title=title)
+        title_line = f'{dept_label} · {sem_label} · Batch {batch.name}'.strip(' ·')
+        _particular_days_write_sheet(
+            ws,
+            title_line=title_line,
+            range_label=range_label,
+            students=batch_students,
+            batch_scheduled=batch_scheduled,
+            batch_att_map=batch_att_map,
+        )
+
+    combined_title = _particular_days_safe_sheet_title('Combined', used_titles)
+    ws_all = wb.create_sheet(title=combined_title)
+    combined_line = f'{dept_label} · {sem_label} · All batches (Combined)'.strip(' ·')
+    _particular_days_write_sheet(
+        ws_all,
+        title_line=combined_line,
+        range_label=range_label,
+        students=students,
+        batch_scheduled=batch_scheduled,
+        batch_att_map=batch_att_map,
+    )
+
+    bio = BytesIO()
+    wb.save(bio)
+    bio.seek(0)
+    safe_dept = re.sub(r'[^\w\-]+', '_', dept_label)[:24]
+    fname = (
+        f'Particular_Days_Attendance_{safe_dept}_'
+        f'{start_date.strftime("%Y%m%d")}_{end_date.strftime("%Y%m%d")}.xlsx'
+    )
+    resp = HttpResponse(
+        bio.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+    return resp
+
+
+OTHER_ABSENT_REASONS = frozenset({'washroom', 'playing game', 'others'})
+
+
+def _parse_absent_reasons_json(raw) -> dict:
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _collect_other_reason_absent_rows(dept, start_date, end_date) -> list[dict]:
+    """
+    Rows of students marked absent for washroom / playing game / others (not general).
+    One row per student per lecture occurrence.
+    """
+    batches = list(Batch.objects.filter(department=dept).order_by('name'))
+    batch_ids = [b.id for b in batches]
+    if not batch_ids:
+        return []
+
+    students = list(
+        Student.objects.filter(department=dept, batch_id__in=batch_ids).select_related(
+            'batch', 'mentor'
+        )
+    )
+    student_by_batch_roll: dict[tuple[int, str], object] = {}
+    for s in students:
+        student_by_batch_roll[(s.batch_id, str(s.roll_no).strip())] = s
+
+    att_qs = (
+        FacultyAttendance.objects.filter(
+            batch_id__in=batch_ids,
+            date__gte=start_date,
+            date__lte=end_date,
+        )
+        .select_related('faculty', 'batch', 'merged_companion_batch')
+        .order_by('date', 'batch__name', 'lecture_slot')
+    )
+
+    rows: list[dict] = []
+
+    def add_from_att(batch_obj, rolls_csv, reasons_raw, att, subject_name, faculty_name):
+        if not batch_obj:
+            return
+        reasons = _parse_absent_reasons_json(reasons_raw)
+        rolls = [x.strip() for x in (rolls_csv or '').split(',') if x.strip()]
+        for roll in rolls:
+            reason = (reasons.get(str(roll)) or reasons.get(roll) or 'general').strip().lower()
+            if reason not in OTHER_ABSENT_REASONS:
+                continue
+            st = student_by_batch_roll.get((batch_obj.id, roll))
+            mentor = ''
+            if st and st.mentor:
+                mentor = (st.mentor.short_name or st.mentor.full_name or '').strip()
+            rows.append(
+                {
+                    'date': att.date,
+                    'lecture_slot': att.lecture_slot or '',
+                    'subject': subject_name,
+                    'faculty': faculty_name,
+                    'roll': roll,
+                    'name': st.name if st else '',
+                    'batch': batch_obj.name if batch_obj else '',
+                    'batch_id': batch_obj.id,
+                    'enrollment': (st.enrollment_no if st else '') or '',
+                    'mentor': mentor,
+                    'reason': reason,
+                }
+            )
+
+    for att in att_qs:
+        fac, subj = get_faculty_subject_for_slot(att.date, att.batch, att.lecture_slot)
+        subject_name = subj.name if subj else ''
+        faculty_name = ''
+        if fac:
+            faculty_name = (fac.short_name or fac.full_name or '').strip()
+        elif att.faculty_id:
+            faculty_name = (att.faculty.short_name or att.faculty.full_name or '').strip()
+
+        add_from_att(
+            att.batch,
+            att.absent_roll_numbers,
+            att.absent_reasons,
+            att,
+            subject_name,
+            faculty_name,
+        )
+        if att.merged_companion_batch_id:
+            cfac, csubj = get_faculty_subject_for_slot(
+                att.date, att.merged_companion_batch, att.lecture_slot
+            )
+            c_subj = csubj.name if csubj else subject_name
+            c_fac = ''
+            if cfac:
+                c_fac = (cfac.short_name or cfac.full_name or '').strip()
+            else:
+                c_fac = faculty_name
+            add_from_att(
+                att.merged_companion_batch,
+                att.merged_companion_absent_roll_numbers,
+                att.merged_companion_absent_reasons,
+                att,
+                c_subj,
+                c_fac,
+            )
+
+    rows.sort(
+        key=lambda r: (
+            r['batch'] or '',
+            r['date'],
+            r['lecture_slot'] or '',
+            _roll_sort_key_value(r['roll']),
+        )
+    )
+    return rows
+
+
+def _roll_sort_key_value(roll) -> tuple:
+    s = str(roll or '')
+    try:
+        return (0, int(s))
+    except Exception:
+        return (1, s)
+
+
+def _other_reason_absent_write_sheet(ws, *, title_line: str, range_label: str, rows: list[dict]):
+    thin = Border(
+        left=Side(style='thin'),
+        right=Side(style='thin'),
+        top=Side(style='thin'),
+        bottom=Side(style='thin'),
+    )
+    header_fill = PatternFill(start_color='1E3A8A', end_color='1E3A8A', fill_type='solid')
+    header_font = Font(bold=True, color='FFFFFF')
+    title_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    range_fill = PatternFill(start_color='2563EB', end_color='2563EB', fill_type='solid')
+    reason_fill = PatternFill(start_color='DBEAFE', end_color='DBEAFE', fill_type='solid')
+    center = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    left = Alignment(horizontal='left', vertical='center', wrap_text=True)
+
+    headers = [
+        'Sr. No',
+        'Date',
+        'Lecture Slot',
+        'Subject',
+        'Faculty',
+        'Roll No',
+        'Student Name',
+        'Batch',
+        'Enrollment No',
+        'Mentor',
+        'Absent Reason',
+    ]
+    ncols = len(headers)
+    end_letter = get_column_letter(ncols)
+
+    ws.merge_cells(f'A1:{end_letter}1')
+    c1 = ws.cell(row=1, column=1, value=title_line)
+    c1.fill = title_fill
+    c1.font = Font(bold=True, color='FFFFFF', size=13)
+    c1.alignment = Alignment(horizontal='center', vertical='center')
+
+    ws.merge_cells(f'A2:{end_letter}2')
+    c2 = ws.cell(row=2, column=1, value=range_label)
+    c2.fill = range_fill
+    c2.font = Font(bold=True, color='FFFFFF', size=11)
+    c2.alignment = Alignment(horizontal='center', vertical='center')
+
+    for col, h in enumerate(headers, start=1):
+        cell = ws.cell(row=4, column=col, value=h)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.border = thin
+        cell.alignment = center
+
+    widths = [8, 12, 14, 22, 14, 10, 30, 12, 18, 12, 16]
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.row_dimensions[1].height = 22
+    ws.row_dimensions[2].height = 20
+
+    if not rows:
+        ws.cell(row=5, column=1, value='No students marked absent for washroom / playing game / others in this range.')
+        return
+
+    for idx, r in enumerate(rows, start=1):
+        row = 4 + idx
+        vals = [
+            idx,
+            r['date'].strftime('%d-%m-%Y') if r.get('date') else '',
+            r.get('lecture_slot') or '',
+            r.get('subject') or '',
+            r.get('faculty') or '',
+            r.get('roll') or '',
+            r.get('name') or '',
+            r.get('batch') or '',
+            r.get('enrollment') or '',
+            r.get('mentor') or '',
+            (r.get('reason') or '').title() if r.get('reason') != 'playing game' else 'Playing game',
+        ]
+        for col, v in enumerate(vals, start=1):
+            cell = ws.cell(row=row, column=col, value=v)
+            cell.border = thin
+            cell.alignment = left if col in (4, 7) else center
+            if col == 11:
+                cell.fill = reason_fill
+
+
+@login_required
+def risk_attendance_data(request):
+    """Risk attendance data hub: other-reason absents Excel and related reports."""
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'Select a department first.')
+        return redirect('core:admin_dashboard')
+    return render(
+        request,
+        'core/admin/risk_attendance_data.html',
+        {
+            'department': dept,
+            'batch_count': Batch.objects.filter(department=dept).count(),
+        },
+    )
+
+
+@login_required
+def risk_attendance_other_reasons_excel(request):
+    """Excel: students absent for washroom / playing game / others — batch sheets + Combined."""
+    if not user_can_admin(request):
+        return redirect('core:admin_dashboard')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'Select a department first.')
+        return redirect('core:admin_dashboard')
+
+    start_raw = (request.GET.get('start_date') or '').strip()
+    end_raw = (request.GET.get('end_date') or '').strip()
+    try:
+        start_date = datetime.strptime(start_raw, '%Y-%m-%d').date()
+        end_date = datetime.strptime(end_raw, '%Y-%m-%d').date()
+    except ValueError:
+        messages.error(request, 'Select a valid start date and end date.')
+        return redirect('core:risk_attendance_data')
+    if end_date < start_date:
+        messages.error(request, 'End date must be on or after the start date.')
+        return redirect('core:risk_attendance_data')
+
+    all_rows = _collect_other_reason_absent_rows(dept, start_date, end_date)
+    batches = list(Batch.objects.filter(department=dept).order_by('name'))
+
+    sem_label = ''
+    if dept.institute_semester_id and dept.institute_semester:
+        sem_label = dept.institute_semester.label or ''
+    dept_label = dept.name or 'Dept'
+    range_label = (
+        f'Absent (other reasons: washroom / playing game / others) · '
+        f'{start_date.strftime("%d-%m-%Y")} to {end_date.strftime("%d-%m-%Y")}'
+    )
+
+    wb = Workbook()
+    used_titles: set[str] = set()
+    first = True
+    rows_by_batch: dict[int, list] = defaultdict(list)
+    for r in all_rows:
+        rows_by_batch[r['batch_id']].append(r)
+
+    for batch in batches:
+        title = _particular_days_safe_sheet_title(batch.name, used_titles)
+        if first:
+            ws = wb.active
+            ws.title = title
+            first = False
+        else:
+            ws = wb.create_sheet(title=title)
+        title_line = f'{dept_label} · {sem_label} · Batch {batch.name}'.strip(' ·')
+        _other_reason_absent_write_sheet(
+            ws,
+            title_line=title_line,
+            range_label=range_label,
+            rows=rows_by_batch.get(batch.id) or [],
+        )
+
+    combined_title = _particular_days_safe_sheet_title('Combined', used_titles)
+    ws_all = wb.create_sheet(title=combined_title)
+    combined_line = f'{dept_label} · {sem_label} · All batches (Combined)'.strip(' ·')
+    _other_reason_absent_write_sheet(
+        ws_all,
+        title_line=combined_line,
+        range_label=range_label,
+        rows=all_rows,
+    )
+
+    bio = BytesIO()
+    wb.save(bio)
+    bio.seek(0)
+    safe_dept = re.sub(r'[^\w\-]+', '_', dept_label)[:24]
+    fname = (
+        f'Risk_Attendance_Other_Reasons_{safe_dept}_'
+        f'{start_date.strftime("%Y%m%d")}_{end_date.strftime("%Y%m%d")}.xlsx'
+    )
+    resp = HttpResponse(
+        bio.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+    return resp
+
+
 # ---------- Faculty: Attendance Entry ----------
 
 @login_required

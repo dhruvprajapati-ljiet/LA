@@ -46,6 +46,11 @@
            title="Includes pending drafts and approved rows marked Active"
            data-report-export-title="Building extra information Excel…"
            data-report-export-detail="Preparing Page 6 and related fields for all active students. Please keep this tab open until the download starts."><i class="fas fa-table me-1"></i>Extra information Excel</a>
+        <a href="{% url 'core:admission_erp_excel' %}{% if search_q %}?q={{ search_q|urlencode }}{% endif %}"
+           class="btn btn-sm adm-btn-ghost-light text-nowrap report-export-busy"
+           title="ERP format: R-SIF (pages 1–4) + E-SIF (extra information). Blank where format has no mapping."
+           data-report-export-title="Building ERP Excel…"
+           data-report-export-detail="Preparing colorful ERP export from SIF and extra information. Please keep this tab open until the download starts."><i class="fas fa-file-excel me-1"></i>ERP Excel</a>
         <a href="{% url 'core:admission_manage_users' %}" class="btn btn-sm adm-btn-ghost-light text-nowrap"><i class="fas fa-user-plus me-1"></i>Manage users</a>
         {% endif %}
         <a href="{% url 'core:admission_management' %}" class="btn btn-sm adm-btn-ghost-light text-nowrap"><i class="fas fa-sliders-h me-1"></i>Admission management</a>

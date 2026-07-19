@@ -42,6 +42,8 @@
     .ar-top.overall { background: linear-gradient(90deg, #0ea5e9, #3b82f6); }
     .ar-top.batchwise { background: linear-gradient(90deg, #f59e0b, #f97316); }
     .ar-top.weekwise { background: linear-gradient(90deg, #7c3aed, #a855f7); }
+    .ar-top.particular { background: linear-gradient(90deg, #db2777, #f43f5e); }
+    .ar-top.riskdata { background: linear-gradient(90deg, #dc2626, #ea580c); }
     .ar-body { padding: 1rem 1rem 1.05rem; }
     .ar-icon {
         width: 44px; height: 44px; border-radius: 12px;
@@ -54,6 +56,8 @@
     .ar-icon.overall { background: linear-gradient(135deg, #0ea5e9, #3b82f6); }
     .ar-icon.batchwise { background: linear-gradient(135deg, #d97706, #f97316); }
     .ar-icon.weekwise { background: linear-gradient(135deg, #6d28d9, #a855f7); }
+    .ar-icon.particular { background: linear-gradient(135deg, #be185d, #f43f5e); }
+    .ar-icon.riskdata { background: linear-gradient(135deg, #b91c1c, #ea580c); }
     .ar-chip {
         display: inline-block;
         font-size: 0.72rem;
@@ -72,6 +76,8 @@
     .ar-card:nth-child(3) { animation-delay: 0.12s; }
     .ar-card:nth-child(4) { animation-delay: 0.16s; }
     .ar-card:nth-child(5) { animation-delay: 0.2s; }
+    .ar-card:nth-child(6) { animation-delay: 0.24s; }
+    .ar-card:nth-child(7) { animation-delay: 0.28s; }
     @keyframes arCardIn {
         from { opacity: 0; transform: translateY(10px); }
         to { opacity: 1; transform: translateY(0); }
@@ -82,7 +88,7 @@
 {% block content %}
 <div class="ar-hero">
     <div class="ar-title">Attendance Reports Center</div>
-    <p class="ar-sub">Attendance sheet, compile, overall, week-wise, and batchwise reporting from one colorful dashboard.</p>
+    <p class="ar-sub">Attendance sheet, compile, overall, week-wise, particular days, risk data, and batchwise reporting from one colorful dashboard.</p>
 </div>
 
 <div class="ar-grid">
@@ -154,6 +160,42 @@
                     </div>
                     <p class="ar-desc">Same compiled Excel as Overall, but only the week you pick (e.g. Week 9 only — not cumulative).</p>
                     <div class="ar-go">Open Week-wise Attendance <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:particular_days_attendance' %}" class="text-decoration-none">
+            <div class="ar-card">
+                <div class="ar-top particular"></div>
+                <div class="ar-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="ar-icon particular"><i class="fas fa-calendar-day"></i></span>
+                        <div>
+                            <span class="ar-chip">Date range</span>
+                            <h2 class="ar-name mb-0">Particular days attendance</h2>
+                        </div>
+                    </div>
+                    <p class="ar-desc">Pick start &amp; end date — Excel with held, attended, and % (100% in green). One sheet per batch + Combined.</p>
+                    <div class="ar-go">Open Particular days <i class="fas fa-arrow-right ms-1"></i></div>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:risk_attendance_data' %}" class="text-decoration-none">
+            <div class="ar-card">
+                <div class="ar-top riskdata"></div>
+                <div class="ar-body">
+                    <div class="d-flex align-items-start gap-3 mb-2">
+                        <span class="ar-icon riskdata"><i class="fas fa-exclamation-triangle"></i></span>
+                        <div>
+                            <span class="ar-chip">Other reasons</span>
+                            <h2 class="ar-name mb-0">Risk data of attendance</h2>
+                        </div>
+                    </div>
+                    <p class="ar-desc">Download students absent for washroom / playing game / others — batch-wise, date-wise, plus Combined sheet.</p>
+                    <div class="ar-go">Open Risk attendance data <i class="fas fa-arrow-right ms-1"></i></div>
                 </div>
             </div>
         </a>

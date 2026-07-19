@@ -40,6 +40,11 @@ urlpatterns = [
         admission_views.admission_extra_information_excel_export,
         name='admission_extra_information_excel',
     ),
+    path(
+        'admission/export-erp-excel/',
+        admission_views.admission_erp_excel_export,
+        name='admission_erp_excel',  # ERP format download (R-SIF + E-SIF)
+    ),
     path('admission/<int:pk>/', admission_views.admission_draft_edit, name='admission_draft_edit'),
     path(
         'admission/<int:pk>/signature/',
@@ -263,6 +268,18 @@ urlpatterns = [
     path('admin/overall-attendance/excel/', views.overall_attendance_excel, name='overall_attendance_excel'),
     path('admin/week-wise-attendance/', views.week_wise_attendance, name='week_wise_attendance'),
     path('admin/week-wise-attendance/excel/', views.week_wise_attendance_excel, name='week_wise_attendance_excel'),
+    path('admin/particular-days-attendance/', views.particular_days_attendance, name='particular_days_attendance'),
+    path(
+        'admin/particular-days-attendance/excel/',
+        views.particular_days_attendance_excel,
+        name='particular_days_attendance_excel',
+    ),
+    path('admin/risk-attendance-data/', views.risk_attendance_data, name='risk_attendance_data'),
+    path(
+        'admin/risk-attendance-data/other-reasons/excel/',
+        views.risk_attendance_other_reasons_excel,
+        name='risk_attendance_other_reasons_excel',
+    ),
     path('admin/batchwise-attendance/', views.admin_batchwise_attendance_manager, name='admin_batchwise_attendance_manager'),
     path('admin/batchwise-attendance/excel/', views.admin_batchwise_attendance_excel, name='admin_batchwise_attendance_excel'),
     path('admin/notifications/', views.admin_notifications, name='admin_notifications'),

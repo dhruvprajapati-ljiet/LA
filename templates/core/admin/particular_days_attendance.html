@@ -1,0 +1,60 @@
+{% extends 'core/admin/base_admin.html' %}
+{% block title %}Particular days attendance - LJIET_Attendance{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+    <div>
+        <h1 class="page-title mb-1">Particular days attendance</h1>
+        <p class="page-subtitle mb-0">
+            Choose a <strong>start date</strong> and <strong>end date</strong>, then download Excel with
+            lectures held, attended, and attendance % for that range.
+            One sheet per batch, plus a final <strong>Combined</strong> sheet. Students with
+            <strong>100%</strong> are highlighted in green.
+        </p>
+    </div>
+    <a href="{% url 'core:admin_attendance_reports_hub' %}" class="btn btn-outline-app"><i class="fas fa-arrow-left me-1"></i> Reports</a>
+</div>
+
+<div class="card card-app mb-4" style="max-width: 560px;">
+    <div class="card-body p-4">
+        <p class="small text-secondary mb-3">
+            Department: <strong>{{ department.name }}</strong>
+            · Batches: <strong>{{ batch_count }}</strong>
+        </p>
+        <form method="get" action="{% url 'core:particular_days_attendance_excel' %}" class="report-export-busy-on-submit">
+            <div class="mb-3">
+                <label class="form-label fw-semibold text-secondary" for="pda-start">Start date</label>
+                <input type="date" name="start_date" id="pda-start" required class="form-control form-control-app">
+            </div>
+            <div class="mb-4">
+                <label class="form-label fw-semibold text-secondary" for="pda-end">End date</label>
+                <input type="date" name="end_date" id="pda-end" required class="form-control form-control-app">
+            </div>
+            <button type="submit" class="btn btn-primary-app w-100 w-md-auto report-export-busy"
+                    data-report-export-title="Building Excel…"
+                    data-report-export-detail="Preparing particular-days attendance for all batches. Please keep this tab open until the download starts.">
+                <i class="fas fa-file-excel me-1"></i> Download Excel
+            </button>
+        </form>
+    </div>
+</div>
+<p class="text-secondary small" style="max-width: 560px;">
+    Excel columns: Roll No, Name, Batch, Enrollment, Mentor, Lectures Held, Lectures Attended, Attendance %.
+    Held = scheduled lectures in the date range; Attended = marked present for those lectures.
+</p>
+<script>
+(function () {
+    var startEl = document.getElementById('pda-start');
+    var endEl = document.getElementById('pda-end');
+    if (!startEl || !endEl) return;
+    function syncMin() {
+        if (startEl.value) {
+            endEl.min = startEl.value;
+            if (endEl.value && endEl.value < startEl.value) {
+                endEl.value = startEl.value;
+            }
+        }
+    }
+    startEl.addEventListener('change', syncMin);
+})();
+</script>
+{% endblock %}

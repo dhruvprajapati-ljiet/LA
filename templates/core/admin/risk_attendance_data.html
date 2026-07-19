@@ -1,0 +1,61 @@
+{% extends 'core/admin/base_admin.html' %}
+{% block title %}Risk data of attendance - LJIET_Attendance{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+    <div>
+        <h1 class="page-title mb-1">Risk data of attendance</h1>
+        <p class="page-subtitle mb-0">
+            Download students marked absent for <strong>other reasons</strong>
+            (washroom, playing game, others) — not regular / general absence.
+            Excel is date-wise inside each batch sheet, plus a Combined sheet.
+        </p>
+    </div>
+    <a href="{% url 'core:admin_attendance_reports_hub' %}" class="btn btn-outline-app"><i class="fas fa-arrow-left me-1"></i> Reports</a>
+</div>
+
+<div class="card card-app mb-4" style="max-width: 640px;">
+    <div class="card-header bg-white border-0 pt-4 px-4 pb-0">
+        <h2 class="h6 fw-bold mb-1"><i class="fas fa-download text-primary me-2"></i>1. Students absent — other reasons</h2>
+        <p class="small text-secondary mb-0">
+            Department: <strong>{{ department.name }}</strong>
+            · Batches: <strong>{{ batch_count }}</strong>
+        </p>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-secondary mb-3">
+            Includes only absences marked as <strong>washroom</strong>, <strong>playing game</strong>, or <strong>others</strong>.
+            Each batch gets its own sheet (rows sorted by date); last sheet is all batches Combined.
+        </p>
+        <form method="get" action="{% url 'core:risk_attendance_other_reasons_excel' %}" class="report-export-busy-on-submit">
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold text-secondary" for="rad-start">Start date</label>
+                    <input type="date" name="start_date" id="rad-start" required class="form-control form-control-app">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold text-secondary" for="rad-end">End date</label>
+                    <input type="date" name="end_date" id="rad-end" required class="form-control form-control-app">
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary-app report-export-busy"
+                    data-report-export-title="Building Excel…"
+                    data-report-export-detail="Preparing other-reason absent data (batch-wise + Combined). Keep this tab open until download starts.">
+                <i class="fas fa-file-excel me-1"></i> Download Excel
+            </button>
+        </form>
+    </div>
+</div>
+<script>
+(function () {
+    var startEl = document.getElementById('rad-start');
+    var endEl = document.getElementById('rad-end');
+    if (!startEl || !endEl) return;
+    startEl.addEventListener('change', function () {
+        if (startEl.value) {
+            endEl.min = startEl.value;
+            if (endEl.value && endEl.value < startEl.value) endEl.value = startEl.value;
+        }
+    });
+})();
+</script>
+{% endblock %}

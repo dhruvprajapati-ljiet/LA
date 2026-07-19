@@ -1660,6 +1660,51 @@ def admission_extra_information_excel_export(request):
 
 
 @admission_login_required
+def admission_erp_excel_export(request):
+    """ERP-format Excel: columns from format file, values from R-SIF (pages 1–4) + E-SIF (extra/page 6)."""
+    if err := _admission_guard(request):
+        return err
+    if not _admission_can_manage_users(request.user):
+        messages.error(request, 'Only main intake login can download Excel.')
+        return redirect('core:admission_dashboard')
+    from core.admission_erp_excel_export import admission_erp_excel_bytes
+
+    q = (request.GET.get('q') or '').strip()
+    qs = _admission_drafts_queryset_for_excel_export(request.user).order_by(
+        'student_name', 'merit_number'
+    )
+    qs = qs.only('id', 'merit_number', 'student_name', 'payloads')
+    if q:
+        qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
+    ay = _admission_year_for_user(request.user)
+    latest_updated = qs.aggregate(last=Max('updated_at')).get('last')
+    latest_ts = int(latest_updated.timestamp()) if latest_updated else 0
+    cache_key = (
+        f'adm_excel_erp:v2:ay:{getattr(ay, "id", 0)}:q:{q.lower()}'
+        f':ts:{latest_ts}'
+    )
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        drafts = list(qs[:5000])
+        try:
+            data = admission_erp_excel_bytes(drafts)
+        except FileNotFoundError:
+            messages.error(request, 'ERP format file is missing on the server.')
+            return redirect('core:admission_dashboard')
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
+    base = slugify(ay.name) if ay else 'drafts'
+    filename = f'Admission_ERP_{base}_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    response = HttpResponse(
+        data,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
+@admission_login_required
 def admission_draft_new(request):
     if err := _admission_guard(request):
         return err

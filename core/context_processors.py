@@ -37,6 +37,18 @@ def _make_link(request, label, url_name, icon, active_name, *, active_name_extra
     return item
 
 
+def _make_external_link(label, url, icon, *, active_name=''):
+    """Sidebar link that opens an external URL in a new tab."""
+    return {
+        'label': label,
+        'url': url,
+        'icon': icon,
+        'active_name': active_name,
+        'target': '_blank',
+        'rel': 'noopener noreferrer',
+    }
+
+
 def sidebar_links(request):
     links = []
     empty = {
@@ -156,6 +168,10 @@ def sidebar_links(request):
                     'overall_attendance_excel',
                     'week_wise_attendance',
                     'week_wise_attendance_excel',
+                    'particular_days_attendance',
+                    'particular_days_attendance_excel',
+                    'risk_attendance_data',
+                    'risk_attendance_other_reasons_excel',
                     'admin_batchwise_attendance_manager',
                     'admin_batchwise_attendance_excel',
                 ),
@@ -1206,6 +1222,11 @@ def sidebar_links(request):
                 'fa-sliders-h',
                 'admission_management',
                 active_name_extra=('admission_save_sif_batch_year',),
+            ),
+            _make_external_link(
+                'Students review form',
+                'https://admission-system-eta.vercel.app/review/form',
+                'fa-clipboard-check',
             ),
         ]
         if can_manage_adm_users:
