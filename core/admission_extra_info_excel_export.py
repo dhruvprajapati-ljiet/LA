@@ -17,7 +17,9 @@ from core.admission_extra_page6 import (
     ADMISSION_EXTRA_PAGE6_KEY,
 )
 from core.admission_sif_excel_export import (
+    ADMISSION_META_EXPORT_HEADERS,
     AdmissionExportColumn,
+    admission_draft_fill_meta,
     build_admission_personal_four_page_columns,
     _norm_header_for_match,
 )
@@ -70,13 +72,16 @@ def admission_extra_information_excel_bytes(drafts: Iterable[object]) -> bytes:
         "Father's e-mail id",
     ]
     page6_headers = [f['label'] for f in ADMISSION_EXTRA_PAGE6_FIELDS]
-    headers = fixed_headers + page6_headers
+    meta_headers = list(ADMISSION_META_EXPORT_HEADERS)
+    headers = fixed_headers + page6_headers + meta_headers
     ncols = len(headers)
+    meta_count = len(meta_headers)
 
-    # Column numbers: blank for Sr / Merit / Name; 1 = Aadhar, 2 = ABC, …
+    # Column numbers: blank for Sr / Merit / Name and trailing Date/Time/Faculty;
+    # 1 = Aadhar, 2 = ABC, … through Page 6 fields only.
     num_start = 3  # 0-based index in headers where "1" appears (Aadhar column)
     num_row: list[object] = [''] * ncols
-    n_numbered = ncols - num_start
+    n_numbered = ncols - num_start - meta_count
     for i in range(n_numbered):
         num_row[num_start + i] = i + 1
 
@@ -136,6 +141,8 @@ def admission_extra_information_excel_bytes(drafts: Iterable[object]) -> bytes:
         ]
         for f in ADMISSION_EXTRA_PAGE6_FIELDS:
             row.append(str(p6.get(f['key']) or '').strip())
+        date_s, time_s, faculty_s = admission_draft_fill_meta(draft)
+        row.extend([date_s, time_s, faculty_s])
         ws.append(row)
 
     last_row = 2 + len(drafts_list)
@@ -155,8 +162,12 @@ def admission_extra_information_excel_bytes(drafts: Iterable[object]) -> bytes:
     ws.column_dimensions[get_column_letter(1)].width = 9
     ws.column_dimensions[get_column_letter(2)].width = 16
     ws.column_dimensions[get_column_letter(3)].width = 26
-    for i in range(4, ncols + 1):
+    for i in range(4, ncols - meta_count + 1):
         ws.column_dimensions[get_column_letter(i)].width = min(44, 18)
+    if ncols >= 3:
+        ws.column_dimensions[get_column_letter(ncols - 2)].width = 14
+        ws.column_dimensions[get_column_letter(ncols - 1)].width = 10
+        ws.column_dimensions[get_column_letter(ncols)].width = 18
 
     buf = BytesIO()
     wb.save(buf)

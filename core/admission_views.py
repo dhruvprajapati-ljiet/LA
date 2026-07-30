@@ -664,6 +664,58 @@ def _admission_drafts_queryset_for_excel_export(user):
     return qs.exclude(is_approved=True, is_active=False)
 
 
+_ADMISSION_EXCEL_ONLY_FIELDS = (
+    'id',
+    'merit_number',
+    'student_name',
+    'payloads',
+    'faculty_name',
+    'is_approved',
+    'approved_at',
+    'updated_at',
+)
+
+
+def _admission_excel_drafts_for_request(request) -> tuple[list, str, object | None]:
+    """
+    Drafts for SIF / Extra Excel downloads, with optional branch / faculty / date filters.
+    Returns (drafts, cache_filter_suffix, admission_year).
+    """
+    from core.admission_analytics import (
+        analytics_export_cache_suffix,
+        filter_admission_drafts_for_analytics,
+    )
+
+    q = (request.GET.get('q') or '').strip()
+    branch = (request.GET.get('branch') or '').strip()
+    faculty = (request.GET.get('faculty') or '').strip()
+    date_from = (request.GET.get('date_from') or '').strip()
+    date_to = (request.GET.get('date_to') or '').strip()
+
+    qs = _admission_drafts_queryset_for_excel_export(request.user).order_by(
+        'student_name', 'merit_number'
+    )
+    qs = qs.only(*_ADMISSION_EXCEL_ONLY_FIELDS)
+    if q:
+        qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
+    drafts = list(qs[:5000])
+    if branch or faculty or date_from or date_to:
+        drafts = filter_admission_drafts_for_analytics(
+            drafts,
+            branch=branch,
+            faculty=faculty,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    ay = _admission_year_for_user(request.user)
+    suffix = analytics_export_cache_suffix(
+        branch=branch, faculty=faculty, date_from=date_from, date_to=date_to
+    )
+    if q:
+        suffix = f'q:{q.lower()}|{suffix}'
+    return drafts, suffix, ay
+
+
 def _admission_dashboard_redirect_with_filters(request, *, default_status: str = 'all'):
     """Return to dashboard preserving GET filters after a POST action."""
     from urllib.parse import urlencode
@@ -1578,6 +1630,69 @@ def admission_manage_users(request):
 
 
 @admission_login_required
+def admission_analytics(request):
+    """Branch / faculty / date analytics for this intake’s SIF drafts."""
+    if err := _admission_guard(request):
+        return err
+    from core.admission_analytics import build_admission_analytics
+
+    ay = _admission_year_for_user(request.user)
+    can_manage = _admission_can_manage_users(request.user)
+    qs = _admission_drafts_queryset_for_excel_export(request.user).only(*_ADMISSION_EXCEL_ONLY_FIELDS)
+    drafts = list(qs[:8000])
+    stats = build_admission_analytics(drafts)
+    return render(
+        request,
+        'core/admission/analytics.html',
+        {
+            'admission_year': ay,
+            'admission_can_manage_users': can_manage,
+            'stats': stats,
+            'date_from': (request.GET.get('date_from') or '').strip(),
+            'date_to': (request.GET.get('date_to') or '').strip(),
+        },
+    )
+
+
+@admission_login_required
+def admission_analytics_counts_excel(request):
+    """Excel with 3 sheets: branch-wise, faculty-wise, and date-wise SIF counts."""
+    if err := _admission_guard(request):
+        return err
+    if not _admission_can_manage_users(request.user):
+        messages.error(request, 'Only main intake login can download Excel.')
+        return redirect('core:admission_analytics')
+    from core.admission_analytics import (
+        admission_analytics_counts_excel_bytes,
+        build_admission_analytics,
+    )
+
+    ay = _admission_year_for_user(request.user)
+    qs = _admission_drafts_queryset_for_excel_export(request.user).only(*_ADMISSION_EXCEL_ONLY_FIELDS)
+    drafts = list(qs[:8000])
+    stats = build_admission_analytics(drafts)
+    latest_updated = qs.aggregate(last=Max('updated_at')).get('last')
+    latest_ts = int(latest_updated.timestamp()) if latest_updated else 0
+    cache_key = f'adm_excel_an_counts:v1:ay:{getattr(ay, "id", 0)}:ts:{latest_ts}'
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        data = admission_analytics_counts_excel_bytes(
+            stats, intake_name=(ay.name if ay else '')
+        )
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
+    base = slugify(ay.name) if ay else 'intake'
+    filename = f'Admission_Analytics_Counts_{base}_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    response = HttpResponse(
+        data,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
+@admission_login_required
 def admission_drafts_excel_export(request):
     """Download all drafts (for this intake) as Excel: merit + personal pages 1–4 field columns."""
     if err := _admission_guard(request):
@@ -1587,29 +1702,31 @@ def admission_drafts_excel_export(request):
         return redirect('core:admission_dashboard')
     from core.admission_sif_excel_export import admission_drafts_to_excel_bytes
 
-    q = (request.GET.get('q') or '').strip()
-    qs = _admission_drafts_queryset_for_excel_export(request.user).order_by(
-        'student_name', 'merit_number'
-    )
-    qs = qs.only('id', 'merit_number', 'student_name', 'payloads')
-    if q:
-        qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
-    ay = _admission_year_for_user(request.user)
-    latest_updated = qs.aggregate(last=Max('updated_at')).get('last')
+    drafts, filter_suffix, ay = _admission_excel_drafts_for_request(request)
+    # Cache key uses latest updated_at among exportable rows (unfiltered) for invalidation.
+    base_qs = _admission_drafts_queryset_for_excel_export(request.user)
+    latest_updated = base_qs.aggregate(last=Max('updated_at')).get('last')
     latest_ts = int(latest_updated.timestamp()) if latest_updated else 0
     cache_key = (
-        f'adm_excel_sif:v1:ay:{getattr(ay, "id", 0)}:q:{q.lower()}'
-        f':ts:{latest_ts}'
+        f'adm_excel_sif:v3:ay:{getattr(ay, "id", 0)}:{filter_suffix}:ts:{latest_ts}'
     )
     data = cache.get(cache_key)
     if not isinstance(data, (bytes, bytearray)):
-        drafts = list(qs[:5000])
         data = admission_drafts_to_excel_bytes(drafts)
         cache.set(cache_key, bytes(data), timeout=900)
     else:
         data = bytes(data)
     base = slugify(ay.name) if ay else 'drafts'
-    filename = f'Admission_SIF_{base}_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    branch = (request.GET.get('branch') or '').strip()
+    faculty = (request.GET.get('faculty') or '').strip()
+    tag = ''
+    if branch:
+        tag = f'_{slugify(branch)[:40]}'
+    elif faculty:
+        tag = f'_{slugify(faculty)[:40]}'
+    elif (request.GET.get('date_from') or request.GET.get('date_to')):
+        tag = '_dated'
+    filename = f'Admission_SIF_{base}{tag}_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
     response = HttpResponse(
         data,
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1628,29 +1745,30 @@ def admission_extra_information_excel_export(request):
         return redirect('core:admission_dashboard')
     from core.admission_extra_info_excel_export import admission_extra_information_excel_bytes
 
-    q = (request.GET.get('q') or '').strip()
-    qs = _admission_drafts_queryset_for_excel_export(request.user).order_by(
-        'student_name', 'merit_number'
-    )
-    qs = qs.only('id', 'merit_number', 'student_name', 'payloads')
-    if q:
-        qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
-    ay = _admission_year_for_user(request.user)
-    latest_updated = qs.aggregate(last=Max('updated_at')).get('last')
+    drafts, filter_suffix, ay = _admission_excel_drafts_for_request(request)
+    base_qs = _admission_drafts_queryset_for_excel_export(request.user)
+    latest_updated = base_qs.aggregate(last=Max('updated_at')).get('last')
     latest_ts = int(latest_updated.timestamp()) if latest_updated else 0
     cache_key = (
-        f'adm_excel_extra:v1:ay:{getattr(ay, "id", 0)}:q:{q.lower()}'
-        f':ts:{latest_ts}'
+        f'adm_excel_extra:v3:ay:{getattr(ay, "id", 0)}:{filter_suffix}:ts:{latest_ts}'
     )
     data = cache.get(cache_key)
     if not isinstance(data, (bytes, bytearray)):
-        drafts = list(qs[:5000])
         data = admission_extra_information_excel_bytes(drafts)
         cache.set(cache_key, bytes(data), timeout=900)
     else:
         data = bytes(data)
     base = slugify(ay.name) if ay else 'drafts'
-    filename = f'Admission_Extra_Information_{base}_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    branch = (request.GET.get('branch') or '').strip()
+    faculty = (request.GET.get('faculty') or '').strip()
+    tag = ''
+    if branch:
+        tag = f'_{slugify(branch)[:40]}'
+    elif faculty:
+        tag = f'_{slugify(faculty)[:40]}'
+    elif (request.GET.get('date_from') or request.GET.get('date_to')):
+        tag = '_dated'
+    filename = f'Admission_Extra_Information_{base}{tag}_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
     response = HttpResponse(
         data,
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1669,23 +1787,15 @@ def admission_erp_excel_export(request):
         return redirect('core:admission_dashboard')
     from core.admission_erp_excel_export import admission_erp_excel_bytes
 
-    q = (request.GET.get('q') or '').strip()
-    qs = _admission_drafts_queryset_for_excel_export(request.user).order_by(
-        'student_name', 'merit_number'
-    )
-    qs = qs.only('id', 'merit_number', 'student_name', 'payloads')
-    if q:
-        qs = qs.filter(Q(student_name__icontains=q) | Q(merit_number__icontains=q))
-    ay = _admission_year_for_user(request.user)
-    latest_updated = qs.aggregate(last=Max('updated_at')).get('last')
+    drafts, filter_suffix, ay = _admission_excel_drafts_for_request(request)
+    base_qs = _admission_drafts_queryset_for_excel_export(request.user)
+    latest_updated = base_qs.aggregate(last=Max('updated_at')).get('last')
     latest_ts = int(latest_updated.timestamp()) if latest_updated else 0
     cache_key = (
-        f'adm_excel_erp:v2:ay:{getattr(ay, "id", 0)}:q:{q.lower()}'
-        f':ts:{latest_ts}'
+        f'adm_excel_erp:v3:ay:{getattr(ay, "id", 0)}:{filter_suffix}:ts:{latest_ts}'
     )
     data = cache.get(cache_key)
     if not isinstance(data, (bytes, bytearray)):
-        drafts = list(qs[:5000])
         try:
             data = admission_erp_excel_bytes(drafts)
         except FileNotFoundError:

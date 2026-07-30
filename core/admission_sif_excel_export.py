@@ -124,6 +124,28 @@ def _sif_numbering_start_index(cols: list[AdmissionExportColumn]) -> int:
     return 0
 
 
+ADMISSION_META_EXPORT_HEADERS = ('Date', 'Time', 'Faculty name')
+
+
+def admission_draft_fill_meta(draft: object) -> tuple[str, str, str]:
+    """
+    Date / time / faculty as shown on the admission History table.
+    Approved drafts use approved_at when set; otherwise updated_at (SIF last filled).
+    """
+    from django.utils import timezone as dj_tz
+
+    faculty = str(getattr(draft, 'faculty_name', None) or '').strip()
+    is_approved = bool(getattr(draft, 'is_approved', False))
+    approved_at = getattr(draft, 'approved_at', None)
+    updated_at = getattr(draft, 'updated_at', None)
+    when = approved_at if (is_approved and approved_at) else updated_at
+    if when is None:
+        return '', '', faculty
+    if dj_tz.is_aware(when):
+        when = dj_tz.localtime(when)
+    return when.strftime('%d %b %Y'), when.strftime('%H:%M'), faculty
+
+
 def admission_drafts_to_excel_bytes(
     drafts: Iterable[object],
     *,
@@ -135,10 +157,16 @@ def admission_drafts_to_excel_bytes(
     ws = wb.active
     ws.title = 'Admission SIF'
 
-    headers = ['Sr. no', 'ACPC Application Number'] + [c.header for c in cols]
+    headers = (
+        ['Sr. no', 'ACPC Application Number']
+        + [c.header for c in cols]
+        + list(ADMISSION_META_EXPORT_HEADERS)
+    )
     ncols = len(headers)
     start_i = _sif_numbering_start_index(cols)
+    meta_count = len(ADMISSION_META_EXPORT_HEADERS)
 
+    # Number only SIF field columns; leave Date / Time / Faculty blank in row 1.
     num_row: list[object] = [''] * ncols
     for j in range(len(cols)):
         if j >= start_i:
@@ -193,6 +221,8 @@ def admission_drafts_to_excel_bytes(
                 sec_map = {}
             raw = sec_map.get(col.field_key, '')
             row_values.append(sif_template.format_sif_payload_value_for_display(raw))
+        date_s, time_s, faculty_s = admission_draft_fill_meta(draft)
+        row_values.extend([date_s, time_s, faculty_s])
         ws.append(row_values)
 
     last_row = 2 + len(drafts_list)
@@ -211,8 +241,12 @@ def admission_drafts_to_excel_bytes(
 
     ws.column_dimensions[get_column_letter(1)].width = 10
     ws.column_dimensions[get_column_letter(2)].width = 18
-    for i in range(3, ncols + 1):
+    for i in range(3, ncols - meta_count + 1):
         ws.column_dimensions[get_column_letter(i)].width = min(42, 16)
+    if ncols >= 3:
+        ws.column_dimensions[get_column_letter(ncols - 2)].width = 14
+        ws.column_dimensions[get_column_letter(ncols - 1)].width = 10
+        ws.column_dimensions[get_column_letter(ncols)].width = 18
 
     buf = BytesIO()
     wb.save(buf)

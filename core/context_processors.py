@@ -1214,6 +1214,13 @@ def sidebar_links(request):
                     'admission_draft_pdf',
                 ),
             ),
+            _make_link(
+                request,
+                'Analytics',
+                'core:admission_analytics',
+                'fa-chart-pie',
+                'admission_analytics',
+            ),
             _make_link(request, 'New draft', 'core:admission_draft_new', 'fa-plus-circle', 'admission_draft_new'),
             _make_link(
                 request,

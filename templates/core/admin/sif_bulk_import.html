@@ -353,7 +353,34 @@
     <div class="card-header"><i class="fas fa-phone-volume me-2"></i>Import less-attendance calls (pages 18–25)</div>
     <div class="card-body">
         <p class="small text-secondary">
-            Upload workbook like <strong>LESS_ATTENDANCE_DATA_SEM ...xlsx</strong> (all WEEK sheets are read).
+            Select the <strong>SIF semester name</strong> (Sem column) and the <strong>academic semester</strong>,
+            then save all mentors’ Risk less-attendance call logs for those students into SIF phone-call pages.
+        </p>
+        <form method="post" action="{% url 'core:admin_sif_bulk_fetch_less_attendance' %}" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label small fw-semibold">SIF semester</label>
+                <select name="less_semester" class="form-select form-select-sm" required>
+                    {% for val, label in sif_less_semester_choices %}
+                    <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5 col-lg-6">
+                <label class="form-label small fw-semibold">Academic semester</label>
+                <select name="academic_semester" class="form-select form-select-sm" required>
+                    {% for sem in sif_academic_semester_choices %}
+                    <option value="{{ sem.id }}" {% if selected_academic_semester_id == sem.id|stringformat:"s" %}selected{% endif %}>{{ sem }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 col-lg-4 d-grid">
+                <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-save me-1"></i>Fetch &amp; save to SIF</button>
+            </div>
+        </form>
+        <hr class="my-3">
+        <p class="small text-secondary">
+            Or upload workbook like <strong>LESS_ATTENDANCE_DATA_SEM ...xlsx</strong> (all WEEK sheets are read).
             Mapping used: <strong>DATE OF PHONE CALL</strong> → Date, <strong>TIME</strong> → Time (rounded to minutes),
             <strong>CONTACT PERSON</strong> → Relation, <strong>week no</strong> → Teaching Week,
             <strong>Overall %</strong> → % of Attend., <strong>REMARK(reason for Less attendance)</strong> → Parents Remarks,
@@ -429,7 +456,34 @@
     <div class="card-header"><i class="fas fa-phone me-2"></i>Import poor-result calls (pages 26–29)</div>
     <div class="card-body">
         <p class="small text-secondary">
-            Upload workbook like <strong>FAIL_STUDENT_DATA_SEM ...xlsx</strong> (all sheets are read).
+            Select the <strong>SIF semester name</strong> (Sem column) and the <strong>academic semester</strong>,
+            then save all mentors’ Risk poor-result call logs for those students into SIF phone-call pages.
+        </p>
+        <form method="post" action="{% url 'core:admin_sif_bulk_fetch_poor_result' %}" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label small fw-semibold">SIF semester</label>
+                <select name="poor_semester" class="form-select form-select-sm" required>
+                    {% for val, label in sif_poor_semester_choices %}
+                    <option value="{{ val }}">{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-5 col-lg-6">
+                <label class="form-label small fw-semibold">Academic semester</label>
+                <select name="academic_semester" class="form-select form-select-sm" required>
+                    {% for sem in sif_academic_semester_choices %}
+                    <option value="{{ sem.id }}" {% if selected_academic_semester_id == sem.id|stringformat:"s" %}selected{% endif %}>{{ sem }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 col-lg-4 d-grid">
+                <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-save me-1"></i>Fetch &amp; save to SIF</button>
+            </div>
+        </form>
+        <hr class="my-3">
+        <p class="small text-secondary">
+            Or upload workbook like <strong>FAIL_STUDENT_DATA_SEM ...xlsx</strong> (all sheets are read).
             Mapping used: <strong>DATE OF PHONE CALL</strong> → Date, <strong>TIME</strong> → Time &amp; Duration,
             <strong>CONTACT PERSON (FATHER/MOTHER)</strong> → Discussed with Father / Mother / Sister / Brother / Guardian,
             <strong>Name of Exam + MARKS</strong> → Name of Exam column (saved as <em>Exam (Marks)</em>),

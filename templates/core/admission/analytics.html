@@ -1,0 +1,806 @@
+{% extends 'core/admission/base.html' %}
+{% block title %}Admission analytics · LJIET{% endblock %}
+{% block admission_extra_css %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+.adm-an {
+    --an-ink: #0b1220;
+    --an-muted: #5b6b82;
+    --an-line: #d7e0ef;
+    --an-soft: #f3f7fc;
+    --an-blue: #1d4ed8;
+    --an-blue-mid: #2563eb;
+    --an-blue-soft: #e8f0ff;
+    --an-cyan: #0e7490;
+    --an-amber: #c2410c;
+    --an-amber-soft: #fff4eb;
+    --an-green: #047857;
+    --an-green-soft: #ecfdf5;
+    --an-display: "Sora", "Plus Jakarta Sans", system-ui, sans-serif;
+    --an-body: "Plus Jakarta Sans", system-ui, sans-serif;
+    font-family: var(--an-body);
+    color: var(--an-ink);
+}
+.adm-an .adm-hero .page-title {
+    font-family: var(--an-display);
+    font-size: clamp(1.65rem, 2.4vw, 2.05rem) !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.03em;
+}
+.adm-an .adm-hero .page-subtitle {
+    font-size: 1rem !important;
+    font-weight: 500;
+    line-height: 1.5;
+    opacity: 0.95;
+}
+
+.adm-an-overview {
+    display: grid;
+    grid-template-columns: minmax(200px, 0.9fr) minmax(0, 1.55fr) minmax(180px, 0.95fr);
+    gap: 0;
+    background: #fff;
+    border: 1px solid var(--an-line);
+    border-radius: 18px;
+    overflow: hidden;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+}
+@media (max-width: 900px) {
+    .adm-an-overview { grid-template-columns: 1fr; }
+}
+.adm-an-overview__hero {
+    background:
+        radial-gradient(ellipse at 18% 10%, rgba(56, 189, 248, 0.3), transparent 50%),
+        linear-gradient(155deg, #0b1220 0%, #1e3a8a 58%, #1d4ed8 125%);
+    color: #fff;
+    padding: 1.6rem 1.55rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.4rem;
+}
+.adm-an-overview__hero-n {
+    font-family: var(--an-display);
+    font-size: clamp(3rem, 5.5vw, 4rem);
+    font-weight: 800;
+    letter-spacing: -0.05em;
+    line-height: 0.95;
+    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.18);
+}
+.adm-an-overview__hero-l {
+    font-size: 0.92rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #bfdbfe;
+}
+.adm-an-overview__mid {
+    padding: 1.45rem 1.5rem;
+    border-left: 1px solid var(--an-line);
+    border-right: 1px solid var(--an-line);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1rem;
+    background: linear-gradient(180deg, #ffffff 0%, #f7faff 100%);
+}
+@media (max-width: 900px) {
+    .adm-an-overview__mid { border-left: none; border-right: none; border-top: 1px solid var(--an-line); border-bottom: 1px solid var(--an-line); }
+}
+.adm-an-overview__status-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 1.1rem;
+    flex-wrap: wrap;
+}
+.adm-an-overview__status-item strong {
+    display: block;
+    font-family: var(--an-display);
+    font-size: clamp(1.55rem, 2.2vw, 1.9rem);
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--an-ink);
+    line-height: 1.05;
+}
+.adm-an-overview__status-item span {
+    display: inline-block;
+    margin-top: 0.2rem;
+    font-size: 0.84rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--an-muted);
+}
+.adm-an-overview__status-item:nth-child(1) strong { color: var(--an-green); }
+.adm-an-overview__status-item:nth-child(2) strong { color: var(--an-amber); }
+.adm-an-overview__status-item:nth-child(3) strong { color: var(--an-blue); }
+.adm-an-split {
+    height: 12px;
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    background: #dbe4f0;
+}
+.adm-an-split__a { background: linear-gradient(90deg, #34d399, #059669); }
+.adm-an-split__p { background: linear-gradient(90deg, #fb923c, #ea580c); }
+.adm-an-overview__side {
+    padding: 1.45rem 1.5rem;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.95rem;
+    align-content: center;
+    background:
+        linear-gradient(160deg, #eff6ff 0%, #e0f2fe 55%, #ecfeff 100%);
+}
+.adm-an-overview__side-item {
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(37, 99, 235, 0.12);
+    border-radius: 12px;
+    padding: 0.85rem 0.9rem;
+}
+.adm-an-overview__side-item strong {
+    display: block;
+    font-family: var(--an-display);
+    font-size: clamp(1.7rem, 2.4vw, 2.05rem);
+    font-weight: 800;
+    color: var(--an-blue);
+    letter-spacing: -0.03em;
+}
+.adm-an-overview__side-item span {
+    font-size: 0.84rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--an-cyan);
+}
+
+.adm-an-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1.4rem;
+    position: sticky;
+    top: 0.5rem;
+    z-index: 20;
+    background: rgba(243, 247, 252, 0.94);
+    backdrop-filter: blur(10px);
+    padding: 0.5rem;
+    border: 1px solid var(--an-line);
+    border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+}
+.adm-an-nav a {
+    text-decoration: none;
+    color: #334155;
+    font-family: var(--an-body);
+    font-weight: 700;
+    font-size: 0.98rem;
+    padding: 0.55rem 1.05rem;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.adm-an-nav a:hover {
+    background: #fff;
+    border-color: #93c5fd;
+    color: var(--an-blue);
+    transform: translateY(-1px);
+}
+.adm-an-nav a.is-active {
+    background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
+}
+.adm-an-nav__spacer { flex: 1 1 auto; min-width: 0.5rem; }
+.adm-an-counts-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    text-decoration: none;
+    font-family: var(--an-body);
+    font-weight: 700;
+    font-size: 0.92rem;
+    padding: 0.55rem 1rem;
+    border-radius: 10px;
+    border: 1px solid #86efac;
+    color: #065f46;
+    background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+    box-shadow: 0 3px 10px rgba(16, 185, 129, 0.18);
+    transition: transform 0.15s ease, filter 0.15s ease;
+}
+.adm-an-counts-btn:hover {
+    color: #064e3b;
+    filter: brightness(1.03);
+    transform: translateY(-1px);
+}
+.adm-an-panel__tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    justify-content: flex-end;
+}
+.adm-an-panel__tools .adm-an-counts-btn {
+    font-size: 0.88rem;
+    padding: 0.48rem 0.85rem;
+}
+
+.adm-an-panel {
+    background: #fff;
+    border: 1px solid var(--an-line);
+    border-radius: 18px;
+    overflow: hidden;
+    margin-bottom: 1.45rem;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+.adm-an-panel__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.25rem 1.4rem;
+    border-bottom: 1px solid var(--an-line);
+    background: linear-gradient(120deg, #f8fbff 0%, #eef5ff 45%, #f0fdfa 100%);
+}
+.adm-an-panel__head h2 {
+    margin: 0;
+    font-family: var(--an-display);
+    font-size: clamp(1.25rem, 2vw, 1.45rem);
+    font-weight: 800;
+    color: #0f172a;
+    letter-spacing: -0.02em;
+}
+.adm-an-panel__head p {
+    margin: 0.4rem 0 0;
+    color: var(--an-muted);
+    font-size: 1rem;
+    font-weight: 500;
+    line-height: 1.45;
+    max-width: 46rem;
+}
+.adm-an-panel__head p strong { color: var(--an-blue); font-weight: 700; }
+.adm-an-filter {
+    min-width: min(100%, 260px);
+}
+.adm-an-filter input {
+    border-radius: 12px !important;
+    border: 1px solid #c7d7ef;
+    padding: 0.65rem 1rem;
+    font-size: 1rem;
+    font-weight: 500;
+    background: #fff;
+}
+.adm-an-filter input:focus {
+    border-color: var(--an-blue-mid);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+    outline: none;
+}
+
+.adm-an-table-wrap { overflow-x: auto; }
+.adm-an-table {
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+}
+.adm-an-table thead th {
+    font-size: 0.82rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #475569;
+    background: linear-gradient(180deg, #f1f6ff 0%, #eaf2ff 100%);
+    padding: 0.95rem 1.15rem;
+    border-bottom: 2px solid #c7d7ef;
+    white-space: nowrap;
+}
+.adm-an-table tbody td {
+    padding: 1.05rem 1.15rem;
+    border-bottom: 1px solid #e8eef8;
+    vertical-align: middle;
+    color: var(--an-ink);
+    font-size: 1rem;
+}
+.adm-an-table tbody tr:nth-child(even) td { background: #fafcff; }
+.adm-an-table tbody tr:last-child td { border-bottom: none; }
+.adm-an-table tbody tr:hover td { background: #eef5ff; }
+.adm-an-rank {
+    width: 2.4rem;
+    font-family: var(--an-display);
+    font-weight: 800;
+    color: #64748b;
+    font-size: 1.05rem;
+}
+.adm-an-name {
+    font-family: var(--an-body);
+    font-weight: 700;
+    font-size: 1.05rem;
+    line-height: 1.4;
+    max-width: 30rem;
+    color: #0f172a;
+}
+.adm-an-count {
+    font-family: var(--an-display);
+    font-weight: 800;
+    font-size: 1.35rem;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+    color: var(--an-blue);
+}
+.adm-an-share {
+    color: var(--an-cyan);
+    font-size: 1rem;
+    font-weight: 700;
+}
+.adm-an-bar {
+    height: 9px;
+    border-radius: 6px;
+    background: #dbe4f0;
+    overflow: hidden;
+    min-width: 100px;
+    max-width: 180px;
+    margin-top: 0.35rem;
+}
+.adm-an-bar > span {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, #38bdf8, #2563eb 55%, #1d4ed8);
+    border-radius: 6px;
+}
+.adm-an-nums {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--an-muted);
+    white-space: nowrap;
+}
+.adm-an-nums b { font-weight: 800; }
+.adm-an-nums .ok {
+    color: var(--an-green);
+    background: var(--an-green-soft);
+    border-radius: 8px;
+    padding: 0.2rem 0.55rem;
+    width: fit-content;
+}
+.adm-an-nums .wait {
+    color: var(--an-amber);
+    background: var(--an-amber-soft);
+    border-radius: 8px;
+    padding: 0.2rem 0.55rem;
+    width: fit-content;
+}
+.adm-an-dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    justify-content: flex-end;
+}
+.adm-an-dl a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    text-decoration: none;
+    font-size: 0.9rem;
+    font-weight: 700;
+    padding: 0.48rem 0.8rem;
+    border-radius: 10px;
+    border: 1px solid #b6c9e8;
+    color: #1e293b;
+    background: #fff;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.adm-an-dl a:hover {
+    border-color: var(--an-blue-mid);
+    color: var(--an-blue);
+    background: var(--an-blue-soft);
+    transform: translateY(-1px);
+}
+.adm-an-dl a.primary {
+    border-color: transparent;
+    background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+}
+.adm-an-dl a.primary:hover {
+    background: linear-gradient(135deg, #60a5fa 0%, #2563eb 100%);
+    color: #fff;
+}
+
+.adm-an-date-form {
+    padding: 1.25rem 1.4rem;
+    border-bottom: 1px solid var(--an-line);
+    background: linear-gradient(125deg, #f8fbff 0%, #e0f2fe 48%, #ecfeff 100%);
+}
+.adm-an-date-form .form-label {
+    font-size: 0.86rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--an-cyan);
+    margin-bottom: 0.4rem;
+}
+.adm-an-date-form .form-control {
+    font-size: 1.02rem;
+    font-weight: 600;
+    border-radius: 12px;
+    border-color: #b6c9e8;
+    padding: 0.65rem 0.85rem;
+}
+.adm-an-date-form .btn {
+    font-size: 0.98rem;
+    font-weight: 700;
+    border-radius: 12px;
+    padding: 0.6rem 1.05rem;
+}
+.adm-an-empty {
+    padding: 1.75rem 1.4rem;
+    color: var(--an-muted);
+    font-size: 1.05rem;
+    font-weight: 500;
+}
+.adm-an-row-hidden { display: none !important; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .adm-an-overview { animation: admFadeUp 0.45s ease both; }
+    .adm-an-panel { animation: admFadeUp 0.5s ease both; }
+    .adm-an-panel:nth-of-type(1) { animation-delay: 0.05s; }
+    .adm-an-panel:nth-of-type(2) { animation-delay: 0.1s; }
+    .adm-an-panel:nth-of-type(3) { animation-delay: 0.15s; }
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="adm-an">
+<div class="adm-hero">
+    <div>
+        <h1 class="page-title"><i class="fas fa-chart-pie me-2"></i>Admission analytics</h1>
+        <p class="page-subtitle mb-0">
+            Intake overview with branch, faculty, and date breakdowns
+            {% if admission_year %}· <strong>{{ admission_year.name }}</strong>{% endif %}.
+        </p>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <a href="{% url 'core:admission_dashboard' %}" class="btn btn-sm adm-btn-ghost-light"><i class="fas fa-list me-1"></i>History</a>
+        {% if admission_can_manage_users %}
+        <a href="{% url 'core:admission_drafts_excel' %}"
+           class="btn btn-sm adm-btn-ghost-light report-export-busy"
+           data-report-export-title="Building Excel…"
+           data-report-export-detail="Full intake SIF Excel."><i class="fas fa-file-excel me-1"></i>All Excel</a>
+        <a href="{% url 'core:admission_extra_information_excel' %}"
+           class="btn btn-sm adm-btn-ghost-light report-export-busy"
+           data-report-export-title="Building Extra Excel…"
+           data-report-export-detail="Full intake Extra information Excel."><i class="fas fa-table me-1"></i>All Extra</a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="adm-an-overview">
+    <div class="adm-an-overview__hero">
+        <div class="adm-an-overview__hero-n">{{ stats.total }}</div>
+        <div class="adm-an-overview__hero-l">Total SIFs</div>
+    </div>
+    <div class="adm-an-overview__mid">
+        <div class="adm-an-overview__status-row">
+            <div class="adm-an-overview__status-item">
+                <strong>{{ stats.approved }}</strong>
+                <span>Approved · {{ stats.approved_pct }}%</span>
+            </div>
+            <div class="adm-an-overview__status-item">
+                <strong>{{ stats.pending }}</strong>
+                <span>Pending · {{ stats.pending_pct }}%</span>
+            </div>
+            <div class="adm-an-overview__status-item">
+                <strong>{{ stats.active_approved }}</strong>
+                <span>Active in Excel</span>
+            </div>
+        </div>
+        <div class="adm-an-split" title="Approved vs pending" aria-hidden="true">
+            <div class="adm-an-split__a" style="width: {{ stats.approved_pct }}%;"></div>
+            <div class="adm-an-split__p" style="width: {{ stats.pending_pct }}%;"></div>
+        </div>
+    </div>
+    <div class="adm-an-overview__side">
+        <div class="adm-an-overview__side-item">
+            <strong>{{ stats.branch_count }}</strong>
+            <span>Branches</span>
+        </div>
+        <div class="adm-an-overview__side-item">
+            <strong>{{ stats.faculty_count }}</strong>
+            <span>Faculties</span>
+        </div>
+    </div>
+</div>
+
+<nav class="adm-an-nav" aria-label="Analytics sections">
+    <a href="#an-branch" data-an-nav>Branches</a>
+    <a href="#an-faculty" data-an-nav>Faculty</a>
+    <a href="#an-dates" data-an-nav>Dates</a>
+    {% if admission_can_manage_users %}
+    <span class="adm-an-nav__spacer" aria-hidden="true"></span>
+    <a href="{% url 'core:admission_analytics_counts_excel' %}"
+       class="adm-an-counts-btn report-export-busy"
+       data-report-export-title="Building counts Excel…"
+       data-report-export-detail="Three sheets: branch-wise, faculty-wise, and date-wise counts.">
+        <i class="fas fa-file-excel"></i> Counts Excel
+    </a>
+    {% endif %}
+</nav>
+
+<section class="adm-an-panel" id="an-branch">
+    <div class="adm-an-panel__head">
+        <div>
+            <h2>By engineering branch</h2>
+            <p>Ranked from SIF field <strong>Engineering Branch</strong>. Download Excel or Extra for one branch.</p>
+        </div>
+        <div class="adm-an-panel__tools">
+            {% if admission_can_manage_users %}
+            <a href="{% url 'core:admission_analytics_counts_excel' %}"
+               class="adm-an-counts-btn report-export-busy"
+               data-report-export-title="Building counts Excel…"
+               data-report-export-detail="Sheet 1 = branch-wise counts (also faculty &amp; date sheets).">
+                <i class="fas fa-file-excel"></i> Counts Excel
+            </a>
+            {% endif %}
+            <div class="adm-an-filter">
+                <label class="visually-hidden" for="an-filter-branch">Filter branches</label>
+                <input type="search" id="an-filter-branch" placeholder="Filter branch…" autocomplete="off" data-an-filter="an-branch-body">
+            </div>
+        </div>
+    </div>
+    {% if stats.branch_buckets %}
+    <div class="adm-an-table-wrap">
+        <table class="adm-an-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Branch</th>
+                    <th>Count</th>
+                    <th>Share</th>
+                    <th>Status</th>
+                    {% if admission_can_manage_users %}<th class="text-end">Download</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody id="an-branch-body">
+                {% for b in stats.branch_buckets %}
+                <tr data-an-text="{{ b.label|lower }}">
+                    <td class="adm-an-rank">{{ forloop.counter }}</td>
+                    <td class="adm-an-name">{{ b.label }}</td>
+                    <td>
+                        <div class="adm-an-count">{{ b.count }}</div>
+                        <div class="adm-an-bar" title="{{ b.share_pct }}% of intake"><span style="width: {{ b.bar_pct }}%;"></span></div>
+                    </td>
+                    <td class="adm-an-share">{{ b.share_pct }}%</td>
+                    <td>
+                        <div class="adm-an-nums">
+                            <span class="ok"><b>{{ b.approved }}</b> approved</span>
+                            <span class="wait"><b>{{ b.pending }}</b> pending</span>
+                        </div>
+                    </td>
+                    {% if admission_can_manage_users %}
+                    <td>
+                        <div class="adm-an-dl">
+                            <a class="primary report-export-busy" href="{% url 'core:admission_drafts_excel' %}?{{ b.query }}"
+                               data-report-export-title="Building branch Excel…"
+                               data-report-export-detail="SIF Excel for {{ b.label }}."><i class="fas fa-file-excel"></i> Excel</a>
+                            <a class="report-export-busy" href="{% url 'core:admission_extra_information_excel' %}?{{ b.query }}"
+                               data-report-export-title="Building Extra Excel…"
+                               data-report-export-detail="Extra information for {{ b.label }}."><i class="fas fa-table"></i> Extra</a>
+                        </div>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="adm-an-empty">No drafts yet for this intake.</div>
+    {% endif %}
+</section>
+
+<section class="adm-an-panel" id="an-faculty">
+    <div class="adm-an-panel__head">
+        <div>
+            <h2>By faculty name</h2>
+            <p>How many SIFs each faculty filled. Filter by initials or name, then download that faculty’s sheet.</p>
+        </div>
+        <div class="adm-an-panel__tools">
+            {% if admission_can_manage_users %}
+            <a href="{% url 'core:admission_analytics_counts_excel' %}"
+               class="adm-an-counts-btn report-export-busy"
+               data-report-export-title="Building counts Excel…"
+               data-report-export-detail="Sheet 2 = faculty-wise counts (also branch &amp; date sheets).">
+                <i class="fas fa-file-excel"></i> Counts Excel
+            </a>
+            {% endif %}
+            <div class="adm-an-filter">
+                <label class="visually-hidden" for="an-filter-faculty">Filter faculty</label>
+                <input type="search" id="an-filter-faculty" placeholder="Filter faculty…" autocomplete="off" data-an-filter="an-faculty-body">
+            </div>
+        </div>
+    </div>
+    {% if stats.faculty_buckets %}
+    <div class="adm-an-table-wrap">
+        <table class="adm-an-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Faculty</th>
+                    <th>SIFs</th>
+                    <th>Share</th>
+                    <th>Status</th>
+                    {% if admission_can_manage_users %}<th class="text-end">Download</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody id="an-faculty-body">
+                {% for f in stats.faculty_buckets %}
+                <tr data-an-text="{{ f.label|lower }}">
+                    <td class="adm-an-rank">{{ forloop.counter }}</td>
+                    <td class="adm-an-name">{{ f.label }}</td>
+                    <td>
+                        <div class="adm-an-count">{{ f.count }}</div>
+                        <div class="adm-an-bar" title="{{ f.share_pct }}% of intake"><span style="width: {{ f.bar_pct }}%;"></span></div>
+                    </td>
+                    <td class="adm-an-share">{{ f.share_pct }}%</td>
+                    <td>
+                        <div class="adm-an-nums">
+                            <span class="ok"><b>{{ f.approved }}</b> approved</span>
+                            <span class="wait"><b>{{ f.pending }}</b> pending</span>
+                        </div>
+                    </td>
+                    {% if admission_can_manage_users %}
+                    <td>
+                        <div class="adm-an-dl">
+                            <a class="primary report-export-busy" href="{% url 'core:admission_drafts_excel' %}?{{ f.query }}"
+                               data-report-export-title="Building faculty Excel…"
+                               data-report-export-detail="SIF Excel for {{ f.label }}."><i class="fas fa-file-excel"></i> Excel</a>
+                            <a class="report-export-busy" href="{% url 'core:admission_extra_information_excel' %}?{{ f.query }}"
+                               data-report-export-title="Building Extra Excel…"
+                               data-report-export-detail="Extra information for {{ f.label }}."><i class="fas fa-table"></i> Extra</a>
+                        </div>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="adm-an-empty">No faculty data yet.</div>
+    {% endif %}
+</section>
+
+<section class="adm-an-panel" id="an-dates">
+    <div class="adm-an-panel__head">
+        <div>
+            <h2>By fill date</h2>
+            <p>Same date as History. Export a custom range, or download one day from the list.</p>
+        </div>
+        {% if admission_can_manage_users %}
+        <div class="adm-an-panel__tools">
+            <a href="{% url 'core:admission_analytics_counts_excel' %}"
+               class="adm-an-counts-btn report-export-busy"
+               data-report-export-title="Building counts Excel…"
+               data-report-export-detail="Sheet 3 = date-wise counts (also branch &amp; faculty sheets).">
+                <i class="fas fa-file-excel"></i> Counts Excel
+            </a>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if admission_can_manage_users %}
+    <div class="adm-an-date-form">
+        <form method="get" action="{% url 'core:admission_drafts_excel' %}" class="row g-3 align-items-end">
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="an-date-from">From</label>
+                <input type="date" class="form-control" id="an-date-from" name="date_from" value="{{ date_from }}" required>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="an-date-to">To</label>
+                <input type="date" class="form-control" id="an-date-to" name="date_to" value="{{ date_to }}" required>
+            </div>
+            <div class="col-12 col-md-6 d-flex flex-wrap gap-2">
+                <button type="submit" class="btn btn-primary report-export-busy"
+                        data-report-export-title="Building dated Excel…"
+                        data-report-export-detail="SIF Excel for the selected dates.">
+                    <i class="fas fa-file-excel me-1"></i>Download Excel
+                </button>
+                <button type="submit" formaction="{% url 'core:admission_extra_information_excel' %}"
+                        class="btn btn-outline-secondary report-export-busy"
+                        data-report-export-title="Building dated Extra Excel…"
+                        data-report-export-detail="Extra information for the selected dates.">
+                    <i class="fas fa-table me-1"></i>Extra information
+                </button>
+            </div>
+        </form>
+    </div>
+    {% endif %}
+
+    {% if stats.date_buckets %}
+    <div class="adm-an-table-wrap">
+        <table class="adm-an-table">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>SIFs</th>
+                    <th>Share</th>
+                    <th>Status</th>
+                    {% if admission_can_manage_users %}<th class="text-end">Download</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for d in stats.date_buckets %}
+                <tr>
+                    <td class="adm-an-name">{{ d.label }}</td>
+                    <td>
+                        <div class="adm-an-count">{{ d.count }}</div>
+                        <div class="adm-an-bar"><span style="width: {{ d.bar_pct }}%;"></span></div>
+                    </td>
+                    <td class="adm-an-share">{{ d.share_pct }}%</td>
+                    <td>
+                        <div class="adm-an-nums">
+                            <span class="ok"><b>{{ d.approved }}</b> approved</span>
+                            <span class="wait"><b>{{ d.pending }}</b> pending</span>
+                        </div>
+                    </td>
+                    {% if admission_can_manage_users %}
+                    <td>
+                        <div class="adm-an-dl">
+                            <a class="primary report-export-busy" href="{% url 'core:admission_drafts_excel' %}?{{ d.query }}"
+                               data-report-export-title="Building day Excel…"
+                               data-report-export-detail="SIF Excel for {{ d.label }}."><i class="fas fa-file-excel"></i> Excel</a>
+                            <a class="report-export-busy" href="{% url 'core:admission_extra_information_excel' %}?{{ d.query }}"
+                               data-report-export-title="Building Extra Excel…"
+                               data-report-export-detail="Extra information for {{ d.label }}."><i class="fas fa-table"></i> Extra</a>
+                        </div>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="adm-an-empty">No dated fills to list yet.</div>
+    {% endif %}
+</section>
+</div>
+
+<script>
+(function () {
+  document.querySelectorAll('[data-an-filter]').forEach(function (input) {
+    var bodyId = input.getAttribute('data-an-filter');
+    var body = document.getElementById(bodyId);
+    if (!body) return;
+    input.addEventListener('input', function () {
+      var q = (input.value || '').trim().toLowerCase();
+      body.querySelectorAll('tr[data-an-text]').forEach(function (row) {
+        var hay = row.getAttribute('data-an-text') || '';
+        row.classList.toggle('adm-an-row-hidden', q && hay.indexOf(q) === -1);
+      });
+    });
+  });
+
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll('[data-an-nav]'));
+  var sections = navLinks.map(function (a) {
+    return document.querySelector(a.getAttribute('href'));
+  }).filter(Boolean);
+
+  function setActive() {
+    var y = window.scrollY + 120;
+    var current = sections[0];
+    sections.forEach(function (sec) {
+      if (sec.offsetTop <= y) current = sec;
+    });
+    navLinks.forEach(function (a) {
+      a.classList.toggle('is-active', current && a.getAttribute('href') === '#' + current.id);
+    });
+  }
+  window.addEventListener('scroll', setActive, { passive: true });
+  setActive();
+})();
+</script>
+{% endblock %}

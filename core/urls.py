@@ -17,6 +17,12 @@ urlpatterns = [
 
     # Admission (pre-enrollment SIF drafts)
     path('admission/', admission_views.admission_dashboard, name='admission_dashboard'),
+    path('admission/analytics/', admission_views.admission_analytics, name='admission_analytics'),
+    path(
+        'admission/analytics/counts-excel/',
+        admission_views.admission_analytics_counts_excel,
+        name='admission_analytics_counts_excel',
+    ),
     path('admission/management/', admission_views.admission_management, name='admission_management'),
     path('admission/users/', admission_views.admission_manage_users, name='admission_manage_users'),
     path(
@@ -86,6 +92,16 @@ urlpatterns = [
         'admin/sif-bulk-import/fetch-marksheet/',
         views.admin_sif_bulk_fetch_marksheet,
         name='admin_sif_bulk_fetch_marksheet',
+    ),
+    path(
+        'admin/sif-bulk-import/fetch-less-attendance/',
+        views.admin_sif_bulk_fetch_less_attendance,
+        name='admin_sif_bulk_fetch_less_attendance',
+    ),
+    path(
+        'admin/sif-bulk-import/fetch-poor-result/',
+        views.admin_sif_bulk_fetch_poor_result,
+        name='admin_sif_bulk_fetch_poor_result',
     ),
     path(
         'admin/sif-bulk-import/upload-marksheet/',

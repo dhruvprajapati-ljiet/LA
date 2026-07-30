@@ -19998,6 +19998,126 @@ def admin_sif_bulk_fetch_marksheet(request):
 
 
 @login_required
+def admin_sif_bulk_fetch_less_attendance(request):
+    """Fetch Risk less-attendance call logs for an academic semester and save into SIF."""
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:admin_sif_bulk_import')
+
+    sem_choice = (request.POST.get('less_semester') or '').strip()
+    sem_roman = sif_less_attendance_excel_import.less_semester_choice_to_roman(sem_choice)
+    if not sem_roman:
+        messages.error(request, 'Select which SIF semester name (Sem-I … Sem-VIII) to write.')
+        return redirect('core:admin_sif_bulk_import')
+
+    allowed_academic_sems = _admin_sif_bulk_allowed_academic_semesters(request)
+    allowed_sem_ids = {s.id for s in allowed_academic_sems}
+    raw_academic_sem = (request.POST.get('academic_semester') or '').strip()
+    if not raw_academic_sem.isdigit() or int(raw_academic_sem) not in allowed_sem_ids:
+        messages.error(request, 'Select a valid academic semester from your admin scope.')
+        return redirect('core:admin_sif_bulk_import')
+    academic_sem_id = int(raw_academic_sem)
+    academic_sem = next((s for s in allowed_academic_sems if s.id == academic_sem_id), None)
+
+    students = list(
+        _admin_sif_import_students_queryset(request)
+        .filter(department__institute_semester_id=academic_sem_id)
+        .select_related('department', 'batch', 'mentor')
+    )
+    if not students:
+        messages.warning(
+            request,
+            f'No SIF-enabled students found in "{academic_sem}" for your admin scope.',
+        )
+        return redirect('core:admin_sif_bulk_import')
+
+    from core.sif_risk_sync import bulk_sync_less_attendance_to_sif
+
+    try:
+        updated, skipped = bulk_sync_less_attendance_to_sif(
+            students, sem_label_override=sem_roman
+        )
+    except OperationalError as exc:
+        msg = str(exc).lower()
+        if 'database is locked' in msg or 'database table is locked' in msg:
+            messages.error(
+                request,
+                'Database is busy with another write process. '
+                'Please retry in a few seconds after current imports/saves finish.',
+            )
+            return redirect('core:admin_sif_bulk_import')
+        raise
+
+    messages.success(
+        request,
+        f'Saved less-attendance calls to SIF (Sem-{sem_roman}) for "{academic_sem}": '
+        f'{updated} student(s) updated, {skipped} had no Risk call logs.',
+    )
+    return redirect('core:admin_sif_bulk_import')
+
+
+@login_required
+def admin_sif_bulk_fetch_poor_result(request):
+    """Fetch Risk poor-result call logs for an academic semester and save into SIF."""
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:admin_sif_bulk_import')
+
+    sem_choice = (request.POST.get('poor_semester') or '').strip()
+    sem_roman = sif_poor_result_excel_import.poor_semester_choice_to_roman(sem_choice)
+    if not sem_roman:
+        messages.error(request, 'Select which SIF semester name (Sem-I … Sem-VIII) to write.')
+        return redirect('core:admin_sif_bulk_import')
+
+    allowed_academic_sems = _admin_sif_bulk_allowed_academic_semesters(request)
+    allowed_sem_ids = {s.id for s in allowed_academic_sems}
+    raw_academic_sem = (request.POST.get('academic_semester') or '').strip()
+    if not raw_academic_sem.isdigit() or int(raw_academic_sem) not in allowed_sem_ids:
+        messages.error(request, 'Select a valid academic semester from your admin scope.')
+        return redirect('core:admin_sif_bulk_import')
+    academic_sem_id = int(raw_academic_sem)
+    academic_sem = next((s for s in allowed_academic_sems if s.id == academic_sem_id), None)
+
+    students = list(
+        _admin_sif_import_students_queryset(request)
+        .filter(department__institute_semester_id=academic_sem_id)
+        .select_related('department', 'batch', 'mentor')
+    )
+    if not students:
+        messages.warning(
+            request,
+            f'No SIF-enabled students found in "{academic_sem}" for your admin scope.',
+        )
+        return redirect('core:admin_sif_bulk_import')
+
+    from core.sif_risk_sync import bulk_sync_poor_marks_to_sif
+
+    try:
+        updated, skipped = bulk_sync_poor_marks_to_sif(
+            students, sem_label_override=sem_roman
+        )
+    except OperationalError as exc:
+        msg = str(exc).lower()
+        if 'database is locked' in msg or 'database table is locked' in msg:
+            messages.error(
+                request,
+                'Database is busy with another write process. '
+                'Please retry in a few seconds after current imports/saves finish.',
+            )
+            return redirect('core:admin_sif_bulk_import')
+        raise
+
+    messages.success(
+        request,
+        f'Saved poor-result calls to SIF (Sem-{sem_roman}) for "{academic_sem}": '
+        f'{updated} student(s) updated, {skipped} had no Risk call logs.',
+    )
+    return redirect('core:admin_sif_bulk_import')
+
+
+@login_required
 def admin_sif_bulk_upload_marksheet_excel(request):
     if not user_can_admin(request):
         return redirect('accounts:role_redirect')
