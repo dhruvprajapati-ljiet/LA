@@ -37,6 +37,61 @@ def portal_faculty_root(faculty):
     return faculty
 
 
+def find_existing_faculty_login_root(short_name: str, *, exclude_pk: int | None = None):
+    """
+    Find an existing Faculty row (any department/semester) that already has a portal login
+    for this short_name. Prefers username == short_name, then oldest root row.
+    """
+    from core.models import Faculty
+
+    sn = (short_name or '').strip()
+    if not sn:
+        return None
+    qs = (
+        Faculty.objects.filter(short_name__iexact=sn, user__isnull=False)
+        .select_related('user', 'department', 'portal_canonical')
+        .order_by('pk')
+    )
+    if exclude_pk:
+        qs = qs.exclude(pk=exclude_pk)
+    roots = []
+    for f in qs:
+        root = portal_faculty_root(f)
+        if root and root.user_id and root not in roots:
+            roots.append(root)
+    if not roots:
+        return None
+    sn_l = sn.lower()
+    for r in roots:
+        uname = (getattr(r.user, 'username', '') or '').strip().lower()
+        if uname == sn_l:
+            return r
+    return roots[0]
+
+
+def link_faculty_row_to_existing_login(faculty, root) -> bool:
+    """
+    Attach a department Faculty row to an existing login owner (no new User).
+    Sets portal_canonical and ensures multi-department membership on the root.
+    Returns True if linked.
+    """
+    from core.models import FacultyDepartmentMembership
+
+    if not faculty or not root or not root.user_id:
+        return False
+    if faculty.pk == root.pk:
+        return False
+    faculty.portal_canonical = root
+    faculty.user = None
+    faculty.save(update_fields=['portal_canonical', 'user'])
+    if faculty.department_id:
+        FacultyDepartmentMembership.objects.get_or_create(
+            faculty_id=root.pk,
+            department_id=faculty.department_id,
+        )
+    return True
+
+
 def _auto_merged_faculty_pks(faculty) -> set[int] | None:
     """
     When several ``Faculty`` rows share the same academic semester and short name, treat
@@ -168,21 +223,26 @@ def faculty_exam_eligible_departments_qs(faculty):
     )
 
 
-def get_faculty_sidebar_department(request):
-    """
-    Division shown in the navbar picker — used for Management sidebar toggles.
+def _pick_preferred_faculty_department(qs):
+    """Prefer a department whose academic semester has faculty portal active."""
+    if qs is None:
+        return None
+    active = qs.filter(institute_semester__faculty_portal_active=True).order_by(
+        '-institute_semester__sort_order', 'name'
+    ).first()
+    if active:
+        return active
+    return qs.order_by('-institute_semester__sort_order', 'name').first()
 
-    Unlike ``get_faculty_working_department``, this honours the faculty session
-    selection even when the academic semester portal is closed, so FY_1 toggles
-    apply when FY_1 is selected (not a fallback SY division).
+
+def _resolve_faculty_department_choice(request, qs):
     """
-    if not getattr(request, 'user', None) or not request.user.is_authenticated:
-        return None
-    faculty = getattr(request.user, 'faculty_profile', None)
-    if not faculty:
-        return None
-    qs = faculty_portal_member_departments_qs(faculty)
-    if not qs.exists():
+    Session selection wins when that department is in ``qs``.
+    If session is empty, default to an active-semester department and store it.
+    If session points to a dept outside ``qs`` (e.g. inactive while resolving
+    attendance-only qs), fall back for this call only — do not overwrite session.
+    """
+    if qs is None or not qs.exists():
         return None
     raw = request.session.get(SESSION_KEY_FACULTY_DEPARTMENT)
     if raw is not None:
@@ -194,12 +254,53 @@ def get_faculty_sidebar_department(request):
             d = qs.filter(pk=did).first()
             if d:
                 return d
-    root = portal_faculty_root(faculty)
-    if root.department_id:
-        d = qs.filter(pk=root.department_id).first()
-        if d:
-            return d
-    return qs.first()
+            # Keep session as-is (may be an inactive division chosen on purpose).
+            return _pick_preferred_faculty_department(qs)
+    preferred = _pick_preferred_faculty_department(qs)
+    if preferred:
+        request.session[SESSION_KEY_FACULTY_DEPARTMENT] = preferred.pk
+    return preferred
+
+
+def ensure_faculty_default_department_on_login(request, user=None) -> None:
+    """
+    After login: pick an active department/semester by default when the faculty
+    has multiple assignments. Inactive ones remain available in the dropdown.
+    """
+    user = user or getattr(request, 'user', None)
+    if not user or not getattr(user, 'is_authenticated', False):
+        return
+    from core.models import Faculty
+
+    faculty = getattr(user, 'faculty_profile', None)
+    if not faculty:
+        faculty = (
+            Faculty.objects.filter(user=user)
+            .select_related('department', 'department__institute_semester')
+            .first()
+        )
+    if not faculty:
+        return
+    qs = faculty_portal_member_departments_qs(faculty)
+    preferred = _pick_preferred_faculty_department(qs)
+    if preferred:
+        request.session[SESSION_KEY_FACULTY_DEPARTMENT] = preferred.pk
+
+
+def get_faculty_sidebar_department(request):
+    """
+    Division shown in the navbar picker — used for Management sidebar toggles.
+
+    Honours an explicit session selection (including inactive). When unset,
+    defaults to a department in an active academic semester.
+    """
+    if not getattr(request, 'user', None) or not request.user.is_authenticated:
+        return None
+    faculty = getattr(request.user, 'faculty_profile', None)
+    if not faculty:
+        return None
+    qs = faculty_portal_member_departments_qs(faculty)
+    return _resolve_faculty_department_choice(request, qs)
 
 
 def get_faculty_working_department(request):
@@ -210,24 +311,7 @@ def get_faculty_working_department(request):
     if not faculty:
         return None
     qs = faculty_accessible_departments_qs(faculty)
-    if not qs.exists():
-        return None
-    raw = request.session.get(SESSION_KEY_FACULTY_DEPARTMENT)
-    if raw is not None:
-        try:
-            did = int(raw)
-        except (TypeError, ValueError):
-            did = None
-        if did:
-            d = qs.filter(pk=did).first()
-            if d:
-                return d
-    root = portal_faculty_root(faculty)
-    if root.department_id:
-        d = qs.filter(pk=root.department_id).first()
-        if d:
-            return d
-    return qs.first()
+    return _resolve_faculty_department_choice(request, qs)
 
 
 def get_faculty_exam_context_department(request):
@@ -238,24 +322,7 @@ def get_faculty_exam_context_department(request):
     if not faculty:
         return None
     qs = faculty_exam_eligible_departments_qs(faculty)
-    if not qs.exists():
-        return None
-    raw = request.session.get(SESSION_KEY_FACULTY_DEPARTMENT)
-    if raw is not None:
-        try:
-            did = int(raw)
-        except (TypeError, ValueError):
-            did = None
-        if did:
-            d = qs.filter(pk=did).first()
-            if d:
-                return d
-    root = portal_faculty_root(faculty)
-    if root.department_id:
-        d = qs.filter(pk=root.department_id).first()
-        if d:
-            return d
-    return qs.first()
+    return _resolve_faculty_department_choice(request, qs)
 
 
 def faculty_has_department_access(faculty, dept) -> bool:

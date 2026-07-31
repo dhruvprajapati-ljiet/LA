@@ -208,7 +208,7 @@
         <div class="bulk-title"><i class="fas fa-calendar-day me-2 text-primary"></i>Calling date for all rows (this view)</div>
         <div class="bulk-hint mt-1">
             {% if mode == 'introduction' %}
-            Introduction call: optionally set one <strong>date</strong> (and duration in each row) for all students, then <strong>Apply to all</strong> for dates only â€” save each row you need.
+            Introduction call: optionally set one <strong>date</strong> (and duration in each row) for all students, then <strong>Apply to all</strong> for dates only — save each row you need. <strong>Save to SIF</strong> writes saved introduction calls into SIF page 5 (mentor introduction) on the Sem row matching this department’s Roman semester name (e.g. III → Sem-3).
             {% elif dual_attendance_mode and mode == 'marks' %}
             {% if admin_all_mentors_view %}Showing at-risk marks for <strong>all mentors</strong> in this department. {% endif %}
             <span class="risk-flag-badge risk-flag-badge--phase">Phase</span> = mark in {{ phase }} below <strong>{{ marks_dual_phase_threshold|floatformat:-2 }}</strong>.
@@ -232,29 +232,27 @@
         <button type="button" class="btn btn-sm btn-apply-bulk px-3 flex-shrink-0" id="riskBulkApplyDate" title="Copy this date into every student's Date of call field">
             Apply to all
         </button>
-        {% if mode != 'introduction' %}
-        {% if mode != 'attendance' or log_week_idx != None %}
+        {% if mode == 'introduction' or mode == 'daily' or mode == 'marks' or log_week_idx != None %}
         <form method="post" action="{% if is_admin_proxy %}{% url 'core:admin_risk_student_info_save_to_sif' %}{% else %}{% url 'core:faculty_risk_student_info_save_to_sif' %}{% endif %}" class="d-grid d-sm-inline-flex report-export-busy-on-submit"
               data-report-export-title="Saving to SIF…"
-              data-report-export-detail="Pushing saved logs into student SIF records. Please wait for the page to reload.">
+              data-report-export-detail="{% if mode == 'introduction' %}Pushing introduction calls into SIF page 5 (mentor details). Please wait for the page to reload.{% else %}Pushing saved logs into student SIF records. Please wait for the page to reload.{% endif %}">
             {% csrf_token %}
             {% if dual_attendance_mode %}<input type="hidden" name="from_dual" value="1">{% endif %}
             <input type="hidden" name="next_qs" value="{{ request.GET.urlencode }}">
             <input type="hidden" name="mode" value="{{ mode }}">
             {% if mode == 'daily' %}
             <input type="hidden" name="risk_date" value="{{ selected_risk_date|date:'Y-m-d' }}">
-            {% else %}
+            {% elif mode != 'introduction' %}
             <input type="hidden" name="phase" value="{{ phase }}">
             <input type="hidden" name="log_week_idx" value="{% if log_week_idx != None %}{{ log_week_idx }}{% endif %}">
             {% endif %}
             {% if is_admin_proxy and scope_faculty %}
             <input type="hidden" name="context_faculty_id" value="{{ scope_faculty.pk }}">
             {% endif %}
-            <button type="submit" class="btn btn-sm btn-success px-3 flex-shrink-0" title="Push saved logs to SIF less-attendance phone-call sheets">
+            <button type="submit" class="btn btn-sm btn-success px-3 flex-shrink-0" title="{% if mode == 'introduction' %}Push saved introduction calls to SIF page 5 mentor introduction (Sem row from Roman semester name){% else %}Push saved logs to SIF less-attendance phone-call sheets{% endif %}">
                 Save to SIF
             </button>
         </form>
-        {% endif %}
         {% endif %}
     </div>
 </div>

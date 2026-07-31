@@ -30,49 +30,67 @@
 </div>
 <div class="card admin-card overflow-hidden">
     {% if page_obj.paginator.count %}
-    <div class="card-body py-2 border-bottom small text-muted">
-        {{ page_obj.paginator.count }} student{{ page_obj.paginator.count|pluralize }}{% if search_q %} matching "{{ search_q }}"{% endif %}
+    <div class="card-body py-2 border-bottom small text-muted d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <span>{{ page_obj.paginator.count }} student{{ page_obj.paginator.count|pluralize }}{% if search_q %} matching "{{ search_q }}"{% endif %}</span>
+        <span id="student-selected-label" class="text-primary fw-semibold" style="display:none;">0 selected</span>
     </div>
     {% endif %}
-    <div class="table-responsive">
-        <table class="table table-hover mb-0">
-            <thead>
-                <tr>
-                    <th>Roll No</th>
-                    <th>Name</th>
-                    <th>Merit No</th>
-                    <th>Enrollment No</th>
-                    <th>Branch</th>
-                    <th>Batch</th>
-                    <th>Mentor</th>
-                    <th>Student Phone</th>
-                    <th>Parents Contact</th>
-                    <th class="text-end" style="width: 100px;">Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for s in students %}
-                <tr>
-                    <td class="fw-medium">{{ s.roll_no }}</td>
-                    <td>{{ s.name }}</td>
-                    <td class="text-secondary font-monospace small">{{ s.merit_number|default:"—" }}</td>
-                    <td class="text-secondary">{{ s.enrollment_no|default:"—" }}</td>
-                    <td class="text-secondary">{{ s.branch|default:"—" }}</td>
-                    <td class="text-secondary">{{ s.batch.name }}</td>
-                    <td class="text-secondary">{{ s.mentor.full_name|default:"" }}{% if s.mentor %} ({{ s.mentor.short_name }}){% else %}—{% endif %}</td>
-                    <td class="text-secondary">{{ s.student_phone_number|default:"—" }}</td>
-                    <td class="text-secondary">{{ s.parents_contact_number|default:"—" }}</td>
-                    <td class="text-end">
-                        <a href="{% url 'core:student_edit' s.pk %}" class="btn btn-sm btn-outline-primary me-1" title="Edit"><i class="fas fa-edit"></i></a>
-                        <a href="{% url 'core:student_delete' s.pk %}" class="btn btn-sm btn-outline-danger" title="Delete" onclick="return confirm('Delete student &quot;{{ s.name }}&quot; (Roll {{ s.roll_no }})? This cannot be undone.');"><i class="fas fa-trash-alt"></i></a>
-                    </td>
-                </tr>
-                {% empty %}
-                <tr><td colspan="10" class="text-center text-secondary py-5">No students. Add student, upload CSV, or adjust search.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+    <form method="post" action="{% url 'core:student_bulk_delete' %}" id="student-bulk-form">
+        {% csrf_token %}
+        <div class="px-3 py-2 border-bottom bg-light d-flex flex-wrap align-items-center gap-2" id="student-bulk-bar" style="display:none !important;">
+            <button type="submit" class="btn btn-sm btn-danger" id="student-bulk-delete-btn" disabled
+                    onclick="return confirm('Delete the selected student(s)? This cannot be undone.');">
+                <i class="fas fa-trash-alt me-1"></i>Delete selected
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="student-clear-selection">Clear selection</button>
+            <span class="small text-muted">Select all applies to students on this page only.</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th style="width: 2.5rem;" class="text-center">
+                            <input type="checkbox" class="form-check-input" id="student-select-all" title="Select all on this page" {% if not students %}disabled{% endif %}>
+                        </th>
+                        <th>Roll No</th>
+                        <th>Name</th>
+                        <th>Merit No</th>
+                        <th>Enrollment No</th>
+                        <th>Branch</th>
+                        <th>Batch</th>
+                        <th>Mentor</th>
+                        <th>Student Phone</th>
+                        <th>Parents Contact</th>
+                        <th class="text-end" style="width: 100px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for s in students %}
+                    <tr>
+                        <td class="text-center">
+                            <input type="checkbox" class="form-check-input student-row-check" name="student_ids" value="{{ s.pk }}" aria-label="Select {{ s.roll_no }}">
+                        </td>
+                        <td class="fw-medium">{{ s.roll_no }}</td>
+                        <td>{{ s.name }}</td>
+                        <td class="text-secondary font-monospace small">{{ s.merit_number|default:"—" }}</td>
+                        <td class="text-secondary">{{ s.enrollment_no|default:"—" }}</td>
+                        <td class="text-secondary">{{ s.branch|default:"—" }}</td>
+                        <td class="text-secondary">{{ s.batch.name }}</td>
+                        <td class="text-secondary">{{ s.mentor.full_name|default:"" }}{% if s.mentor %} ({{ s.mentor.short_name }}){% else %}—{% endif %}</td>
+                        <td class="text-secondary">{{ s.student_phone_number|default:"—" }}</td>
+                        <td class="text-secondary">{{ s.parents_contact_number|default:"—" }}</td>
+                        <td class="text-end">
+                            <a href="{% url 'core:student_edit' s.pk %}" class="btn btn-sm btn-outline-primary me-1" title="Edit"><i class="fas fa-edit"></i></a>
+                            <a href="{% url 'core:student_delete' s.pk %}" class="btn btn-sm btn-outline-danger" title="Delete" onclick="return confirm('Delete student &quot;{{ s.name }}&quot; (Roll {{ s.roll_no }})? This cannot be undone.');"><i class="fas fa-trash-alt"></i></a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="11" class="text-center text-secondary py-5">No students. Add student, upload CSV, or adjust search.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </form>
     {% if page_obj.has_other_pages %}
     <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2">
         <span class="small text-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
@@ -118,4 +136,57 @@
         </div>
     </div>
 </div>
+<script>
+(function () {
+  var selectAll = document.getElementById('student-select-all');
+  var checks = Array.prototype.slice.call(document.querySelectorAll('.student-row-check'));
+  var bar = document.getElementById('student-bulk-bar');
+  var btn = document.getElementById('student-bulk-delete-btn');
+  var label = document.getElementById('student-selected-label');
+  var clearBtn = document.getElementById('student-clear-selection');
+  if (!selectAll || !checks.length) return;
+
+  function selectedCount() {
+    return checks.filter(function (c) { return c.checked; }).length;
+  }
+
+  function syncUI() {
+    var n = selectedCount();
+    var allOn = n === checks.length && checks.length > 0;
+    selectAll.checked = allOn;
+    selectAll.indeterminate = n > 0 && !allOn;
+    if (bar) {
+      if (n > 0) {
+        bar.style.setProperty('display', 'flex', 'important');
+      } else {
+        bar.style.setProperty('display', 'none', 'important');
+      }
+    }
+    if (btn) btn.disabled = n === 0;
+    if (label) {
+      if (n > 0) {
+        label.style.display = '';
+        label.textContent = n + ' selected';
+      } else {
+        label.style.display = 'none';
+      }
+    }
+  }
+
+  selectAll.addEventListener('change', function () {
+    checks.forEach(function (c) { c.checked = selectAll.checked; });
+    syncUI();
+  });
+  checks.forEach(function (c) {
+    c.addEventListener('change', syncUI);
+  });
+  if (clearBtn) {
+    clearBtn.addEventListener('click', function () {
+      checks.forEach(function (c) { c.checked = false; });
+      syncUI();
+    });
+  }
+  syncUI();
+})();
+</script>
 {% endblock %}

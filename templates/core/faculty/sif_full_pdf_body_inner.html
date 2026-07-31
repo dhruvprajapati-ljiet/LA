@@ -77,6 +77,22 @@
             <col class="sif-pdf-col-label-print">
             <col class="sif-pdf-col-value-print">
         </colgroup>
+        {% elif block.sif_layout_preset == 'mentor' %}
+        {# Page 5 mentor details: 12 Excel columns spanning full landscape width #}
+        <colgroup>
+            <col class="sif-pdf-col-mentor-sem">
+            <col class="sif-pdf-col-mentor-div">
+            <col class="sif-pdf-col-mentor-star">
+            <col class="sif-pdf-col-mentor-roll">
+            <col class="sif-pdf-col-mentor-hod">
+            <col class="sif-pdf-col-mentor-name">
+            <col class="sif-pdf-col-mentor-phone">
+            <col class="sif-pdf-col-mentor-date">
+            <col class="sif-pdf-col-mentor-time">
+            <col class="sif-pdf-col-mentor-rel">
+            <col class="sif-pdf-col-mentor-remarks">
+            <col class="sif-pdf-col-mentor-sign">
+        </colgroup>
         {% elif block.sif_layout_preset == 'home_visit_form' %}
         <colgroup>
             <col class="sif-pdf-col-hv-sr">

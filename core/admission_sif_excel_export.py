@@ -129,16 +129,13 @@ ADMISSION_META_EXPORT_HEADERS = ('Date', 'Time', 'Faculty name')
 
 def admission_draft_fill_meta(draft: object) -> tuple[str, str, str]:
     """
-    Date / time / faculty as shown on the admission History table.
-    Approved drafts use approved_at when set; otherwise updated_at (SIF last filled).
+    Date / time / faculty for Download Excel and Extra information Excel.
+    Date and time are when the SIF draft was created (not approved / last saved).
     """
     from django.utils import timezone as dj_tz
 
     faculty = str(getattr(draft, 'faculty_name', None) or '').strip()
-    is_approved = bool(getattr(draft, 'is_approved', False))
-    approved_at = getattr(draft, 'approved_at', None)
-    updated_at = getattr(draft, 'updated_at', None)
-    when = approved_at if (is_approved and approved_at) else updated_at
+    when = getattr(draft, 'created_at', None)
     if when is None:
         return '', '', faculty
     if dj_tz.is_aware(when):

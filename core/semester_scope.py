@@ -84,7 +84,7 @@ def can_set_sif_unlock_password(request) -> bool:
 
 
 def get_active_institute_semester(request):
-    """Semester for multi-department admins; persisted in session. Defaults to latest by sort_order."""
+    """Semester for multi-department admins; persisted in session. Defaults to portal-active, else latest."""
     from core.models import InstituteSemester
 
     if not request.user.is_authenticated:
@@ -98,7 +98,14 @@ def get_active_institute_semester(request):
         sem = InstituteSemester.objects.filter(pk=sid).first()
         if sem:
             return sem
-    sem = InstituteSemester.objects.order_by('-sort_order', '-pk').first()
+    # Prefer a semester with faculty portal open (active), then highest sort_order.
+    sem = (
+        InstituteSemester.objects.filter(faculty_portal_active=True)
+        .order_by('-sort_order', '-pk')
+        .first()
+    )
+    if not sem:
+        sem = InstituteSemester.objects.order_by('-sort_order', '-pk').first()
     if sem:
         request.session[SESSION_KEY_ACTIVE_INSTITUTE_SEMESTER] = sem.pk
     return sem

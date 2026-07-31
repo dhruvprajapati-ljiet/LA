@@ -35,11 +35,8 @@ def draft_faculty_label(draft: object) -> str:
 
 
 def draft_fill_date(draft: object) -> date | None:
-    """Calendar day matching History DATE column (approved_at or updated_at)."""
-    is_approved = bool(getattr(draft, 'is_approved', False))
-    approved_at = getattr(draft, 'approved_at', None)
-    updated_at = getattr(draft, 'updated_at', None)
-    when = approved_at if (is_approved and approved_at) else updated_at
+    """Calendar day of SIF draft creation (same as Excel Date column)."""
+    when = getattr(draft, 'created_at', None)
     if when is None:
         return None
     if isinstance(when, datetime):
@@ -69,7 +66,7 @@ def filter_admission_drafts_for_analytics(
     date_from: str = '',
     date_to: str = '',
 ) -> list[Any]:
-    """Filter drafts by Engineering Branch, faculty name, and/or fill-date range."""
+    """Filter drafts by Engineering Branch, faculty name, and/or SIF created-date range."""
     branch_q = (branch or '').strip()
     faculty_q = (faculty or '').strip()
     d_from = _parse_ymd(date_from)
@@ -324,7 +321,7 @@ def admission_analytics_counts_excel_bytes(
             'Date wise',
             'Date',
             list(stats.get('date_buckets') or []),
-            'SIF fill date (History date)',
+            'SIF created date',
         ),
     ]
 

@@ -1,5 +1,5 @@
 """
-Mirror Risk student info contact logs into SIF phone-call sheets after Save.
+Mirror Risk student info contact logs into SIF sheets after Save.
 
 Attendance: distributes week-wise logs in global-week order across all
 "Phone Call for Less attd" sections (same layout as Fetch from DB, but all pages).
@@ -7,6 +7,9 @@ Attendance: distributes week-wise logs in global-week order across all
 Marks: distributes phase/subject logs across "Phone Call for Poor" / poor-result
 sections. Prefer workbook positions 26–29 and 31–34 (nav page numbers): each band is
 T1…T4; two bands give two sheets per phase for overflow rows.
+
+Introduction call: writes into SIF page 5 mentor details (Sem-N row from Roman
+department semester_name I→Sem-1 … VIII→Sem-8).
 """
 
 from __future__ import annotations
@@ -225,6 +228,85 @@ def _set_sif_sem_column(
     out[key] = sem_label
 
 
+SIF_MENTOR_DETAILS_SECTION_KEY = '5_5_mentor_details_u'
+
+# Sem-1 → Excel row R4 … Sem-8 → R11 on mentor details sheet.
+_MENTOR_INTRO_SEM_ROW = {n: n + 3 for n in range(1, 9)}
+_ROMAN_TO_SEM_NUM = {
+    'I': 1,
+    'II': 2,
+    'III': 3,
+    'IV': 4,
+    'V': 5,
+    'VI': 6,
+    'VII': 7,
+    'VIII': 8,
+}
+
+
+def semester_label_to_sem_number(raw: str) -> int | None:
+    """
+    Map departmental admin semester_name (I…VIII, Sem-3, 3, …) to Sem-1…8.
+    Used to pick the mentor-introduction row on SIF page 5.
+    """
+    t = (raw or '').strip().upper()
+    if not t:
+        return None
+    compact = re.sub(r'[\s_\-]+', '', t)
+    if compact in _ROMAN_TO_SEM_NUM:
+        return _ROMAN_TO_SEM_NUM[compact]
+    if compact.isdigit():
+        n = int(compact)
+        return n if 1 <= n <= 8 else None
+    m = re.match(r'^SEM([IVX]+|\d+)$', compact)
+    if m:
+        tok = m.group(1)
+        if tok.isdigit():
+            n = int(tok)
+            return n if 1 <= n <= 8 else None
+        return _ROMAN_TO_SEM_NUM.get(tok)
+    # Free text ending with roman / digit (e.g. "SY III")
+    m2 = re.search(r'(?:SEM)?([IVX]{1,4}|\d+)\s*$', t)
+    if m2:
+        tok = m2.group(1)
+        if tok.isdigit():
+            n = int(tok)
+            return n if 1 <= n <= 8 else None
+        return _ROMAN_TO_SEM_NUM.get(tok)
+    return None
+
+
+def mentor_intro_excel_row_for_department(dept: Department) -> int | None:
+    """Excel row number on page 5 for this department's Roman semester, or None."""
+    label = sif_semester_name_for_department(dept)
+    n = semester_label_to_sem_number(label)
+    if not n:
+        return None
+    return _MENTOR_INTRO_SEM_ROW.get(n)
+
+
+def _format_mentor_intro_time_duration(lg: RiskStudentMentorLog) -> str:
+    """SIF time column: start (+ end from duration) and minutes, e.g. 11:00 AM TO 11:30 AM (30 Min)."""
+    from datetime import timedelta
+
+    start = lg.call_time
+    mins = lg.duration_minutes
+    if start is None and mins is None:
+        return ''
+    if start is None:
+        return f'({int(mins)} Min)' if mins is not None else ''
+
+    def _ampm(t) -> str:
+        return t.strftime('%I:%M %p').lstrip('0')
+
+    start_s = _ampm(start)
+    if mins is None or mins <= 0:
+        return start_s
+    end_dt = datetime.combine(date.today(), start) + timedelta(minutes=int(mins))
+    end_s = _ampm(end_dt.time())
+    return f'{start_s} TO {end_s} ({int(mins)} Min)'
+
+
 def sync_sif_from_risk_save(
     student: Student,
     dept: Department,
@@ -279,7 +361,105 @@ def sync_sif_from_risk_save(
             phase_filter=phase,
             sem_label_override=sem_label_override,
         )
+    if kind == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
+        return _sync_mentor_introduction_call(
+            student,
+            dept,
+            faculty,
+            sections,
+        )
     return False
+
+
+def _sync_mentor_introduction_call(
+    student: Student,
+    dept: Department,
+    faculty: Faculty | None,
+    sections: list[dict],
+) -> bool:
+    """
+    Push mentorship introduction call into SIF page 5 (mentor details) Sem-N row.
+    Sem row comes from departmental admin semester_name (Roman I→Sem-1 … VIII→Sem-8).
+    """
+    sec = next((s for s in sections if s.get('key') == SIF_MENTOR_DETAILS_SECTION_KEY), None)
+    if not sec:
+        return False
+
+    row_num = mentor_intro_excel_row_for_department(dept)
+    if not row_num:
+        return False
+
+    lg = (
+        RiskStudentMentorLog.objects.filter(
+            student=student,
+            department=dept,
+            kind=RiskStudentMentorLog.KIND_INTRODUCTION_CALL,
+            phase=RiskStudentMentorLog.PHASE_INTRODUCTION_CALL,
+        )
+        .order_by('-updated_at')
+        .first()
+    )
+    if not lg:
+        return False
+
+    mentor = _faculty_for_student_sync(student, faculty) or faculty
+    mentor_short = ''
+    mentor_contact = ''
+    if mentor:
+        mentor_short = (mentor.short_name or mentor.full_name or '').strip()
+        mentor_contact = (mentor.mobile_no or '').strip()
+
+    division = ''
+    if getattr(student, 'batch', None):
+        division = (student.batch.name or '').strip()
+    elif getattr(student, 'batch_id', None):
+        from core.models import Batch
+
+        b = Batch.objects.filter(pk=student.batch_id).only('name').first()
+        division = (b.name or '').strip() if b else ''
+
+    editable_keys = set(sec.get('editable_keys') or [])
+    rec = StudentSifRecord.objects.filter(
+        student=student, section_key=SIF_MENTOR_DETAILS_SECTION_KEY
+    ).first()
+    out = dict(rec.payload) if rec and isinstance(rec.payload, dict) else {}
+
+    def set_cell(r: int, c: int, val) -> None:
+        key = f'R{r}C{c}'
+        if key in editable_keys:
+            out[key] = '' if val is None else str(val)
+
+    discuss = (lg.contact_person or '').strip().upper()
+    remarks = (lg.remarks or '').strip()
+    date_s = lg.call_date.strftime('%d-%m-%Y') if lg.call_date else ''
+    time_s = _format_mentor_intro_time_duration(lg)
+
+    # C2 Division · C3 Star/Non-Star · C4 Roll · C5 HOD · C6 Mentor · C7 Contact
+    # C8 Date · C9 Time & duration · C10 Discussed with · C11 Parent remarks · C12 Mentor sign
+    set_cell(row_num, 2, division)
+    set_cell(row_num, 3, 'NA')
+    set_cell(row_num, 4, (student.roll_no or '').strip())
+    set_cell(row_num, 5, '')
+    set_cell(row_num, 6, mentor_short)
+    set_cell(row_num, 7, mentor_contact)
+    set_cell(row_num, 8, date_s)
+    set_cell(row_num, 9, time_s)
+    set_cell(row_num, 10, discuss)
+    set_cell(row_num, 11, remarks)
+    set_cell(row_num, 12, mentor_short)
+
+    with transaction.atomic():
+        student_sif_record_update_or_create_retry(
+            student=student,
+            section_key=SIF_MENTOR_DETAILS_SECTION_KEY,
+            defaults={
+                'department': dept,
+                'section_label': sec.get('label') or '5 MENTOR DETAILS U',
+                'payload': out,
+                'updated_by': mentor or faculty,
+            },
+        )
+    return True
 
 
 def _faculty_for_student_sync(student: Student, fallback: Faculty | None = None) -> Faculty | None:

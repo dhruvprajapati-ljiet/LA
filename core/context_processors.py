@@ -124,6 +124,7 @@ def sidebar_links(request):
                     'student_add',
                     'student_edit',
                     'student_delete',
+                    'student_bulk_delete',
                     'student_upload',
                     'schedule_list',
                     'schedule_add',

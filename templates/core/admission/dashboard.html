@@ -136,7 +136,7 @@
                         </td>
                         <td class="small text-muted">{{ d.faculty_name|default:"—" }}</td>
                         <td class="small text-muted" style="color:#64748b;">
-                            {% if item.approval_state == 'approved' and d.approved_at %}{{ d.approved_at|date:"d M Y, H:i" }}{% else %}{{ d.updated_at|date:"d M Y, H:i" }}{% endif %}
+                            {{ d.created_at|date:"d M Y, H:i" }}
                         </td>
                         <td class="text-center">
                             {% if item.approval_state == 'approved' %}

@@ -1208,14 +1208,44 @@ TEXT BLOCK
  * project_seminar / internship / placement keep their existing colgroup
  * (declared earlier in the colgroup branch). */
 
+/*
+ * Mentor Details (page 5): force full landscape width + explicit 12-col % widths.
+ * Without a colgroup, content-sized columns left large empty side margins in web view.
+ */
+.sif-pdf-sec--preset-mentor .sif-pdf-fixed-grid-clip,
+.sif-pdf-sec--preset-mentor .sif-pdf-table,
+.sif-pdf-section.sif-pdf-sec--preset-mentor.sif-pdf-sec--form-fit .sif-pdf-table {
+    width: 100% !important;
+    min-width: 100% !important;
+    max-width: 100% !important;
+    table-layout: fixed !important;
+}
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-sem { width: 6.5%; }
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-div { width: 7%; }
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-star { width: 7%; }
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-roll { width: 5%; }
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-hod { width: 7%; }
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-name { width: 8%; }
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-phone { width: 8%; }
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-date { width: 8%; }
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-time { width: 14%; }
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-rel { width: 9%; }
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-remarks { width: 12.5%; }
+.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-sign { width: 8%; }
+
 .sif-pdf-sec--preset-mentor .sif-pdf-table tr > td:first-child {
     width: auto !important;
-    min-width: 32mm !important;
-    max-width: 55mm !important;
+    min-width: 0 !important;
+    max-width: none !important;
     white-space: normal !important;
     font-size: inherit !important;
     padding: 0.8mm 1mm !important;
     text-align: center !important;
+}
+.sif-pdf-sec--preset-mentor .sif-pdf-table td {
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    min-width: 0 !important;
 }
 /* Mentor Details: discourage an orphan footer page when row filler was too aggressive. */
 .sif-pdf-section.sif-pdf-sec--preset-mentor.sif-pdf-sec--form-fit {
@@ -1274,8 +1304,8 @@ TEXT BLOCK
     line-height: 1.05 !important;
 }
 .sif-pdf-section.sif-pdf-sec--preset-mentor.sif-pdf-sec--form-fit .sif-pdf-table tr > td:first-child {
-    min-width: 16mm !important;
-    max-width: 36mm !important;
+    min-width: 0 !important;
+    max-width: none !important;
     padding: 0.55mm 0.45mm !important;
 }
 .sif-pdf-sec--preset-hostel_grid .sif-pdf-table tr > td:first-child {

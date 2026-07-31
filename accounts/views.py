@@ -39,6 +39,12 @@ def login_view(request):
         if user is not None:
             login(request, user)
             request.session.pop(_LOGOUT_RETURN_SESSION_KEY, None)
+            try:
+                from core.faculty_scope import ensure_faculty_default_department_on_login
+
+                ensure_faculty_default_department_on_login(request, user)
+            except Exception:
+                pass
             return redirect('accounts:role_redirect')
         messages.error(request, 'Invalid username or password.')
     return render(request, 'accounts/login.html')

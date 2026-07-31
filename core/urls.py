@@ -251,6 +251,7 @@ urlpatterns = [
     path('admin/students/add/', views.student_add, name='student_add'),
     path('admin/students/<int:pk>/edit/', views.student_edit, name='student_edit'),
     path('admin/students/<int:pk>/delete/', views.student_delete, name='student_delete'),
+    path('admin/students/bulk-delete/', views.student_bulk_delete, name='student_bulk_delete'),
     path('admin/students/upload/', views.student_upload, name='student_upload'),
     path('admin/schedule/', views.schedule_list, name='schedule_list'),
     path('admin/schedule/add/', views.schedule_add, name='schedule_add'),

@@ -314,14 +314,15 @@
         }
 
         /*
-         * Mentor sheet: many columns. xhtml2pdf wraps EVERY <td> in KeepInFrame default mode "shrink",
-         * which squishes the whole grid into one vertical strip. Force overflow on table + cells.
+         * Mentor sheet: many columns. Force full page width + fixed layout so the grid
+         * fills A4 (portrait admission / first-five) instead of shrinking to content.
          */
         table.sif.sif-print-mentor {
             font-size: 6.5pt;
-            width: 100%;
-            max-width: 100%;
-            table-layout: auto;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-width: 100% !important;
+            table-layout: fixed !important;
             -pdf-keep-in-frame-mode: overflow;
             page-break-inside: avoid;
         }
@@ -331,6 +332,8 @@
             vertical-align: top;
             white-space: normal;
             word-break: break-word;
+            overflow-wrap: anywhere;
+            min-width: 0;
             -pdf-keep-in-frame-mode: overflow;
         }
 

@@ -75,10 +75,11 @@
     }
     .sif-web-view-land-wrap {
         background: #94a3b8;
-        padding: 1rem 0.5rem 3rem;
+        padding: 1rem 0.75rem 3rem;
     }
     .sif-web-view-land-inner {
-        max-width: 297mm;
+        /* Wider than A4 so page-5 mentor (12 cols) can use the screen; other sheets stay 297mm. */
+        max-width: min(96vw, 1600px);
         margin: 0 auto;
         background: transparent;
         box-shadow: none;
@@ -101,6 +102,7 @@
         }
         .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section {
             width: 297mm;
+            max-width: 100%;
             min-height: 210mm;
             padding: 4px 6px 10px;
             box-sizing: border-box;
@@ -112,6 +114,71 @@
         .sif-full-web-view .sif-web-view-portrait-inner .block:last-child,
         .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section:last-child {
             margin-bottom: 0;
+        }
+        /*
+         * Page 5 mentor details: break out of A4 landscape card and use the full view width
+         * so the 12-column grid is readable (headers stop crushing into tall wrapped stacks).
+         */
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor {
+            width: 100% !important;
+            max-width: 100% !important;
+            min-height: 0 !important;
+            padding: 10px 12px 14px !important;
+            box-sizing: border-box;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor > h2 {
+            margin-bottom: 8px !important;
+            font-size: 1.05rem !important;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-fixed-grid-clip,
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table {
+            width: 100% !important;
+            min-width: 100% !important;
+            max-width: 100% !important;
+            table-layout: fixed !important;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-sem { width: 5.5% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-div { width: 7% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-star { width: 6.5% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-roll { width: 4.5% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-hod { width: 6.5% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-name { width: 8% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-phone { width: 8% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-date { width: 7.5% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-time { width: 15% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-rel { width: 10% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-remarks { width: 14% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table col.sif-pdf-col-mentor-sign { width: 7.5% !important; }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table td {
+            word-break: break-word;
+            overflow-wrap: anywhere;
+            vertical-align: middle;
+            padding: 6px 5px !important;
+            font-size: 0.78rem !important;
+            line-height: 1.3 !important;
+            height: auto !important;
+            min-height: 0 !important;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table tr.sif-excel-row--title td {
+            padding: 8px 6px !important;
+            font-size: 0.85rem !important;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table tr.sif-excel-row--colhead td {
+            font-size: 0.68rem !important;
+            line-height: 1.25 !important;
+            padding: 6px 4px !important;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table .sif-pdf-chip {
+            font-size: inherit !important;
+            line-height: inherit !important;
+            min-height: 0 !important;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table tr.sif-excel-row--data td {
+            min-height: 2.1rem;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor .sif-pdf-table tr.sif-excel-row--footer td {
+            padding: 8px 6px !important;
+            font-size: 0.8rem !important;
         }
         /* Semester color coding (row-level): Sem-1..Sem-8 / I..VIII. */
         .sif-full-web-view tr.sif-sem-row[data-sem="1"] > td { background: #dbeafe !important; }

@@ -672,6 +672,7 @@ _ADMISSION_EXCEL_ONLY_FIELDS = (
     'faculty_name',
     'is_approved',
     'approved_at',
+    'created_at',
     'updated_at',
 )
 
@@ -1673,7 +1674,7 @@ def admission_analytics_counts_excel(request):
     stats = build_admission_analytics(drafts)
     latest_updated = qs.aggregate(last=Max('updated_at')).get('last')
     latest_ts = int(latest_updated.timestamp()) if latest_updated else 0
-    cache_key = f'adm_excel_an_counts:v1:ay:{getattr(ay, "id", 0)}:ts:{latest_ts}'
+    cache_key = f'adm_excel_an_counts:v2:ay:{getattr(ay, "id", 0)}:ts:{latest_ts}'
     data = cache.get(cache_key)
     if not isinstance(data, (bytes, bytearray)):
         data = admission_analytics_counts_excel_bytes(
@@ -1708,7 +1709,7 @@ def admission_drafts_excel_export(request):
     latest_updated = base_qs.aggregate(last=Max('updated_at')).get('last')
     latest_ts = int(latest_updated.timestamp()) if latest_updated else 0
     cache_key = (
-        f'adm_excel_sif:v3:ay:{getattr(ay, "id", 0)}:{filter_suffix}:ts:{latest_ts}'
+        f'adm_excel_sif:v4:ay:{getattr(ay, "id", 0)}:{filter_suffix}:ts:{latest_ts}'
     )
     data = cache.get(cache_key)
     if not isinstance(data, (bytes, bytearray)):
@@ -1750,7 +1751,7 @@ def admission_extra_information_excel_export(request):
     latest_updated = base_qs.aggregate(last=Max('updated_at')).get('last')
     latest_ts = int(latest_updated.timestamp()) if latest_updated else 0
     cache_key = (
-        f'adm_excel_extra:v3:ay:{getattr(ay, "id", 0)}:{filter_suffix}:ts:{latest_ts}'
+        f'adm_excel_extra:v4:ay:{getattr(ay, "id", 0)}:{filter_suffix}:ts:{latest_ts}'
     )
     data = cache.get(cache_key)
     if not isinstance(data, (bytes, bytearray)):

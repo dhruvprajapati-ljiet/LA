@@ -3762,6 +3762,8 @@ def faculty_generate_credentials(request):
         messages.error(request, 'Select a department first from Dashboard.')
         return redirect('core:admin_dashboard')
 
+    from core.faculty_scope import find_existing_faculty_login_root, link_faculty_row_to_existing_login
+
     if request.method == 'POST':
         if request.POST.get('action') in ('reset_passwords', 'reset_and_send_email'):
             faculties_with_user = Faculty.objects.filter(department=dept, user__isnull=False).select_related('user').order_by('short_name')
@@ -3780,6 +3782,8 @@ def faculty_generate_credentials(request):
                     'username': faculty.user.username,
                     'password': password,
                     'email': (faculty.email or getattr(faculty.user, 'email', '') or '').strip(),
+                    'status': 'password_reset',
+                    'note': 'New password generated',
                 })
             cred_dir = os.path.join(settings.MEDIA_ROOT, 'credentials')
             os.makedirs(cred_dir, exist_ok=True)
@@ -3788,7 +3792,19 @@ def faculty_generate_credentials(request):
             filename = f'faculty_credentials_reset_{safe_dept}_{timestamp}.csv'
             filepath = os.path.join(cred_dir, filename)
             with open(filepath, 'w', newline='', encoding='utf-8') as f:
-                w = csv.DictWriter(f, fieldnames=['department', 'full_name', 'short_name', 'username', 'password', 'email'])
+                w = csv.DictWriter(
+                    f,
+                    fieldnames=[
+                        'department',
+                        'full_name',
+                        'short_name',
+                        'username',
+                        'password',
+                        'email',
+                        'status',
+                        'note',
+                    ],
+                )
                 w.writeheader()
                 w.writerows(rows)
             if request.POST.get('action') == 'reset_and_send_email':
@@ -3830,13 +3846,53 @@ def faculty_generate_credentials(request):
             request.session['credentials_type'] = 'faculty'
             return redirect('core:credentials_result')
 
-        faculties_without_user = Faculty.objects.filter(department=dept, user__isnull=True).order_by('short_name')
+        # Faculty rows in this dept that do not own a login yet (may already be linked).
+        faculties_without_user = (
+            Faculty.objects.filter(department=dept, user__isnull=True)
+            .select_related('portal_canonical', 'portal_canonical__user')
+            .order_by('short_name')
+        )
         if not faculties_without_user.exists():
             messages.warning(request, 'All faculties in this department already have login credentials.')
             return redirect('core:generate_credentials_choice')
 
         rows = []
+        n_new = 0
+        n_linked = 0
         for faculty in faculties_without_user:
+            # Already linked to another login — ensure membership and report existing username.
+            if faculty.portal_canonical_id and faculty.portal_canonical and faculty.portal_canonical.user_id:
+                root = faculty.portal_canonical
+                link_faculty_row_to_existing_login(faculty, root)  # refresh membership
+                n_linked += 1
+                rows.append({
+                    'department': dept.name,
+                    'full_name': faculty.full_name,
+                    'short_name': faculty.short_name,
+                    'username': root.user.username,
+                    'password': '(existing — unchanged)',
+                    'email': (faculty.email or getattr(root.user, 'email', '') or '').strip(),
+                    'status': 'linked_existing',
+                    'note': 'Already linked; same login, new department/semester assigned',
+                })
+                continue
+
+            root = find_existing_faculty_login_root(faculty.short_name, exclude_pk=faculty.pk)
+            if root and root.user_id:
+                link_faculty_row_to_existing_login(faculty, root)
+                n_linked += 1
+                rows.append({
+                    'department': dept.name,
+                    'full_name': faculty.full_name,
+                    'short_name': faculty.short_name,
+                    'username': root.user.username,
+                    'password': '(existing — unchanged)',
+                    'email': (faculty.email or getattr(root.user, 'email', '') or '').strip(),
+                    'status': 'linked_existing',
+                    'note': 'Reused existing login from other department/semester',
+                })
+                continue
+
             base_username = (faculty.short_name or 'f').strip().lower()
             base_username = re.sub(r'[^\w]', '', base_username)[:30] or 'f'
             username = base_username
@@ -3847,8 +3903,10 @@ def faculty_generate_credentials(request):
             password = str(random.randint(0, 9999)).zfill(4)
             user = User.objects.create_user(username=username, password=password)
             faculty.user = user
+            faculty.portal_canonical = None
             faculty.save()
             UserRole.objects.get_or_create(user=user, defaults={'role': 'faculty'})
+            n_new += 1
             rows.append({
                 'department': dept.name,
                 'full_name': faculty.full_name,
@@ -3856,6 +3914,8 @@ def faculty_generate_credentials(request):
                 'username': username,
                 'password': password,
                 'email': faculty.email or '',
+                'status': 'new',
+                'note': 'New login created',
             })
 
         cred_dir = os.path.join(settings.MEDIA_ROOT, 'credentials')
@@ -3866,19 +3926,47 @@ def faculty_generate_credentials(request):
         filepath = os.path.join(cred_dir, filename)
 
         with open(filepath, 'w', newline='', encoding='utf-8') as f:
-            w = csv.DictWriter(f, fieldnames=['department', 'full_name', 'short_name', 'username', 'password', 'email'])
+            w = csv.DictWriter(
+                f,
+                fieldnames=[
+                    'department',
+                    'full_name',
+                    'short_name',
+                    'username',
+                    'password',
+                    'email',
+                    'status',
+                    'note',
+                ],
+            )
             w.writeheader()
             w.writerows(rows)
 
         request.session['credentials_filename'] = filename
         request.session['credentials_count'] = len(rows)
         request.session['credentials_type'] = 'faculty'
-        messages.success(request, f'Credentials generated for {len(rows)} faculty. Download and store the file securely.')
+        messages.success(
+            request,
+            f'Done for {len(rows)} faculty: {n_new} new login(s), {n_linked} reused existing login(s) '
+            f'(assigned to this department/semester). Download/email below — linked rows keep their old password.',
+        )
         return redirect('core:credentials_result')
 
     faculties_without = Faculty.objects.filter(department=dept, user__isnull=True).count()
+    faculties_linked = Faculty.objects.filter(
+        department=dept, user__isnull=True, portal_canonical__isnull=False
+    ).count()
+    faculties_need_new_or_link = Faculty.objects.filter(
+        department=dept, user__isnull=True, portal_canonical__isnull=True
+    ).count()
     faculties_total = Faculty.objects.filter(department=dept).count()
-    ctx = {'department': dept, 'faculties_without': faculties_without, 'faculties_total': faculties_total}
+    ctx = {
+        'department': dept,
+        'faculties_without': faculties_without,
+        'faculties_linked': faculties_linked,
+        'faculties_need_new_or_link': faculties_need_new_or_link,
+        'faculties_total': faculties_total,
+    }
     return render(request, 'core/admin/faculty_generate_credentials.html', ctx)
 
 
@@ -4066,7 +4154,27 @@ def send_credentials_emails(request):
             full_name = row.get('full_name') or row.get('name', 'User')
             username = row.get('username', '')
             password = row.get('password', '')
-            if cred_type == 'faculty':
+            status = (row.get('status') or '').strip().lower()
+            linked_existing = (
+                status == 'linked_existing'
+                or 'existing' in (password or '').lower()
+                or 'unchanged' in (password or '').lower()
+            )
+            if cred_type == 'faculty' and linked_existing:
+                html = render(request, 'core/admin/email_faculty_username_only.html', {
+                    'full_name': full_name,
+                    'username': username,
+                    'login_url': login_url,
+                }).content.decode('utf-8')
+                subject = 'Your LJIET Attendance Portal Login (existing account)'
+                plain_msg = (
+                    f"Username: {username}\n\n"
+                    f"Your existing password is unchanged. "
+                    f"This department/semester is now available on the same login.\n\n"
+                    f"Sign in at: {login_url}\n"
+                    f"Use Change Password on the login page if you need to reset."
+                )
+            elif cred_type == 'faculty':
                 html = render(request, 'core/admin/email_faculty_credentials.html', {
                     'full_name': full_name,
                     'username': username,
@@ -4074,6 +4182,7 @@ def send_credentials_emails(request):
                     'login_url': login_url,
                 }).content.decode('utf-8')
                 subject = 'Your LJIET Attendance Portal Login Credentials'
+                plain_msg = f"Username: {username}\nPassword: {password}\n\nSign in at: {login_url}\n\nKeep these credentials secure. Use Change Password on the login page to reset."
             else:
                 html = render(request, 'core/admin/email_student_credentials.html', {
                     'full_name': full_name,
@@ -4082,8 +4191,8 @@ def send_credentials_emails(request):
                     'login_url': login_url,
                 }).content.decode('utf-8')
                 subject = 'Your LJIET Attendance Portal Login Credentials'
-            try:
                 plain_msg = f"Username: {username}\nPassword: {password}\n\nSign in at: {login_url}\n\nKeep these credentials secure. Use Change Password on the login page to reset."
+            try:
                 send_mail(
                     subject=subject,
                     message=plain_msg,
@@ -4531,6 +4640,42 @@ def student_delete(request, pk):
     name = obj.name
     obj.delete()
     messages.success(request, f'Student "{name}" deleted.')
+    return redirect('core:student_list')
+
+
+@login_required
+def student_bulk_delete(request):
+    """Delete selected students in the current admin department (POST only)."""
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:student_list')
+    dept = get_admin_department(request)
+    if not dept:
+        messages.error(request, 'Select a department first.')
+        return redirect('core:student_list')
+
+    raw_ids = request.POST.getlist('student_ids')
+    ids = []
+    for x in raw_ids:
+        s = (x or '').strip()
+        if s.isdigit():
+            ids.append(int(s))
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        messages.warning(request, 'Select at least one student to delete.')
+        return redirect('core:student_list')
+
+    qs = Student.objects.filter(pk__in=ids, department=dept)
+    count = qs.count()
+    if count == 0:
+        messages.warning(request, 'No matching students in your department to delete.')
+        return redirect('core:student_list')
+    qs.delete()
+    messages.success(
+        request,
+        f'Deleted {count} student{"s" if count != 1 else ""}.',
+    )
     return redirect('core:student_list')
 
 
@@ -25083,6 +25228,16 @@ def _risk_student_info_save_to_sif_commit(
             subject_name=daily_key,
             student__mentor_id__in=m_ids_allow,
         )
+    elif mode == 'introduction':
+        kind = RiskStudentMentorLog.KIND_INTRODUCTION_CALL
+        phase = RiskStudentMentorLog.PHASE_INTRODUCTION_CALL
+        risk_date = None
+        logs_qs = RiskStudentMentorLog.objects.filter(
+            department=dept,
+            kind=kind,
+            phase=phase,
+            student__mentor_id__in=m_ids_allow,
+        )
     elif mode in {'attendance', 'marks'}:
         if phase not in {'T1', 'T2', 'T3', 'T4'}:
             phase = 'T1'
@@ -25285,15 +25440,37 @@ def faculty_risk_student_info_save_to_sif(request):
     if not ok:
         if mode == 'daily':
             messages.error(request, 'Invalid date selection for Save to SIF.')
+        elif mode == 'introduction':
+            messages.error(request, 'Could not save introduction calls to SIF.')
         else:
             messages.error(request, 'Invalid phase/week selection for Save to SIF.')
     elif synced_n == 0:
         if mode == 'daily':
             messages.info(request, 'No saved daily logs found for this date to push into SIF.')
+        elif mode == 'introduction':
+            from core.sif_risk_sync import mentor_intro_excel_row_for_department
+
+            if not mentor_intro_excel_row_for_department(dept):
+                messages.warning(
+                    request,
+                    'Set the departmental admin semester name to a Roman numeral (I–VIII) '
+                    'so introduction calls map to the matching Sem row on SIF page 5.',
+                )
+            else:
+                messages.info(
+                    request,
+                    'No saved introduction call logs found to push into SIF page 5 (mentor introduction).',
+                )
         else:
             messages.info(request, 'No saved rows found for this selected phase/week to push into SIF.')
     else:
-        messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
+        if mode == 'introduction':
+            messages.success(
+                request,
+                f'Save to SIF completed for {synced_n} student(s) — mentor introduction call on page 5.',
+            )
+        else:
+            messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
     if q:
         return redirect(f'{reverse(list_url)}?{q}')
     return redirect(reverse(list_url))
@@ -25330,7 +25507,7 @@ def admin_risk_student_info_save_to_sif(request):
     ctx_faculty = Faculty.objects.filter(pk=ctx_fid, department=dept).first() if ctx_fid else None
     if ctx_faculty:
         m_ids = set(faculty_ids_equivalent_for_portal(ctx_faculty))
-    elif from_dual or mode == 'daily':
+    elif from_dual or mode in {'daily', 'introduction'}:
         m_ids = set(Faculty.objects.filter(department=dept).values_list('id', flat=True))
     else:
         messages.error(request, 'Select a faculty mentor first, then use Save to SIF.')
@@ -25342,15 +25519,37 @@ def admin_risk_student_info_save_to_sif(request):
     if not ok:
         if mode == 'daily':
             messages.error(request, 'Invalid date selection for Save to SIF.')
+        elif mode == 'introduction':
+            messages.error(request, 'Could not save introduction calls to SIF.')
         else:
             messages.error(request, 'Invalid phase/week selection for Save to SIF.')
     elif synced_n == 0:
         if mode == 'daily':
             messages.info(request, 'No saved daily logs found for this date to push into SIF.')
+        elif mode == 'introduction':
+            from core.sif_risk_sync import mentor_intro_excel_row_for_department
+
+            if not mentor_intro_excel_row_for_department(dept):
+                messages.warning(
+                    request,
+                    'Set the departmental admin semester name to a Roman numeral (I–VIII) '
+                    'so introduction calls map to the matching Sem row on SIF page 5.',
+                )
+            else:
+                messages.info(
+                    request,
+                    'No saved introduction call logs found to push into SIF page 5 (mentor introduction).',
+                )
         else:
             messages.info(request, 'No saved rows found for this selected phase/week to push into SIF.')
     else:
-        messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
+        if mode == 'introduction':
+            messages.success(
+                request,
+                f'Save to SIF completed for {synced_n} student(s) — mentor introduction call on page 5.',
+            )
+        else:
+            messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
     if q:
         return redirect(f'{reverse(list_url)}?{q}')
     return redirect(reverse(list_url))

@@ -507,7 +507,7 @@
                 <label class="text-white-50 small mb-0 text-nowrap d-none d-lg-inline" for="navbarFacultyDept">Division</label>
                 <select id="navbarFacultyDept" name="department_id" class="form-select form-select-sm text-dark" style="min-width: 10rem; max-width: 18rem;" title="Switch division (attendance when portal open; exam context always)" onchange="this.form.submit()">
                     {% for d in faculty_department_choices %}
-                    <option value="{{ d.pk }}" {% if faculty_department_selected and faculty_department_selected.pk == d.pk %}selected{% endif %}>{{ d.name }}{% if d.institute_semester %} — {{ d.institute_semester.label }}{% endif %}{% if d.institute_semester and not d.institute_semester.faculty_portal_active %} (attendance closed){% endif %}</option>
+                    <option value="{{ d.pk }}" {% if faculty_department_selected and faculty_department_selected.pk == d.pk %}selected{% endif %}>{{ d.name }}{% if d.institute_semester %} — {{ d.institute_semester.label }}{% endif %}{% if d.institute_semester and not d.institute_semester.faculty_portal_active %} (inactive){% endif %}</option>
                     {% endfor %}
                 </select>
             </form>
@@ -575,7 +575,7 @@
                 <label class="form-label text-white-50 small" for="offcanvasFacultyDept">Division</label>
                 <select id="offcanvasFacultyDept" name="department_id" class="form-select form-select-sm" title="Switch division" onchange="this.form.submit()">
                     {% for d in faculty_department_choices %}
-                    <option value="{{ d.pk }}" {% if faculty_department_selected and faculty_department_selected.pk == d.pk %}selected{% endif %}>{{ d.name }}{% if d.institute_semester %} — {{ d.institute_semester.label }}{% endif %}{% if d.institute_semester and not d.institute_semester.faculty_portal_active %} (att. closed){% endif %}</option>
+                    <option value="{{ d.pk }}" {% if faculty_department_selected and faculty_department_selected.pk == d.pk %}selected{% endif %}>{{ d.name }}{% if d.institute_semester %} — {{ d.institute_semester.label }}{% endif %}{% if d.institute_semester and not d.institute_semester.faculty_portal_active %} (inactive){% endif %}</option>
                     {% endfor %}
                 </select>
             </form>
@@ -600,7 +600,7 @@
                 <label class="form-label" for="sidebarFacultyDept">Division</label>
                 <select id="sidebarFacultyDept" name="department_id" class="form-select form-select-sm bg-dark text-white border-secondary" title="Switch division" onchange="this.form.submit()">
                     {% for d in faculty_department_choices %}
-                    <option value="{{ d.pk }}" {% if faculty_department_selected and faculty_department_selected.pk == d.pk %}selected{% endif %}>{{ d.name }}{% if d.institute_semester %} — {{ d.institute_semester.label }}{% endif %}{% if d.institute_semester and not d.institute_semester.faculty_portal_active %} (att. closed){% endif %}</option>
+                    <option value="{{ d.pk }}" {% if faculty_department_selected and faculty_department_selected.pk == d.pk %}selected{% endif %}>{{ d.name }}{% if d.institute_semester %} — {{ d.institute_semester.label }}{% endif %}{% if d.institute_semester and not d.institute_semester.faculty_portal_active %} (inactive){% endif %}</option>
                     {% endfor %}
                 </select>
             </form>
