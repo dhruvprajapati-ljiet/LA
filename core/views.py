@@ -4415,25 +4415,47 @@ def student_upload(request):
             reader = csv.DictReader(decoded.splitlines())
             rows = []
             faculties = list(Faculty.objects.filter(department=dept))
+            from core.student_csv_upload import resolve_faculty_mentor, upsert_students_for_batch
 
             def get_col(row, *names):
                 for n in names:
+                    target = n.lower().replace(' ', '_').replace('.', '')
                     for k in row:
-                        if k.strip().lower().replace(' ', '_') == n.lower().replace(' ', '_'):
-                            return (row.get(k) or '').strip()
+                        if not k:
+                            continue
+                        key = k.strip().lower().replace('\xa0', ' ').replace(' ', '_').replace('.', '')
+                        if key == target:
+                            return (row.get(k) or '').strip().replace('\xa0', ' ').strip()
                 return ''
 
+            unmatched_mentors: set[str] = set()
+            mentors_assigned = 0
             for row in reader:
-                rn = get_col(row, 'roll_no', 'roll no')
+                rn = get_col(row, 'roll_no', 'roll no', 'roll')
                 nm = get_col(row, 'name')
                 en = get_col(row, 'enrollment_no', 'enrollment no')
                 br = get_col(row, 'branch')
-                mentor_val = get_col(row, 'mentor')
-                student_phone = get_col(row, 'student_phone_number', 'student phone number', 'student_phone')
-                parents_contact = get_col(row, 'parents_contact_number', 'parents contact number', 'parents_contact')
+                mentor_val = get_col(row, 'mentor', 'mentor_name', 'mentor_short', 'faculty_mentor')
+                student_phone = get_col(
+                    row,
+                    'student_phone_number',
+                    'student phone number',
+                    'student_phone',
+                    'student_ph',
+                    'student phone',
+                )
+                parents_contact = get_col(
+                    row,
+                    'parents_contact_number',
+                    'parents contact number',
+                    'parents_contact',
+                    'parent_phone',
+                    'parents_phone',
+                )
                 merit = get_col(
                     row,
                     'merit_number',
+                    'merit_num',
                     'merit_no',
                     'merit no',
                     'merit',
@@ -4442,10 +4464,11 @@ def student_upload(request):
                 )
                 mentor = None
                 if mentor_val:
-                    for f in faculties:
-                        if mentor_val.lower() in (f.short_name.lower(), f.full_name.lower()):
-                            mentor = f
-                            break
+                    mentor = resolve_faculty_mentor(faculties, mentor_val)
+                    if mentor:
+                        mentors_assigned += 1
+                    else:
+                        unmatched_mentors.add(mentor_val.strip())
                 if rn and nm:
                     rows.append({
                         'roll_no': rn,
@@ -4462,7 +4485,6 @@ def student_upload(request):
                 return redirect('core:student_upload')
             from core.admission_views import copy_admission_draft_to_student, find_admission_draft
             from core.sif_enrollment_transfer import migrate_sif_by_enrollment_to_new_student
-            from core.student_csv_upload import upsert_students_for_batch
 
             stats = upsert_students_for_batch(dept, batch, rows)
             n_prefill = 0
@@ -4496,11 +4518,21 @@ def student_upload(request):
                     f' · {stats["roll_changed"]} roll number(s) updated by enrollment match '
                     f'(history kept on same student).'
                 )
+            if mentors_assigned:
+                extra += f' · Mentor assigned for {mentors_assigned} student(s) (matched faculty short/full name).'
             messages.success(
                 request,
                 f'{batch.name}: {stats["updated"]} updated, {stats["created"]} new '
                 f'({stats["total_in_csv"]} in CSV).{extra}',
             )
+            if unmatched_mentors:
+                codes = ', '.join(sorted(unmatched_mentors)[:20])
+                more = ' …' if len(unmatched_mentors) > 20 else ''
+                messages.warning(
+                    request,
+                    f'Mentor code(s) not found in this department’s faculty list '
+                    f'(add faculty with that short name, then re-upload): {codes}{more}',
+                )
             return redirect('core:student_list')
         except Exception as e:
             messages.error(request, str(e))

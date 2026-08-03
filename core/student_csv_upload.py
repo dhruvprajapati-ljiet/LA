@@ -6,10 +6,45 @@ Replacing ``delete()`` + ``create()`` preserves ``Student`` primary keys so rela
 """
 from __future__ import annotations
 
+import re
+
 from django.db import transaction
 
-from core.models import Batch, Department, Student
+from core.models import Batch, Department, Faculty, Student
 from core.sif_d2d_excel_import import normalize_enrollment
+
+
+def _norm_mentor_token(raw: str) -> str:
+    """Normalize mentor / short-name text for comparison."""
+    s = (raw or '').replace('\xa0', ' ').strip()
+    s = re.sub(r'\s+', ' ', s)
+    return s.casefold()
+
+
+def resolve_faculty_mentor(faculties: list[Faculty], mentor_val: str) -> Faculty | None:
+    """
+    Match CSV mentor cell to a faculty row by short_name or full_name
+    (case-insensitive; ignores extra spaces). Prefer exact short_name.
+    """
+    want = _norm_mentor_token(mentor_val)
+    if not want:
+        return None
+    want_compact = re.sub(r'[\s.]+', '', want)
+
+    short_hit = None
+    full_hit = None
+    for f in faculties:
+        sn = _norm_mentor_token(getattr(f, 'short_name', None) or '')
+        fn = _norm_mentor_token(getattr(f, 'full_name', None) or '')
+        if sn and sn == want:
+            short_hit = f
+            break
+        if sn and re.sub(r'[\s.]+', '', sn) == want_compact:
+            short_hit = f
+            break
+        if fn and (fn == want or re.sub(r'[\s.]+', '', fn) == want_compact):
+            full_hit = full_hit or f
+    return short_hit or full_hit
 
 
 def _apply_row_to_student(student: Student, row: dict) -> None:

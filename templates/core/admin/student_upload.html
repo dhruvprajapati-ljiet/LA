@@ -33,10 +33,10 @@
                         <tr><td><code>roll_no</code></td><td>Yes</td><td>Student roll number</td></tr>
                         <tr><td><code>name</code></td><td>Yes</td><td>Student full name</td></tr>
                         <tr><td><code>enrollment_no</code></td><td>No</td><td>LJU / enrollment number. If another <strong>department</strong> already has a student with the same enrollment and saved SIF, all SIF sections are <strong>copied here</strong> and removed from that old student (new mentor on this row).</td></tr>
-                        <tr><td><code>merit_number</code></td><td>No</td><td>ACPC / admission merit — same value as admission SIF portal. Matching draft for this dept → <strong>first five SIF pages</strong> copy to portal SIF automatically.</td></tr>
+                        <tr><td><code>merit_number</code></td><td>No</td><td>ACPC / admission merit (also accepts <code>merit_num</code>). Matching draft for this dept → <strong>first five SIF pages</strong> copy to portal SIF automatically.</td></tr>
                         <tr><td><code>branch</code></td><td>No</td><td>Branch code (e.g. CE, IT)</td></tr>
-                        <tr><td><code>mentor</code></td><td>No</td><td>Faculty short name (e.g. UMS, PHA)</td></tr>
-                        <tr><td><code>student_phone_number</code></td><td>No</td><td>Student's phone number</td></tr>
+                        <tr><td><code>mentor</code></td><td>No</td><td>Faculty <strong>short name</strong> (preferred) or full name — must match Faculties list for this department (e.g. <code>DVP</code>, <code>MGV</code>)</td></tr>
+                        <tr><td><code>student_phone_number</code></td><td>No</td><td>Student's phone number (also accepts <code>student_ph</code>)</td></tr>
                         <tr><td><code>parents_contact_number</code></td><td>No</td><td>Parents' contact number</td></tr>
                     </tbody>
                 </table>
