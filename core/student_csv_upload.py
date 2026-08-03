@@ -16,35 +16,49 @@ from core.sif_d2d_excel_import import normalize_enrollment
 
 def _norm_mentor_token(raw: str) -> str:
     """Normalize mentor / short-name text for comparison."""
-    s = (raw or '').replace('\xa0', ' ').strip()
+    s = (raw or '').replace('\xa0', ' ').strip().strip('"').strip("'")
+    s = re.sub(r'[\u200b\u200c\u200d\ufeff]', '', s)
     s = re.sub(r'\s+', ' ', s)
     return s.casefold()
 
 
-def resolve_faculty_mentor(faculties: list[Faculty], mentor_val: str) -> Faculty | None:
+def resolve_faculty_mentor(
+    faculties: list[Faculty],
+    mentor_val: str,
+    *,
+    preferred_department_id: int | None = None,
+) -> Faculty | None:
     """
     Match CSV mentor cell to a faculty row by short_name or full_name
-    (case-insensitive; ignores extra spaces). Prefer exact short_name.
+    (case-insensitive; ignores extra spaces). Prefer exact short_name,
+    and prefer a row whose primary department is ``preferred_department_id``.
     """
     want = _norm_mentor_token(mentor_val)
     if not want:
         return None
     want_compact = re.sub(r'[\s.]+', '', want)
 
-    short_hit = None
-    full_hit = None
+    short_hits: list[Faculty] = []
+    full_hits: list[Faculty] = []
     for f in faculties:
         sn = _norm_mentor_token(getattr(f, 'short_name', None) or '')
         fn = _norm_mentor_token(getattr(f, 'full_name', None) or '')
-        if sn and sn == want:
-            short_hit = f
-            break
-        if sn and re.sub(r'[\s.]+', '', sn) == want_compact:
-            short_hit = f
-            break
+        if sn and (sn == want or re.sub(r'[\s.]+', '', sn) == want_compact):
+            short_hits.append(f)
+            continue
         if fn and (fn == want or re.sub(r'[\s.]+', '', fn) == want_compact):
-            full_hit = full_hit or f
-    return short_hit or full_hit
+            full_hits.append(f)
+
+    def _prefer(cands: list[Faculty]) -> Faculty | None:
+        if not cands:
+            return None
+        if preferred_department_id is not None:
+            for f in cands:
+                if getattr(f, 'department_id', None) == preferred_department_id:
+                    return f
+        return cands[0]
+
+    return _prefer(short_hits) or _prefer(full_hits)
 
 
 def _apply_row_to_student(student: Student, row: dict) -> None:

@@ -4414,8 +4414,11 @@ def student_upload(request):
             decoded = file.read().decode('utf-8-sig')
             reader = csv.DictReader(decoded.splitlines())
             rows = []
-            faculties = list(Faculty.objects.filter(department=dept))
+            # Same faculty set as Faculties page (primary dept + memberships).
+            from core.faculty_scope import faculty_queryset_for_department_listing
             from core.student_csv_upload import resolve_faculty_mentor, upsert_students_for_batch
+
+            faculties = list(faculty_queryset_for_department_listing(dept))
 
             def get_col(row, *names):
                 for n in names:
@@ -4464,7 +4467,11 @@ def student_upload(request):
                 )
                 mentor = None
                 if mentor_val:
-                    mentor = resolve_faculty_mentor(faculties, mentor_val)
+                    mentor = resolve_faculty_mentor(
+                        faculties,
+                        mentor_val,
+                        preferred_department_id=dept.pk,
+                    )
                     if mentor:
                         mentors_assigned += 1
                     else:
@@ -4549,7 +4556,7 @@ def student_add(request):
         messages.error(request, 'Select a department first.')
         return redirect('core:admin_dashboard')
     batches = Batch.objects.filter(department=dept)
-    faculties = Faculty.objects.filter(department=dept).order_by('short_name')
+    faculties = faculty_queryset_for_department_listing(dept).order_by('short_name')
     if request.method == 'POST':
         roll_no = request.POST.get('roll_no', '').strip()
         name = request.POST.get('name', '').strip()
@@ -4570,7 +4577,7 @@ def student_add(request):
         if Student.objects.filter(department=dept, batch=batch, roll_no=roll_no).exists():
             messages.error(request, f'Student with roll no {roll_no} already exists in batch {batch.name}.')
             return redirect('core:student_add')
-        mentor = Faculty.objects.filter(pk=mentor_id, department=dept).first() if mentor_id else None
+        mentor = faculties.filter(pk=mentor_id).first() if mentor_id else None
         st = Student.objects.create(
             department=dept,
             batch=batch,
