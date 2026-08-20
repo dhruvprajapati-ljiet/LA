@@ -69,7 +69,7 @@ from core.admission_extra_page6 import (
     build_admission_extra_page6_rows,
     parse_and_validate_admission_extra_page6_post,
 )
-from core.models import AdmissionSifDraft, AdmissionYear, Department, Student
+from core.models import AdmissionSifDraft, AdmissionYear, Department, Student, StudentSifRecord
 from core.sqlite_retry import student_sif_record_update_or_create_retry
 from core.sif_unlock_password import (
     sif_unlock_password_hash_for_admission_draft,
@@ -1364,8 +1364,17 @@ def find_admission_draft(department: Department, merit_raw: str) -> AdmissionSif
     return qs.filter(department__isnull=True, institute_semester__isnull=True).first()
 
 
-def copy_admission_draft_to_student(student: Student, draft: AdmissionSifDraft | None) -> int:
-    """Copy draft payloads into StudentSifRecord for the five sections. Returns count of sections written."""
+def copy_admission_draft_to_student(
+    student: Student,
+    draft: AdmissionSifDraft | None,
+    *,
+    overwrite: bool = False,
+) -> int:
+    """
+    Copy draft payloads into StudentSifRecord for the five sections.
+    By default skips section keys that already have saved data (re-upload safe).
+    Returns count of sections written.
+    """
     if not draft:
         return 0
     sec_by_key = {s['key']: s for s in sif_template.load_sif_sections()}
@@ -1374,6 +1383,11 @@ def copy_admission_draft_to_student(student: Student, draft: AdmissionSifDraft |
         payload = (draft.payloads or {}).get(sk) or {}
         if not isinstance(payload, dict) or not payload:
             continue
+        if not overwrite:
+            existing = StudentSifRecord.objects.filter(student=student, section_key=sk).first()
+            if existing and isinstance(existing.payload, dict):
+                if any(str(v or '').strip() for v in existing.payload.values()):
+                    continue
         meta = sec_by_key.get(sk)
         label = meta['label'] if meta else sk
         student_sif_record_update_or_create_retry(

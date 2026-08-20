@@ -89,6 +89,66 @@
 
 <div class="card exam-section-card mb-4">
     <div class="card-header card-header-slate">
+        <h5 class="mb-0 fw-semibold"><i class="fas fa-lightbulb me-2"></i>Paper solution — {{ scope_label }}</h5>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted">Credits and remuneration when a coordinator <strong>approves</strong> paper solution duties. Bucket follows phase name (T1–T3 vs SEE/T4 vs Remedial vs Fast track). Defaults: T1–T3 = 0.5, SEE/T4 = 1.0.</p>
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="save_task" value="paper_solution">
+            <input type="hidden" name="credit_scope" value="{{ credit_scope }}">
+            <div class="row g-3 mb-3">
+                {% for b, lab, val, remval in pso_default_rows %}
+                <div class="col-6 col-md-3">
+                    <label class="form-label small fw-semibold">{{ lab }}</label>
+                    <input type="text" name="pso_{{ b }}" class="form-control form-control-app mb-1" inputmode="decimal" placeholder="Credit" value="{{ val }}">
+                    <input type="text" name="pso_rem_{{ b }}" class="form-control form-control-app" inputmode="decimal" placeholder="₹ / duty" value="{{ remval }}">
+                </div>
+                {% endfor %}
+            </div>
+            <p class="small fw-semibold text-secondary mb-2">Subject overrides <span class="fw-normal text-muted">(optional)</span></p>
+            <div class="table-responsive border rounded-2 mb-3">
+                <table class="table table-sm mb-0 exam-table-theme">
+                    <thead><tr><th>Subject</th><th>Phase bucket</th><th>Credit</th><th>₹ / duty</th></tr></thead>
+                    <tbody>
+                        {% for r in pso_overrides %}
+                        <tr>
+                            <td><input class="form-control form-control-sm" name="pso_ov_subject" value="{{ r.subject_name }}"></td>
+                            <td>
+                                <select class="form-select form-select-sm" name="pso_ov_bucket">
+                                    {% for b, lab in bucket_key_labels %}
+                                    <option value="{{ b }}" {% if r.phase_bucket == b %}selected{% endif %}>{{ lab }}</option>
+                                    {% endfor %}
+                                </select>
+                            </td>
+                            <td><input class="form-control form-control-sm" name="pso_ov_credit" inputmode="decimal" value="{{ r.credit }}"></td>
+                            <td><input class="form-control form-control-sm" name="pso_ov_remuneration" inputmode="decimal" value="{{ r.remuneration }}"></td>
+                        </tr>
+                        {% endfor %}
+                        {% for _ in "123"|make_list %}
+                        <tr>
+                            <td><input class="form-control form-control-sm" name="pso_ov_subject" value=""></td>
+                            <td>
+                                <select class="form-select form-select-sm" name="pso_ov_bucket">
+                                    {% for b, lab in bucket_key_labels %}
+                                    <option value="{{ b }}">{{ lab }}</option>
+                                    {% endfor %}
+                                </select>
+                            </td>
+                            <td><input class="form-control form-control-sm" name="pso_ov_credit" inputmode="decimal"></td>
+                            <td><input class="form-control form-control-sm" name="pso_ov_remuneration" inputmode="decimal"></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <button type="submit" class="btn btn-info text-white rounded-pill px-4 fw-semibold">Save paper solution credits</button>
+        </form>
+    </div>
+</div>
+
+<div class="card exam-section-card mb-4">
+    <div class="card-header card-header-slate">
         <h5 class="mb-0 fw-semibold"><i class="fas fa-check-double me-2"></i>Paper checking — {{ scope_label }}</h5>
     </div>
     <div class="card-body">

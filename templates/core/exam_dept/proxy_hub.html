@@ -1,0 +1,48 @@
+{% extends 'core/exam_portal_base.html' %}
+{% block title %}Proxy adjustment — {{ subunit }}{% endblock %}
+{% block content %}
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1" style="min-width: min(100%, 280px);">
+        <p class="mb-2">
+            <span class="ea-badge-dept text-uppercase">{{ subunit }}</span>
+            <span class="ea-badge-dept ms-1">{{ profile.department.name }}</span>
+        </p>
+        <h1 class="page-title">Proxy adjustment</h1>
+        <p class="page-subtitle mb-0">
+            Reassign an allocated duty to another faculty. Original name is kept. Use Others when the person is not in the list.
+        </p>
+    </div>
+</div>
+
+{% include 'core/exam_dept/_semester_context_switcher.html' with profiles=coord_child_profiles active_profile=profile post_url='core:dept_exam_child_select_context' %}
+
+<div class="row g-3">
+    <div class="col-md-4">
+        <a class="proxy-hub-card" href="{% url 'core:dept_exam_proxy_supervision_page' %}">
+            <div class="icon-band"><i class="fas fa-user-shield"></i><span>Supervision</span></div>
+            <div class="body-band">
+                <h3>Supervision duty adjustment</h3>
+                <p>Select an allocated supervision slot, then choose the proxy faculty. Room and block are completed by the new assignee.</p>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-4">
+        <a class="proxy-hub-card checking" href="{% url 'core:dept_exam_proxy_checking' %}">
+            <div class="icon-band"><i class="fas fa-clipboard-check"></i><span>Paper checking</span></div>
+            <div class="body-band">
+                <h3>Paper checking adjustment</h3>
+                <p>Select an allocated evaluation duty, then assign a proxy evaluator. Pending submissions on that row are cleared.</p>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-4">
+        <a class="proxy-hub-card showing" href="{% url 'core:dept_exam_proxy_showing' %}">
+            <div class="icon-band"><i class="fas fa-eye"></i><span>Paper showing</span></div>
+            <div class="body-band">
+                <h3>Paper showing adjustment</h3>
+                <p>Select an allocated paper-showing duty, then assign a proxy. The original sheet name is kept.</p>
+            </div>
+        </a>
+    </div>
+</div>
+{% endblock %}

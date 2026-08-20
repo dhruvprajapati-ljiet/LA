@@ -26,6 +26,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from core import sif_template
+from core.admission_analytics import ADMISSION_BRANCH_FIELD_KEY, ADMISSION_BRANCH_SECTION_KEY
 from core.admission_extra_info_excel_export import _resolve_personal_reference_columns
 from core.admission_extra_page6 import ADMISSION_EXTRA_PAGE6_FIELDS, ADMISSION_EXTRA_PAGE6_KEY
 from core.admission_sif_excel_export import (
@@ -377,6 +378,13 @@ def admission_erp_excel_bytes(drafts: Iterable[object]) -> bytes:
             if 'birthdate' in spec.header.lower():
                 val = _format_birthdate_ddmmyyyy(val)
             computed[spec.col_index] = val
+
+        # Inject Engineering Branch into the Medium column
+        medium_spec = next((s for s in ordered if s.header.strip().lower() == 'medium'), None)
+        if medium_spec:
+            sec = payloads.get(ADMISSION_BRANCH_SECTION_KEY)
+            branch = str(sec.get(ADMISSION_BRANCH_FIELD_KEY) or '').strip() if isinstance(sec, dict) else ''
+            computed[medium_spec.col_index] = branch
 
         # Second pass: call-from columns (AddressLine1 → father/mother address copies)
         for spec in ordered:

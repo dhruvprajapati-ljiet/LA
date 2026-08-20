@@ -8,12 +8,36 @@
 .ps-history-head { background: linear-gradient(90deg, #334155 0%, #475569 100%); color: #fff; padding: 0.85rem 1.15rem; font-weight: 700; }
 </style>
 
-<div class="exam-portal-hero">
-    <h1 class="page-title">Paper setting — {{ department_name|default:subunit }}</h1>
-    <p class="page-subtitle mb-0">
-        Sub-unit <strong>{{ subunit }}</strong>. Approve faculty “Completed” requests below. Duties list is read-only reference.
-    </p>
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1">
+        <h1 class="page-title">Paper setting — {{ department_name|default:subunit }}</h1>
+        <p class="page-subtitle mb-0">
+            Sub-unit <strong>{{ subunit }}</strong>. Open a short name (T1, SEE) to filter, then Accept faculty completion requests.
+        </p>
+    </div>
 </div>
+
+{% if phases %}
+<div class="card exam-section-card accent-warning mb-4">
+    <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fas fa-pen-fancy me-2"></i>Setting phases</h5></div>
+    <div class="card-body">
+        <div class="phase-board">
+            <a class="phase-tile{% if not selected_phase_id %} is-setting{% endif %}" href="{% url 'core:paper_setting_dashboard' %}">
+                <div class="phase-kicker">Filter</div>
+                <div class="phase-name" style="font-size:1.35rem;">All</div>
+                <div class="phase-action">Show every phase</div>
+            </a>
+            {% for p in phases %}
+            <a class="phase-tile is-setting" href="?phase_id={{ p.pk }}">
+                <div class="phase-kicker">Setting</div>
+                <div class="phase-name">{{ p.name }}</div>
+                <div class="phase-action">{% if selected_phase_id == p.pk %}Selected{% else %}Filter →{% endif %}</div>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
 
 <div class="card card-app mb-4" style="border-radius: 16px; border: 1px solid #fde68a;">
     <div class="card-body">
@@ -50,7 +74,7 @@
                 {% for item in pending_setting_enriched %}
                 {% with r=item.r %}
                 <tr>
-                    <td>{{ r.faculty.full_name }} <span class="text-muted small">({{ r.faculty.short_name }})</span></td>
+                    <td title="{{ r.faculty.full_name }}">{{ r.faculty.short_name }}</td>
                     <td><span class="badge text-bg-warning text-dark">{{ r.duty.phase.name }}</span></td>
                     <td class="fw-semibold">{{ r.duty.subject_name }}</td>
                     <td class="small">{% if r.duty.deadline_date %}{{ r.duty.deadline_date|date:"M j, Y" }}{% else %}—{% endif %}</td>
@@ -82,7 +106,7 @@
                 {% for item in history_setting_enriched %}
                 {% with r=item.r %}
                 <tr>
-                    <td>{{ r.faculty.full_name }}</td>
+                    <td title="{{ r.faculty.full_name }}">{{ r.faculty.short_name }}</td>
                     <td>{{ r.duty.phase.name }}</td>
                     <td>{{ r.duty.subject_name }}</td>
                     <td>{% if r.status == 'approved' %}<span class="badge text-bg-success">Approved</span>{% else %}<span class="badge text-bg-secondary">Dismissed</span>{% endif %}</td>
@@ -114,7 +138,7 @@
                         <td>{% if d.duty_date %}{{ d.duty_date|date:"M j, Y" }}{% else %}—{% endif %}</td>
                         <td>{% if d.deadline_date %}{{ d.deadline_date|date:"M j, Y" }}{% else %}—{% endif %}</td>
                         <td>{{ d.subject_name }}</td>
-                        <td>{% if d.faculty %}{{ d.faculty.full_name }}{% else %}{{ d.faculty_short_raw }}{% endif %}</td>
+                        <td>{% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>{% else %}{{ d.faculty_short_raw }}{% endif %}</td>
                         <td class="small">{{ d.notes|truncatechars:60 }}</td>
                     </tr>
                     {% empty %}

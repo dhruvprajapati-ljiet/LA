@@ -1,0 +1,110 @@
+{% extends 'core/exam_portal_base.html' %}
+{% block title %}{{ page_title }} — {{ subunit }}{% endblock %}
+{% block content %}
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1" style="min-width: min(100%, 280px);">
+        <p class="mb-2">
+            <span class="ea-badge-dept text-uppercase">{{ subunit }}</span>
+            {% if dept_label %}<span class="ea-badge-dept ms-1">{{ dept_label }}</span>{% endif %}
+        </p>
+        <h1 class="page-title">{{ page_title }}</h1>
+        <p class="page-subtitle mb-0">{{ page_blurb }}</p>
+    </div>
+    <a href="{% url 'core:dept_exam_completion_hub' %}" class="btn btn-outline-light btn-sm rounded-pill px-3 border-secondary">All completion reports</a>
+</div>
+{% include 'core/exam_dept/_semester_context_switcher.html' with profiles=coord_child_profiles active_profile=profile post_url=context_post_url %}
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3"><div class="card duty-stat-card"><div class="card-body py-3"><div class="stat-label">Duties</div><div class="stat-value">{{ stats.total }}</div></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card duty-stat-card" style="border-left:4px solid #f59e0b;"><div class="card-body py-3"><div class="stat-label">Open</div><div class="stat-value" style="color:#d97706;">{{ stats.open }}</div></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card duty-stat-card" style="border-left:4px solid #6366f1;"><div class="card-body py-3"><div class="stat-label">Pending</div><div class="stat-value" style="color:#4f46e5;">{{ stats.pending }}</div></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card duty-stat-card" style="border-left:4px solid #10b981;"><div class="card-body py-3"><div class="stat-label">Done</div><div class="stat-value" style="color:#059669;">{{ stats.done }}</div></div></div></div>
+</div>
+
+<form id="bulk-complete-form" method="post" action="{% url 'core:dept_exam_completion_showing_bulk' %}">
+    {% csrf_token %}
+    <input type="hidden" name="focus_date" value="{{ focus_date }}">
+    <div class="bulk-complete-bar">
+        <span class="bulk-label"><i class="fas fa-check-double me-1"></i>Bulk complete</span>
+        <button type="submit" name="scope" value="selected" class="btn btn-sm btn-success">Mark selected</button>
+        {% if focus_date %}
+        <button type="submit" name="scope" value="date:{{ focus_date }}" class="btn btn-sm btn-outline-light" onclick="return confirm('Mark all open paper-showing duties on this date?');">Mark all open this date</button>
+        {% endif %}
+        <button type="submit" name="scope" value="all" class="btn btn-sm btn-warning text-dark" onclick="return confirm('Mark ALL open paper-showing duties complete? Use for testing.');">Mark all open</button>
+    </div>
+</form>
+
+{% if all_dates %}
+<div class="duty-date-nav">
+    <div class="d-flex flex-wrap gap-2">
+        <a class="duty-date-chip {% if not focus_date %}is-active{% endif %}" href="{% url 'core:dept_exam_completion_showing' %}">All dates</a>
+        {% for dt in all_dates %}
+        <a class="duty-date-chip {% if focus_date == dt|date:'Y-m-d' %}is-active{% endif %}" href="{% url 'core:dept_exam_completion_showing' %}?date={{ dt|date:'Y-m-d' }}">{{ dt|date:"D, d M" }}</a>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{% for g in duty_date_groups %}
+<section class="duty-date-section" id="{{ g.anchor }}">
+    <div class="duty-date-banner">
+        <div>
+            <h2><i class="fas fa-calendar-day me-2"></i>{% if g.date %}{{ g.date|date:"l, d F Y" }}{% else %}No date{% endif %}</h2>
+            <p class="mb-0 small" style="color:#cbd5e1;">{{ g.total }} duties · {{ g.open }} open · {{ g.done }} done</p>
+        </div>
+        {% if g.open or g.pending %}
+        <button type="submit" form="bulk-complete-form" name="scope" value="date:{% if g.date %}{{ g.date|date:'Y-m-d' }}{% endif %}" class="btn btn-sm btn-success" onclick="return confirm('Mark all open paper-showing duties on this date?');">Mark date complete</button>
+        {% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm mb-0 exam-table-theme align-middle">
+            <thead>
+                <tr>
+                    <th class="col-check"><input type="checkbox" class="duty-select-all" data-scope="{{ g.anchor }}" title="Select all open on this date"></th>
+                    <th>Faculty</th>
+                    <th>Subject</th>
+                    <th>Phase</th>
+                    <th>Status</th>
+                    <th>Completed at</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for d in g.duties %}
+                <tr>
+                    <td class="col-check">
+                        {% if d.row_status != 'done' %}
+                        <input type="checkbox" class="duty-check" form="bulk-complete-form" name="duty_ids" value="{{ d.pk }}" data-scope="{{ g.anchor }}">
+                        {% endif %}
+                    </td>
+                    <td>{% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>{% else %}{{ d.faculty_short_raw|default:d.faculty_name_raw }}{% endif %}</td>
+                    <td>{{ d.subject_name }}</td>
+                    <td>{{ d.phase.name }}</td>
+                    <td>
+                        {% if d.row_status == 'done' %}<span class="badge text-bg-success">Done</span>
+                        {% elif d.row_status == 'pending' %}<span class="badge text-bg-info">Pending</span>
+                        {% else %}<span class="badge text-bg-secondary">Open</span>{% endif %}
+                    </td>
+                    <td class="small">{% if d.completed_stamp %}{{ d.completed_stamp|date:"d M Y, g:i A" }}{% else %}—{% endif %}</td>
+                    <td>
+                        {% if d.row_status != 'done' %}
+                        <form method="post" action="{% url 'core:dept_exam_completion_showing_save' %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="duty_id" value="{{ d.pk }}">
+                            <button type="submit" class="btn btn-sm btn-primary-app">Mark complete</button>
+                        </form>
+                        {% else %}
+                        <span class="small text-secondary">Approved</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% empty %}
+<div class="card exam-section-card"><div class="card-body text-secondary">No paper-showing duties for this filter.</div></div>
+{% endfor %}
+{% include 'core/exam_dept/_completion_bulk_js.html' %}
+{% endblock %}

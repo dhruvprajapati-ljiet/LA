@@ -208,6 +208,70 @@
             font-weight: 800 !important;
         }
     }
+    @media screen and (max-width: 991.98px) {
+        html { scroll-padding-top: 96px; }
+        body.sif-full-web-view {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        .sif-web-view-bar {
+            padding: 0.65rem 0.75rem;
+            gap: 0.5rem;
+            align-items: stretch;
+        }
+        .sif-web-view-bar a {
+            min-height: 2.5rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .sif-web-view-bar label {
+            width: 100%;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.35rem;
+        }
+        .sif-web-view-bar select {
+            width: 100%;
+            min-width: 0;
+            max-width: 100%;
+            min-height: 2.75rem;
+            font-size: 1rem;
+        }
+        .sif-web-view-hint {
+            font-size: 0.78rem;
+            line-height: 1.4;
+            padding: 0.55rem 0.75rem;
+        }
+        .sif-web-view-hint::after {
+            content: " Swipe sideways to see full paper pages.";
+        }
+        .sif-web-view-portrait,
+        .sif-web-view-land-wrap {
+            max-width: 100%;
+            padding-left: 0.5rem;
+            padding-right: 0.5rem;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        .sif-web-view-portrait-inner,
+        .sif-web-view-land-inner {
+            width: max-content;
+            max-width: none;
+            min-width: 100%;
+        }
+        .sif-full-web-view .sif-web-view-portrait-inner .block {
+            width: 210mm;
+            min-height: 0;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section {
+            min-height: 0;
+        }
+        .sif-full-web-view .sif-web-view-land-inner .sif-pdf-section.sif-pdf-sec--preset-mentor {
+            width: max(100%, 720px) !important;
+            min-width: 720px !important;
+        }
+    }
 </style>
 </head>
 <body class="sif-full-web-view">

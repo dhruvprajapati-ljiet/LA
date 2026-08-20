@@ -1,0 +1,1204 @@
+"""Non-Teaching Daily Report: faculty entry, HOD management, details, Excel."""
+from __future__ import annotations
+
+import io
+import zipfile
+import zoneinfo
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.http import HttpResponse
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods, require_POST
+
+from core.models import Department, InstituteSemester, NonTeachingDrEntry, NonTeachingDrPeriod
+from core.nt_dr_analytics import build_nt_dr_analytics, resolve_range
+from core.nt_dr_credits import (
+    RULES,
+    apply_credits,
+    breakdown_from_values,
+    hod_attributed_minus,
+    values_from_entry,
+)
+from core.nt_dr_excel import build_nt_dr_workbook, iso_weeks_in_range, workbook_response
+
+IST = zoneinfo.ZoneInfo('Asia/Kolkata')
+
+FACULTY_INT_FIELDS = (
+    'home_visit_mother_count',
+    'home_visit_father_count',
+    'home_visit_mother_father_expired_count',
+    'ptm_count',
+    'fu_la_received',
+    'fu_la_not_received',
+    'fu_other_received',
+    'fu_other_not_received',
+    'fu_sms_count',
+    'sif_counseling_count',
+    'sif_hardcopy_count',
+    'sif_softcopy_count',
+)
+FACULTY_DEC_FIELDS = (
+    'load_adj_hours',
+    'sip_office_hours',
+    'ewh_hours',
+    'aoa_defined_credit',
+    'aoa_undefined_hours',
+)
+FACULTY_TEXT_FIELDS = (
+    'pi_roll_nos',
+    'pi_student_names',
+    'pi_contacts',
+    'home_visit_details',
+    'ewh_description',
+    'aoa_defined_desc',
+    'aoa_undefined_desc',
+)
+HOD_DEC_FIELDS = (
+    'hod_leave_credit',
+    'hod_error_credit',
+    'hod_delay_credit',
+    'hod_comment_credit',
+    'hod_extra_credit',
+    'hod_other_minus',
+    'hod_other_plus',
+)
+HOD_TEXT_FIELDS = (
+    'hod_leave_taken',
+    'hod_error_desc',
+    'hod_delay_desc',
+    'hod_comment_desc',
+    'hod_extra_desc',
+    'hod_other_hod_initials',
+)
+
+
+def _admin_ok(request):
+    return can_access_nt_dr_admin(request)
+
+
+def can_access_nt_dr_admin(request) -> bool:
+    """HOD, departmental admin, semester super admin, or institute super admin."""
+    from core.semester_scope import can_access_dr_weekly_load_report
+
+    return can_access_dr_weekly_load_report(request)
+
+
+def _nt_dr_scope(request) -> dict:
+    """
+    Scope for NT DR admin pages (mirrors DR weekly load picker):
+    - HOD / dept admin: fixed department
+    - Semester super admin: all departments in managed semester
+    - Institute super admin: semester + department pickers
+    """
+    from core.semester_scope import (
+        departments_for_institute_semester,
+        get_active_institute_semester,
+        get_managed_institute_semester,
+        is_full_institute_super_admin,
+    )
+
+    getp = request.GET
+    postp = request.POST
+
+    def _param(key: str) -> str:
+        return (getp.get(key) or postp.get(key) or '').strip()
+    try:
+        rp = request.user.role_profile
+        role_dept_id = rp.department_id if rp.role in ('admin', 'hod') else None
+    except Exception:
+        role_dept_id = None
+
+    if role_dept_id:
+        dept = Department.objects.filter(pk=role_dept_id).select_related('institute_semester').first()
+        if not dept:
+            return _empty_nt_dr_scope()
+        return {
+            'kind': 'department_fixed',
+            'departments': [dept],
+            'semester_choices': [],
+            'managed_semester': getattr(dept, 'institute_semester', None),
+            'selected_semester_id': str(dept.institute_semester_id or ''),
+            'selected_department_id': str(dept.pk),
+            'effective_department': dept,
+            'all_departments': False,
+            'show_semester_dropdown': False,
+            'show_department_dropdown': False,
+            'show_all_departments_option': False,
+        }
+
+    managed = get_managed_institute_semester(request)
+    full_super = is_full_institute_super_admin(request)
+    semester_options: list[InstituteSemester] = []
+
+    if full_super:
+        semester_options = list(InstituteSemester.objects.order_by('-sort_order', '-pk'))
+        sem_raw = _param('institute_semester_id')
+        if sem_raw.isdigit():
+            sel_sem = InstituteSemester.objects.filter(pk=int(sem_raw)).first()
+        else:
+            sel_sem = get_active_institute_semester(request)
+        selected_semester_id = str(sel_sem.pk) if sel_sem else ''
+        departments = list(departments_for_institute_semester(sel_sem)) if sel_sem else []
+    elif managed:
+        semester_options = [managed]
+        selected_semester_id = str(managed.pk)
+        departments = list(departments_for_institute_semester(managed))
+    else:
+        sel_sem = get_active_institute_semester(request)
+        semester_options = list(InstituteSemester.objects.order_by('-sort_order', '-pk'))
+        selected_semester_id = str(sel_sem.pk) if sel_sem else ''
+        departments = list(departments_for_institute_semester(sel_sem)) if sel_sem else []
+
+    dept_ids_scope = {d.pk for d in departments}
+    dept_raw = _param('department_id')
+    all_depts = dept_raw == 'all' and len(departments) > 1
+
+    effective = None
+    selected_department_id = ''
+    if all_depts:
+        effective = sorted(departments, key=lambda x: x.name)[0]
+        selected_department_id = 'all'
+    elif dept_raw.isdigit():
+        did = int(dept_raw)
+        if did in dept_ids_scope:
+            effective = next((d for d in departments if d.pk == did), None)
+            selected_department_id = str(did)
+    if not effective and departments:
+        sid_sess = request.session.get('admin_department_id')
+        effective = next((d for d in departments if str(d.pk) == str(sid_sess)), None)
+    if not effective and departments:
+        effective = departments[0]
+    if effective and selected_department_id != 'all':
+        selected_department_id = str(effective.pk)
+        request.session['admin_department_id'] = effective.pk
+
+    return {
+        'kind': 'selectable',
+        'departments': departments,
+        'semester_choices': semester_options,
+        'managed_semester': managed,
+        'selected_semester_id': selected_semester_id,
+        'selected_department_id': selected_department_id,
+        'effective_department': effective,
+        'all_departments': all_depts,
+        'show_semester_dropdown': full_super,
+        'show_department_dropdown': len(departments) > 1,
+        'show_all_departments_option': len(departments) > 1 and (full_super or managed is not None),
+    }
+
+
+def _empty_nt_dr_scope() -> dict:
+    return {
+        'kind': 'department_fixed',
+        'departments': [],
+        'semester_choices': [],
+        'managed_semester': None,
+        'selected_semester_id': '',
+        'selected_department_id': '',
+        'effective_department': None,
+        'all_departments': False,
+        'show_semester_dropdown': False,
+        'show_department_dropdown': False,
+        'show_all_departments_option': False,
+    }
+
+
+def _scope_query_suffix(scope: dict) -> str:
+    """Preserve semester / department GET params in links."""
+    parts = []
+    if scope.get('selected_semester_id') and (
+        scope.get('show_semester_dropdown') or scope.get('managed_semester')
+    ):
+        parts.append(f'institute_semester_id={scope["selected_semester_id"]}')
+    if scope.get('selected_department_id') == 'all':
+        parts.append('department_id=all')
+    elif scope.get('selected_department_id'):
+        parts.append(f'department_id={scope["selected_department_id"]}')
+    return ('?' + '&'.join(parts)) if parts else ''
+
+
+def _redirect_nt(view_name: str, scope: dict | None = None, extra_query: str = ''):
+    from django.urls import reverse
+
+    suffix = _scope_query_suffix(scope or {})
+    extra_query = (extra_query or '').lstrip('?&')
+    if extra_query:
+        suffix = suffix + ('&' if suffix else '?') + extra_query
+    return redirect(reverse(view_name) + suffix)
+
+
+def _resolve_admin_dept(request, scope: dict | None = None):
+    scope = scope or _nt_dr_scope(request)
+    dept = scope.get('effective_department')
+    if dept:
+        return dept, scope
+    messages.error(request, 'Select a department first.')
+    return None, scope
+
+
+def _faculty_user(request):
+    from core.views import get_faculty_user
+
+    return get_faculty_user(request)
+
+
+def _faculty_dept(request, fac):
+    from core.faculty_scope import get_faculty_working_department
+
+    return get_faculty_working_department(request) or (fac.department if fac else None)
+
+
+def _parse_date(raw: str | None):
+    raw = (raw or '').strip()
+    if not raw:
+        return None
+    try:
+        return datetime.strptime(raw, '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+
+def _dec(raw) -> Decimal:
+    try:
+        return Decimal(str(raw or '0').strip() or '0')
+    except Exception:
+        return Decimal('0')
+
+
+def _int(raw) -> int:
+    try:
+        return max(0, int(str(raw or '0').strip() or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def get_or_create_period(dept) -> NonTeachingDrPeriod:
+    period, _ = NonTeachingDrPeriod.objects.get_or_create(
+        department=dept,
+        defaults={'lock_hour': 14, 'lock_minute': 45, 'lock_enabled': True},
+    )
+    return period
+
+
+def period_dates(period: NonTeachingDrPeriod) -> list:
+    if not period.start_date or not period.end_date:
+        return []
+    out = []
+    d = period.start_date
+    while d <= period.end_date:
+        out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+def is_nt_dr_locked(period: NonTeachingDrPeriod, target_date, *, is_hod: bool = False) -> bool:
+    if not period.start_date or not period.end_date:
+        return True
+    if target_date < period.start_date or target_date > period.end_date:
+        return True
+    if is_hod:
+        return False
+    if not period.lock_enabled:
+        return False
+    now_ist = timezone.now().astimezone(IST)
+    today = now_ist.date()
+    if target_date < today:
+        return True
+    if target_date > today:
+        return False
+    lock_m = period.lock_hour * 60 + period.lock_minute
+    now_m = now_ist.hour * 60 + now_ist.minute
+    return now_m >= lock_m
+
+
+def lock_label(period: NonTeachingDrPeriod) -> str:
+    if not period.lock_enabled:
+        return 'Lock disabled'
+    return f'{period.lock_hour:02d}:{period.lock_minute:02d} IST'
+
+
+def _dept_faculties(dept):
+    from core.faculty_scope import faculty_queryset_for_department_listing
+
+    return faculty_queryset_for_department_listing(dept)
+
+
+def _faculty_in_dept(dept, faculty_id):
+    try:
+        fid = int(faculty_id)
+    except (TypeError, ValueError):
+        return None
+    return _dept_faculties(dept).filter(pk=fid).first()
+
+
+def _apply_faculty_post(entry, post):
+    for f in FACULTY_INT_FIELDS:
+        setattr(entry, f, _int(post.get(f)))
+    for f in FACULTY_DEC_FIELDS:
+        setattr(entry, f, _dec(post.get(f)))
+    for f in FACULTY_TEXT_FIELDS:
+        setattr(entry, f, (post.get(f) or '').strip())
+
+
+def _apply_hod_post(entry, post, user, period: NonTeachingDrPeriod | None = None):
+    entry.hod_delay_days = _int(post.get('hod_delay_days'))
+    for f in HOD_DEC_FIELDS:
+        setattr(entry, f, _dec(post.get(f)))
+    for f in HOD_TEXT_FIELDS:
+        setattr(entry, f, (post.get(f) or '').strip())
+    entry.hod_on_leave = bool((entry.hod_leave_taken or '').strip() or entry.hod_leave_credit)
+    raw_hod = (post.get('attributed_hod_id') or '').strip()
+    attributed = None
+    if raw_hod.isdigit():
+        attributed = _faculty_in_dept(entry.department, int(raw_hod))
+    if attributed:
+        entry.attributed_hod = attributed
+    elif period and period.assigned_hod_id:
+        entry.attributed_hod = period.assigned_hod
+    entry.hod_updated_by = user
+    entry.hod_updated_at = timezone.now()
+
+
+def _hod_attribution_map(dept, report_date, period: NonTeachingDrPeriod) -> dict[int, Decimal]:
+    """Plus credits earned by each HOD from minus applied to other faculty rows."""
+    totals: dict[int, Decimal] = {}
+    if not report_date:
+        return totals
+    qs = NonTeachingDrEntry.objects.filter(department=dept, report_date=report_date).select_related(
+        'attributed_hod'
+    )
+    default_hod_id = period.assigned_hod_id
+    for e in qs:
+        vals = values_from_entry(e)
+        minus = hod_attributed_minus(vals)
+        if minus <= 0:
+            continue
+        hod_id = e.attributed_hod_id or default_hod_id
+        if not hod_id:
+            continue
+        totals[hod_id] = totals.get(hod_id, Decimal('0')) + minus
+    return totals
+
+
+def _has_detail_value(val) -> bool:
+    if val is None:
+        return False
+    if isinstance(val, str):
+        return bool(val.strip())
+    try:
+        return Decimal(str(val)) != 0
+    except Exception:
+        return bool(val)
+
+
+def _fmt_detail_credit(val) -> str:
+    if val is None or val == '':
+        return ''
+    try:
+        n = Decimal(str(val))
+    except Exception:
+        return str(val)
+    if n == 0:
+        return ''
+    return f'{n:.2f}'
+
+
+def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decimal('0')) -> list[dict]:
+    """Grouped sections with only entered data — labels match DR form / Excel columns."""
+    e = entry
+    get = lambda name, default='': getattr(e, name, default) if e else default
+    sections: list[dict] = []
+
+    def add_section(title: str, section_credit, rows: list[tuple[str, object, object]], theme: str = 'parent'):
+        filtered = []
+        for label, val, cr in rows:
+            if not _has_detail_value(val) and not _has_detail_value(cr):
+                continue
+            filtered.append((label, str(val).strip() if val not in (None, '') else '—', _fmt_detail_credit(cr)))
+        cr = section_credit if section_credit and section_credit != 0 else None
+        if filtered or cr:
+            sections.append({'title': title, 'credit': cr, 'rows': filtered, 'theme': theme})
+
+    add_section(
+        'Load adjustment done',
+        bd.get('load'),
+        [('Hours of load adjustment (0.1 / hour)', get('load_adj_hours', 0), bd.get('load'))],
+        'load',
+    )
+
+    add_section(
+        'Parent interaction',
+        bd.get('parent'),
+        [
+            ('Division / Roll No. of student (Home visit / PTM)', get('pi_roll_nos'), ''),
+            ('Name of student', get('pi_student_names'), ''),
+            ('Contact No.', get('pi_contacts'), ''),
+            ('Home visit details', get('home_visit_details'), ''),
+            ('Home visit · met Mother (1.0 each)', get('home_visit_mother_count', 0), ''),
+            ('Home visit · met Father (1.5 each)', get('home_visit_father_count', 0), ''),
+            ('Mother + Father expired (1.5 each)', get('home_visit_mother_father_expired_count', 0), ''),
+            ('Personal discussion in institute (0.25 each)', get('ptm_count', 0), bd.get('ptm')),
+        ],
+        'parent',
+    )
+
+    add_section(
+        'Follow up (less attendance / any other / SMS)',
+        bd.get('followup'),
+        [
+            ('Less attendance · received calls', get('fu_la_received', 0), ''),
+            ('Less attendance · not received / switch-off', get('fu_la_not_received', 0), ''),
+            ('Any other reason · received', get('fu_other_received', 0), ''),
+            ('Any other reason · not received', get('fu_other_not_received', 0), ''),
+            ('No. of SMS sent', get('fu_sms_count', 0), bd.get('sms')),
+        ],
+        'follow',
+    )
+
+    add_section(
+        'SIF / SIP credit',
+        bd.get('sif'),
+        [
+            ('Counseling new admission (count)', get('sif_counseling_count', 0), bd.get('counsel')),
+            ('Hardcopy SIF filling (count)', get('sif_hardcopy_count', 0), bd.get('hard')),
+            ('Softcopy SIF filling (count)', get('sif_softcopy_count', 0), bd.get('soft')),
+            ('Work in app / SIP office (hours)', get('sip_office_hours', 0), bd.get('sip')),
+        ],
+        'sif',
+    )
+
+    add_section(
+        'Extra working hours',
+        bd.get('ewh'),
+        [
+            ('Activity description', get('ewh_description'), ''),
+            ('Total hours (1 = 5 hrs)', get('ewh_hours', 0), bd.get('ewh')),
+        ],
+        'ewh',
+    )
+
+    add_section(
+        'Any other activity',
+        bd.get('aoa'),
+        [
+            ('Defined (LJU rules) description', get('aoa_defined_desc'), get('aoa_defined_credit', 0)),
+            ('Not defined description', get('aoa_undefined_desc'), ''),
+            ('Not-defined hours (1 = 5 hrs)', get('aoa_undefined_hours', 0), ''),
+        ],
+        'aoa',
+    )
+
+    if e:
+        from core.nt_dr_credits import hod_field_credit
+
+        hod_rows = []
+        if get('hod_leave_taken') or _has_detail_value(get('hod_leave_credit', 0)):
+            lc = hod_field_credit('hod_leave_credit', get('hod_leave_credit', 0))
+            hod_rows.append(('Leave taken', get('hod_leave_taken') or '—', lc))
+        if get('hod_error_desc') or _has_detail_value(get('hod_error_credit', 0)):
+            ec = hod_field_credit('hod_error_credit', get('hod_error_credit', 0))
+            hod_rows.append(('Error in work description', get('hod_error_desc') or '—', ec))
+        if get('hod_delay_desc') or get('hod_delay_days') or _has_detail_value(get('hod_delay_credit', 0)):
+            dc = hod_field_credit('hod_delay_credit', get('hod_delay_credit', 0))
+            delay_val = get('hod_delay_desc') or ''
+            days = get('hod_delay_days', 0)
+            if _has_detail_value(days):
+                delay_val = f'{delay_val} ({days} days)'.strip() if delay_val else f'{days} days'
+            hod_rows.append(('Delay in work', delay_val or '—', dc))
+        if get('hod_comment_desc') or _has_detail_value(get('hod_comment_credit', 0)):
+            cc = hod_field_credit('hod_comment_credit', get('hod_comment_credit', 0))
+            hod_rows.append(('Any other HOD comment', get('hod_comment_desc') or '—', cc))
+        if get('hod_extra_desc') or _has_detail_value(get('hod_extra_credit', 0)):
+            xc = hod_field_credit('hod_extra_credit', get('hod_extra_credit', 0))
+            hod_rows.append(('Extra work assigned by HOD', get('hod_extra_desc') or '—', xc))
+        if get('hod_other_hod_initials') or _has_detail_value(get('hod_other_minus', 0)) or _has_detail_value(get('hod_other_plus', 0)):
+            om = hod_field_credit('hod_other_minus', get('hod_other_minus', 0))
+            op = hod_field_credit('hod_other_plus', get('hod_other_plus', 0))
+            note = get('hod_other_hod_initials') or '—'
+            hod_rows.append(('Other HOD minus', note, om))
+            if _has_detail_value(op):
+                hod_rows.append(('Other HOD plus', note, op))
+        if e.attributed_hod_id:
+            hod_rows.append(('Attributed to HOD', e.attributed_hod.short_name, ''))
+        add_section('HOD section', bd.get('hod_credit'), hod_rows, 'hod')
+
+    if hod_attributed_plus and hod_attributed_plus > 0:
+        sections.append(
+            {
+                'title': 'HOD name credit',
+                'credit': hod_attributed_plus,
+                'theme': 'total',
+                'rows': [('From faculty minus credits', 'Credited to this HOD name', f'+{hod_attributed_plus:.2f}')],
+            }
+        )
+
+    return sections
+
+
+@login_required
+def faculty_nt_dr_entry(request):
+    from core.views import _faculty_portal_guard_redirect, user_can_faculty
+
+    if not user_can_faculty(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_nt_dr_entry')
+    if blocked:
+        return blocked
+    fac = _faculty_user(request)
+    if not fac:
+        return redirect('accounts:role_redirect')
+    dept = _faculty_dept(request, fac)
+    if not dept:
+        messages.error(request, 'No working division selected.')
+        return redirect('core:faculty_dashboard')
+    period = get_or_create_period(dept)
+    dates = period_dates(period)
+    selected = _parse_date(request.GET.get('date') or request.POST.get('report_date'))
+    today = timezone.now().astimezone(IST).date()
+    if selected is None:
+        if today in dates:
+            selected = today
+        elif dates:
+            selected = min(dates, key=lambda d: abs((d - today).days))
+    locked = True
+    in_range = bool(selected and dates and period.start_date <= selected <= period.end_date)
+    if in_range:
+        locked = is_nt_dr_locked(period, selected)
+
+    entry = None
+    if selected and in_range:
+        entry = NonTeachingDrEntry.objects.filter(
+            faculty=fac, department=dept, report_date=selected
+        ).first()
+
+    if request.method == 'POST' and selected and in_range:
+        if locked:
+            messages.error(
+                request,
+                f'Entry is locked for {selected.strftime("%d %b %Y")}. Lock time is {lock_label(period)}.',
+            )
+            return redirect(f'{request.path}?date={selected.isoformat()}')
+        if entry is None:
+            entry = NonTeachingDrEntry(faculty=fac, department=dept, report_date=selected)
+        _apply_faculty_post(entry, request.POST)
+        apply_credits(entry)
+        entry.save()
+        messages.success(
+            request,
+            f'Non-teaching DR saved for {selected.strftime("%d %b %Y")}. Total NT credit: {entry.total_nt_credit:.2f}',
+        )
+        return redirect(f'{request.path}?date={selected.isoformat()}')
+
+    bd = breakdown_from_values(values_from_entry(entry) if entry else {})
+    return render(
+        request,
+        'core/nt_dr/faculty_entry.html',
+        {
+            'faculty': fac,
+            'department': dept,
+            'period': period,
+            'dates': dates,
+            'selected_date': selected,
+            'locked': locked,
+            'in_range': in_range,
+            'lock_label': lock_label(period),
+            'entry': entry,
+            'bd': bd,
+            'rules': RULES,
+        },
+    )
+
+
+@login_required
+def faculty_nt_dr_department(request):
+    from core.views import _faculty_portal_guard_redirect, user_can_faculty
+
+    if not user_can_faculty(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_nt_dr_department')
+    if blocked:
+        return blocked
+    fac = _faculty_user(request)
+    if not fac:
+        return redirect('accounts:role_redirect')
+    dept = _faculty_dept(request, fac)
+    if not dept:
+        messages.error(request, 'No working division selected.')
+        return redirect('core:faculty_dashboard')
+    return _details_page(request, dept, template='core/nt_dr/faculty_department.html', is_hod=False)
+
+
+@login_required
+def hod_nt_dr_hub(request):
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    scope = _nt_dr_scope(request)
+    if scope.get('all_departments'):
+        return render(
+            request,
+            'core/nt_dr/hod_hub_multi.html',
+            {
+                'scope': scope,
+                'departments': scope['departments'],
+                'scope_qs': _scope_query_suffix(scope),
+            },
+        )
+    dept, scope = _resolve_admin_dept(request, scope)
+    if not dept:
+        return redirect('core:admin_dashboard')
+    period = get_or_create_period(dept)
+    weeks = iso_weeks_in_range(period.start_date, period.end_date) if period.start_date and period.end_date else []
+    n_fac = _dept_faculties(dept).count()
+    n_rows = NonTeachingDrEntry.objects.filter(department=dept).count()
+    return render(
+        request,
+        'core/nt_dr/hod_hub.html',
+        {
+            'department': dept,
+            'period': period,
+            'lock_label': lock_label(period),
+            'weeks': weeks,
+            'n_fac': n_fac,
+            'n_rows': n_rows,
+            'scope': scope,
+            'scope_qs': _scope_query_suffix(scope),
+        },
+    )
+
+
+@login_required
+def hod_nt_dr_management(request):
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    scope = _nt_dr_scope(request)
+    dept, scope = _resolve_admin_dept(request, scope)
+    if not dept:
+        return redirect('core:admin_dashboard')
+    period = get_or_create_period(dept)
+    hod_choices = list(_dept_faculties(dept))
+    if request.method == 'POST':
+        start = _parse_date(request.POST.get('start_date'))
+        end = _parse_date(request.POST.get('end_date'))
+        if start and end and end < start:
+            messages.error(request, 'End date cannot be before start date.')
+            return _redirect_nt('core:hod_nt_dr_management', scope)
+        period.start_date = start
+        period.end_date = end
+        period.lock_enabled = request.POST.get('lock_enabled') == 'on'
+        try:
+            period.lock_hour = max(0, min(23, int(request.POST.get('lock_hour', 14))))
+            period.lock_minute = max(0, min(59, int(request.POST.get('lock_minute', 45))))
+        except (TypeError, ValueError):
+            pass
+        raw_hod = (request.POST.get('assigned_hod_id') or '').strip()
+        if raw_hod.isdigit():
+            period.assigned_hod = _faculty_in_dept(dept, int(raw_hod))
+        else:
+            period.assigned_hod = None
+        period.updated_by = request.user
+        period.save()
+        messages.success(request, 'Non-teaching DR period, lock time, and department HOD saved.')
+        return _redirect_nt('core:hod_nt_dr_management', scope)
+    minute_options = list(range(0, 60, 5))
+    hour_options = list(range(0, 24))
+    weeks = iso_weeks_in_range(period.start_date, period.end_date) if period.start_date and period.end_date else []
+    return render(
+        request,
+        'core/nt_dr/hod_management.html',
+        {
+            'department': dept,
+            'period': period,
+            'minute_options': minute_options,
+            'hour_options': hour_options,
+            'weeks': weeks,
+            'lock_label': lock_label(period),
+            'hod_choices': hod_choices,
+            'scope': scope,
+            'scope_qs': _scope_query_suffix(scope),
+        },
+    )
+
+
+def _details_page(request, dept, *, template: str, is_hod: bool, scope: dict | None = None):
+    period = get_or_create_period(dept)
+    dates = period_dates(period)
+    selected = _parse_date(request.GET.get('date'))
+    today = timezone.now().astimezone(IST).date()
+    if selected is None and dates:
+        selected = today if today in dates else dates[-1]
+    faculties = list(_dept_faculties(dept))
+    entries = {}
+    if selected:
+        entries = {
+            e.faculty_id: e
+            for e in NonTeachingDrEntry.objects.filter(
+                department=dept, report_date=selected
+            ).select_related('faculty', 'attributed_hod')
+        }
+    attr_map = _hod_attribution_map(dept, selected, period) if selected else {}
+    rows = []
+    for f in faculties:
+        e = entries.get(f.pk)
+        bd = breakdown_from_values(values_from_entry(e) if e else {})
+        attributed_plus = attr_map.get(f.pk, Decimal('0'))
+        rows.append(
+            {
+                'faculty': f,
+                'entry': e,
+                'bd': bd,
+                'detail_sections': _detail_sections_for_row(
+                    e, bd, hod_attributed_plus=attributed_plus
+                ),
+                'hod_attributed_plus': attributed_plus,
+                'total_with_hod': bd['total'] + attributed_plus,
+            }
+        )
+    scope = scope or {}
+    return render(
+        request,
+        template,
+        {
+            'department': dept,
+            'period': period,
+            'dates': dates,
+            'selected_date': selected,
+            'rows': rows,
+            'is_hod': is_hod,
+            'lock_label': lock_label(period),
+            'assigned_hod': period.assigned_hod,
+            'scope': scope,
+            'scope_qs': _scope_query_suffix(scope),
+        },
+    )
+
+
+@login_required
+def hod_nt_dr_details(request):
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    scope = _nt_dr_scope(request)
+    dept, scope = _resolve_admin_dept(request, scope)
+    if not dept:
+        return redirect('core:admin_dashboard')
+    return _details_page(request, dept, template='core/nt_dr/hod_details.html', is_hod=True, scope=scope)
+
+
+@login_required
+def hod_nt_dr_hod_section(request):
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    scope = _nt_dr_scope(request)
+    dept, scope = _resolve_admin_dept(request, scope)
+    if not dept:
+        return redirect('core:admin_dashboard')
+    period = get_or_create_period(dept)
+    fac = _faculty_in_dept(dept, request.GET.get('faculty_id') or 0)
+    if not fac:
+        messages.error(request, 'Faculty not found in this department.')
+        return _redirect_nt('core:hod_nt_dr_details', scope)
+    selected = _parse_date(request.GET.get('date') or request.POST.get('report_date'))
+    if not selected or not period.start_date or not (period.start_date <= selected <= period.end_date):
+        messages.error(request, 'Pick a date inside the Non-teaching DR period.')
+        return _redirect_nt('core:hod_nt_dr_details', scope)
+    entry = NonTeachingDrEntry.objects.filter(faculty=fac, department=dept, report_date=selected).first()
+    hod_choices = list(_dept_faculties(dept))
+    if request.method == 'POST':
+        if entry is None:
+            entry = NonTeachingDrEntry(faculty=fac, department=dept, report_date=selected)
+        _apply_hod_post(entry, request.POST, request.user, period)
+        apply_credits(entry)
+        entry.save()
+        messages.success(
+            request,
+            f'HOD section saved for {fac.short_name} on {selected.strftime("%d %b %Y")}. Total NT: {entry.total_nt_credit:.2f}',
+        )
+        return redirect(f'{request.path}?faculty_id={fac.pk}&date={selected.isoformat()}&department_id={dept.pk}')
+    if entry:
+        from core.nt_dr_credits import normalize_hod_credits_on_entry
+
+        normalize_hod_credits_on_entry(entry)
+    bd = breakdown_from_values(values_from_entry(entry) if entry else {})
+    return render(
+        request,
+        'core/nt_dr/hod_section.html',
+        {
+            'department': dept,
+            'period': period,
+            'faculty': fac,
+            'selected_date': selected,
+            'entry': entry,
+            'bd': bd,
+            'hod_choices': hod_choices,
+            'scope': scope,
+            'scope_qs': _scope_query_suffix(scope),
+        },
+    )
+
+
+@login_required
+def hod_nt_dr_edit_faculty(request):
+    """HOD / admin edits any faculty NT DR row (lock time does not apply)."""
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    scope = _nt_dr_scope(request)
+    dept, scope = _resolve_admin_dept(request, scope)
+    if not dept:
+        return redirect('core:admin_dashboard')
+    period = get_or_create_period(dept)
+    fac = _faculty_in_dept(dept, request.GET.get('faculty_id') or request.POST.get('faculty_id') or 0)
+    if not fac:
+        messages.error(request, 'Faculty not found.')
+        return _redirect_nt('core:hod_nt_dr_details', scope)
+    selected = _parse_date(request.GET.get('date') or request.POST.get('report_date'))
+    if not selected or not period.start_date or not (period.start_date <= selected <= period.end_date):
+        messages.error(request, 'Pick a date inside the period.')
+        return _redirect_nt('core:hod_nt_dr_details', scope)
+    entry = NonTeachingDrEntry.objects.filter(faculty=fac, department=dept, report_date=selected).first()
+    if request.method == 'POST':
+        if entry is None:
+            entry = NonTeachingDrEntry(faculty=fac, department=dept, report_date=selected)
+        _apply_faculty_post(entry, request.POST)
+        apply_credits(entry)
+        entry.save()
+        messages.success(request, f'Faculty DR updated for {fac.short_name} on {selected.strftime("%d %b %Y")}.')
+        return redirect(
+            f'{request.path}?faculty_id={fac.pk}&date={selected.isoformat()}&department_id={dept.pk}'
+        )
+    bd = breakdown_from_values(values_from_entry(entry) if entry else {})
+    return render(
+        request,
+        'core/nt_dr/hod_edit_faculty.html',
+        {
+            'department': dept,
+            'period': period,
+            'faculty': fac,
+            'selected_date': selected,
+            'entry': entry,
+            'bd': bd,
+            'scope': scope,
+            'scope_qs': _scope_query_suffix(scope),
+        },
+    )
+
+
+@login_required
+@require_POST
+def hod_nt_dr_delete_entry(request):
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    scope = _nt_dr_scope(request)
+    dept, scope = _resolve_admin_dept(request, scope)
+    if not dept:
+        return redirect('core:admin_dashboard')
+    fac = _faculty_in_dept(dept, request.POST.get('faculty_id') or 0)
+    selected = _parse_date(request.POST.get('report_date'))
+    if fac and selected:
+        NonTeachingDrEntry.objects.filter(faculty=fac, department=dept, report_date=selected).delete()
+        messages.success(request, f'Deleted Non-teaching DR row for {fac.short_name} on {selected.strftime("%d %b %Y")}.')
+    date_q = f'&date={selected.isoformat()}' if selected else ''
+    return _redirect_nt('core:hod_nt_dr_details', scope, date_q)
+
+
+@login_required
+def hod_nt_dr_reports(request):
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    scope = _nt_dr_scope(request)
+    dept, scope = _resolve_admin_dept(request, scope)
+    if not dept and not scope.get('all_departments'):
+        return redirect('core:admin_dashboard')
+    period = get_or_create_period(dept) if dept else None
+    weeks = (
+        iso_weeks_in_range(period.start_date, period.end_date)
+        if period and period.start_date and period.end_date
+        else []
+    )
+    sel_week = None
+    yw = (request.GET.get('week') or '').strip()
+    if yw and '-' in yw:
+        try:
+            y, w = yw.split('-', 1)
+            y, w = int(y), int(w)
+            sel_week = next((x for x in weeks if x['year'] == y and x['week'] == w), None)
+        except ValueError:
+            sel_week = None
+    if sel_week is None and weeks:
+        sel_week = weeks[0]
+    return render(
+        request,
+        'core/nt_dr/hod_reports.html',
+        {
+            'department': dept,
+            'period': period,
+            'weeks': weeks,
+            'sel_week': sel_week,
+            'scope': scope,
+            'scope_qs': _scope_query_suffix(scope),
+        },
+    )
+
+
+@login_required
+@require_http_methods(['GET'])
+def hod_nt_dr_excel(request):
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    scope = _nt_dr_scope(request)
+    if scope.get('all_departments') and (request.GET.get('scope') or '').strip() == 'all_departments':
+        return _hod_nt_dr_excel_all_departments(request, scope)
+    dept, scope = _resolve_admin_dept(request, scope)
+    if not dept:
+        return _redirect_nt('core:hod_nt_dr_reports', scope)
+    period = get_or_create_period(dept)
+    if not period.start_date or not period.end_date:
+        messages.error(request, 'Set start and end date in Non-teaching DR management first.')
+        return _redirect_nt('core:hod_nt_dr_management', scope)
+    weeks = iso_weeks_in_range(period.start_date, period.end_date)
+    yw = (request.GET.get('week') or '').strip()
+    sel_week = None
+    if yw and '-' in yw:
+        try:
+            y, w = yw.split('-', 1)
+            sel_week = next((x for x in weeks if x['year'] == int(y) and x['week'] == int(w)), None)
+        except ValueError:
+            sel_week = None
+    if sel_week is None:
+        messages.error(request, 'Select a calendar week.')
+        return _redirect_nt('core:hod_nt_dr_reports', scope)
+
+    scope_kind = (request.GET.get('scope') or 'week').strip()
+    one_date = _parse_date(request.GET.get('date'))
+    if scope_kind == 'date' and one_date:
+        if one_date not in sel_week['days']:
+            messages.error(request, 'That date is not in the selected week.')
+            return _redirect_nt('core:hod_nt_dr_reports', scope)
+        days = [one_date]
+        week_meta = None
+        fname = f'NT_DR_{dept.name}_{one_date.strftime("%d-%m-%Y")}.xlsx'.replace(' ', '_')
+    else:
+        days = list(sel_week['days'])
+        week_meta = sel_week
+        fname = f'NT_DR_{dept.name}_WK{sel_week["week"]}_{sel_week["monday"].strftime("%d-%m-%Y")}.xlsx'.replace(
+            ' ', '_'
+        )
+
+    faculties = list(_dept_faculties(dept))
+    entries = list(
+        NonTeachingDrEntry.objects.filter(department=dept, report_date__in=days).select_related('faculty')
+    )
+    wb = build_nt_dr_workbook(dept, faculties, entries, days, week=week_meta)
+    return workbook_response(wb, fname)
+
+
+def _hod_nt_dr_excel_all_departments(request, scope: dict) -> HttpResponse:
+    """Zip Excel workbooks for every department in scope."""
+    yw = (request.GET.get('week') or '').strip()
+    scope_kind = (request.GET.get('scope') or 'week').strip()
+    one_date = _parse_date(request.GET.get('date'))
+    buf = io.BytesIO()
+    count = 0
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for dept in scope.get('departments') or []:
+            period = get_or_create_period(dept)
+            if not period.start_date or not period.end_date:
+                continue
+            weeks = iso_weeks_in_range(period.start_date, period.end_date)
+            sel_week = None
+            if yw and '-' in yw:
+                try:
+                    y, w = yw.split('-', 1)
+                    sel_week = next((x for x in weeks if x['year'] == int(y) and x['week'] == int(w)), None)
+                except ValueError:
+                    sel_week = None
+            if sel_week is None and weeks:
+                sel_week = weeks[0]
+            if not sel_week:
+                continue
+            if scope_kind == 'date' and one_date:
+                if one_date not in sel_week['days']:
+                    continue
+                days = [one_date]
+                week_meta = None
+                fname = f'NT_DR_{dept.name}_{one_date.strftime("%d-%m-%Y")}.xlsx'.replace(' ', '_')
+            else:
+                days = list(sel_week['days'])
+                week_meta = sel_week
+                fname = f'NT_DR_{dept.name}_WK{sel_week["week"]}.xlsx'.replace(' ', '_')
+            faculties = list(_dept_faculties(dept))
+            entries = list(
+                NonTeachingDrEntry.objects.filter(department=dept, report_date__in=days).select_related('faculty')
+            )
+            wb = build_nt_dr_workbook(dept, faculties, entries, days, week=week_meta)
+            xbuf = io.BytesIO()
+            wb.save(xbuf)
+            zf.writestr(fname, xbuf.getvalue())
+            count += 1
+    if count == 0:
+        messages.error(request, 'No department had a valid period/week for export.')
+        return _redirect_nt('core:hod_nt_dr_reports', scope)
+    buf.seek(0)
+    zip_name = 'NT_DR_all_departments.zip'
+    resp = HttpResponse(buf.getvalue(), content_type='application/zip')
+    resp['Content-Disposition'] = f'attachment; filename="{zip_name}"'
+    return resp
+
+
+def _period_bounds(departments) -> tuple:
+    starts, ends = [], []
+    for d in departments:
+        p = get_or_create_period(d)
+        if p.start_date:
+            starts.append(p.start_date)
+        if p.end_date:
+            ends.append(p.end_date)
+    return (min(starts) if starts else None, max(ends) if ends else None)
+
+
+def _analytics_day_details(day_rows: list[dict]) -> list[dict]:
+    out = []
+    for r in day_rows:
+        bd = r['bd']
+        plus = r.get('hod_attributed_plus') or Decimal('0')
+        out.append(
+            {
+                **r,
+                'detail_sections': _detail_sections_for_row(
+                    r.get('entry'), bd, hod_attributed_plus=plus
+                ),
+            }
+        )
+    return out
+
+
+@login_required
+def faculty_nt_dr_analytics(request):
+    from core.views import _faculty_portal_guard_redirect, user_can_faculty
+
+    if not user_can_faculty(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_nt_dr_analytics')
+    if blocked:
+        return blocked
+    fac = _faculty_user(request)
+    if not fac:
+        return redirect('accounts:role_redirect')
+    dept = _faculty_dept(request, fac)
+    if not dept:
+        messages.error(request, 'No working division selected.')
+        return redirect('core:faculty_dashboard')
+    period = get_or_create_period(dept)
+    today = timezone.now().astimezone(IST).date()
+    start, end, preset = resolve_range(
+        request, period_start=period.start_date, period_end=period.end_date, today=today
+    )
+    data = build_nt_dr_analytics(
+        departments=[dept],
+        faculties=[fac],
+        start=start,
+        end=end,
+        selected_faculty_id=fac.pk,
+    )
+    data['day_rows'] = _analytics_day_details(data['day_rows'])
+    return render(
+        request,
+        'core/nt_dr/analytics.html',
+        {
+            'is_faculty': True,
+            'is_hod': False,
+            'faculty': fac,
+            'department': dept,
+            'period': period,
+            'preset': preset,
+            'start': start,
+            'end': end,
+            'today': today,
+            'faculty_choices': [],
+            'selected_faculty_id': str(fac.pk),
+            'scope': {},
+            'scope_qs': '',
+            **data,
+        },
+    )
+
+
+@login_required
+def hod_nt_dr_analytics(request):
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    scope = _nt_dr_scope(request)
+    departments = list(scope.get('departments') or [])
+    if not scope.get('all_departments'):
+        dept, scope = _resolve_admin_dept(request, scope)
+        if not dept:
+            return redirect('core:admin_dashboard')
+        departments = [dept]
+    if not departments:
+        messages.error(request, 'Select a department first.')
+        return redirect('core:admin_dashboard')
+
+    faculties = []
+    seen = set()
+    for d in departments:
+        for f in _dept_faculties(d):
+            if f.pk in seen:
+                continue
+            seen.add(f.pk)
+            faculties.append(f)
+    faculties.sort(key=lambda x: x.full_name)
+
+    raw_fid = (request.GET.get('faculty_id') or 'all').strip()
+    selected_faculty_id = None
+    if raw_fid.isdigit():
+        fid = int(raw_fid)
+        if fid in seen:
+            selected_faculty_id = fid
+
+    p_start, p_end = _period_bounds(departments)
+    today = timezone.now().astimezone(IST).date()
+    start, end, preset = resolve_range(request, period_start=p_start, period_end=p_end, today=today)
+    data = build_nt_dr_analytics(
+        departments=departments,
+        faculties=faculties,
+        start=start,
+        end=end,
+        selected_faculty_id=selected_faculty_id,
+    )
+    data['day_rows'] = _analytics_day_details(data['day_rows'])
+    dept = departments[0] if len(departments) == 1 else None
+    return render(
+        request,
+        'core/nt_dr/analytics.html',
+        {
+            'is_faculty': False,
+            'is_hod': True,
+            'faculty': next((f for f in faculties if f.pk == selected_faculty_id), None),
+            'department': dept,
+            'departments': departments,
+            'period': get_or_create_period(dept) if dept else None,
+            'preset': preset,
+            'start': start,
+            'end': end,
+            'today': today,
+            'faculty_choices': faculties,
+            'selected_faculty_id': str(selected_faculty_id) if selected_faculty_id else 'all',
+            'scope': scope,
+            'scope_qs': _scope_query_suffix(scope),
+            **data,
+        },
+    )

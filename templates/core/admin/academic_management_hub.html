@@ -150,7 +150,12 @@
     {% endif %}
     <div>
         <a href="{% url 'core:generate_credentials_choice' %}" class="text-decoration-none">
-            <div class="am-card"><div class="am-top credentials"></div><div class="am-body d-flex gap-3"><span class="am-icon credentials"><i class="fas fa-key"></i></span><div><span class="am-chip">Access Setup</span><div class="am-name">Generate Credentials</div><p class="am-desc">Generate and share user login credentials.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+            <div class="am-card"><div class="am-top credentials"></div><div class="am-body d-flex gap-3"><span class="am-icon credentials"><i class="fas fa-key"></i></span><div><span class="am-chip">Access Setup</span><div class="am-name">Generate Credentials</div><p class="am-desc">Generate student/faculty logins. Student username = enrollment.</p><div class="am-go">Open module <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
+        </a>
+    </div>
+    <div>
+        <a href="{% url 'core:admin_student_credentials' %}" class="text-decoration-none">
+            <div class="am-card"><div class="am-top credentials"></div><div class="am-body d-flex gap-3"><span class="am-icon credentials"><i class="fas fa-lock"></i></span><div><span class="am-chip">Student Access</span><div class="am-name">Student Credentials</div><p class="am-desc">View usernames and PINs, change passwords, generate pending.</p><div class="am-go">Open list <i class="fas fa-arrow-right ms-1"></i></div></div></div></div>
         </a>
     </div>
     <div>

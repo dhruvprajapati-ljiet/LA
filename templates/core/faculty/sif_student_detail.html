@@ -2,7 +2,7 @@
 {% load static %}
 {% load sif_tags %}
 {% block title %}SIF · {{ student.roll_no }} - LJIET_Attendance{% endblock %}
-{% block body_class %}{% endblock %}
+{% block body_class %}{% if is_student_portal_sif %}student-portal-page{% endif %}{% endblock %}
 {% block extra_head %}
 {{ block.super }}
 <style>
@@ -1785,6 +1785,70 @@ tr.sif-phone-data-row--active td.value-cell {
     .sif-page-bg {
         overflow-x: visible;
     }
+    .sif-topbar {
+        padding: 1rem 1.05rem;
+        border-radius: 14px;
+        align-items: stretch !important;
+    }
+    .sif-topbar > .d-flex.align-items-center.gap-3 {
+        width: 100%;
+    }
+    .sif-topbar img {
+        height: 40px !important;
+        max-width: 72px !important;
+    }
+    .sif-topbar .page-title {
+        font-size: 1.15rem !important;
+        line-height: 1.25;
+        word-break: break-word;
+    }
+    .sif-topbar .sif-sub {
+        font-size: 0.82rem;
+        line-height: 1.35;
+    }
+    .sif-topbar > .d-flex.flex-wrap.align-items-center.gap-2 {
+        width: 100%;
+    }
+    .sif-topbar .btn,
+    .sif-topbar .btn-group .btn {
+        min-height: 2.55rem;
+    }
+    .sif-topbar .btn-group {
+        display: flex;
+        flex-wrap: wrap;
+        width: 100%;
+    }
+    .sif-topbar .btn-group .btn {
+        flex: 1 1 auto;
+    }
+    .sif-nav-deck {
+        padding: 0.85rem;
+        border-radius: 14px;
+    }
+    .sif-nav-deck-head h2 { font-size: 0.95rem; }
+    .sif-nav-mini { font-size: 0.78rem; line-height: 1.4; }
+    .sif-nav-jump-bar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .sif-nav-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.55rem;
+    }
+    .sif-nav-btn {
+        min-height: 3.4rem;
+        padding: 0.55rem 0.5rem;
+    }
+    .sif-nav-btn__t {
+        font-size: 0.72rem;
+        line-height: 1.25;
+        white-space: normal;
+        overflow: visible;
+        text-overflow: unset;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+    }
     .sif-studio .sif-panel:not(.sif-preset-personal):not(.sif-phone-less-page):not(.sif-phone-poor-page) .sif-table-wrap {
         overflow-x: auto !important;
         -webkit-overflow-scrolling: touch;
@@ -1806,6 +1870,27 @@ tr.sif-phone-data-row--active td.value-cell {
         justify-content: center;
         min-height: 2.55rem;
     }
+}
+.sif-friend-photo-wrap { line-height: 0; }
+.sif-friend-photo-img {
+    max-width: 72px;
+    max-height: 90px;
+    width: auto;
+    height: auto;
+    object-fit: cover;
+    object-position: center top;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+}
+@media (max-width: 575.98px) {
+    .sif-nav-grid {
+        grid-template-columns: 1fr;
+    }
+    .sif-topbar .btn-group .btn {
+        flex: 1 1 100%;
+    }
+    .sif-friend-photo-img { max-width: 56px; max-height: 72px; }
 }
 
 </style>
@@ -2040,6 +2125,11 @@ tr.sif-phone-data-row--active td.value-cell {
                                 {% if cell.editable %}
                                 <td colspan="{{ cell.colspan }}" rowspan="{{ cell.rowspan }}" class="value-cell{% if cell.c %} sif-excel-col-{{ cell.c }}{% endif %}{% if cell.c == 1 %} sif-excel-col-a{% endif %}{% if cell.required %} important-field{% elif cell.most_important %} sif-most-important-field{% elif cell.key in important_field_keys %} important-field{% endif %}">
                                     {% if sif_admission_ditto_ui and cell.required %}<span class="sif-field-required-badge" aria-hidden="true">Required</span>{% elif sif_admission_ditto_ui and cell.most_important %}<span class="sif-field-most-important-badge" aria-hidden="true">Important</span>{% endif %}
+                                    {% if cell.friend_photo %}
+                                    <div class="sif-friend-photo-wrap mb-1 text-center">
+                                        <img src="{{ cell.friend_photo }}" alt="Friend photo" class="sif-friend-photo-img" loading="lazy">
+                                    </div>
+                                    {% endif %}
                                     {% if sif_layout_preset == 'mooc_family' and 'mooc' in selected_section.key and cell.c == 9 %}
                                     <input type="url" name="field_{% firstof cell.form_name cell.key %}" value="{{ cell.value }}"
                                            class="form-control" maxlength="2048" autocomplete="off" inputmode="url"

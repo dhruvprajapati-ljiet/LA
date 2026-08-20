@@ -1,0 +1,220 @@
+{% extends 'core/exam_portal_base.html' %}
+{% block title %}{{ page_title }} — {{ subunit }}{% endblock %}
+{% block content %}
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1" style="min-width: min(100%, 280px);">
+        <p class="mb-2">
+            <span class="ea-badge-dept text-uppercase">{{ subunit }}</span>
+            <span class="ea-badge-dept ms-1">{{ profile.department.name }}</span>
+        </p>
+        <h1 class="page-title">{{ page_title }}</h1>
+        <p class="page-subtitle mb-0">{{ page_blurb }}</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-start">
+        <a href="{% url 'core:dept_exam_proxy_hub' %}" class="btn btn-outline-light btn-sm rounded-pill px-3 border-secondary"><i class="fas fa-people-arrows me-1"></i>All adjustments</a>
+        <a href="{% url 'core:dept_exam_child_duties' %}" class="btn btn-outline-light btn-sm rounded-pill px-3 border-secondary"><i class="fas fa-calendar-days me-1"></i>All duties</a>
+    </div>
+</div>
+
+{% include 'core/exam_dept/_semester_context_switcher.html' with profiles=coord_child_profiles active_profile=profile post_url='core:dept_exam_child_select_context' %}
+
+<div class="card exam-section-card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0 fw-semibold"><i class="fas fa-right-left me-2"></i>Assign proxy</h5>
+    </div>
+    <div class="card-body proxy-adjust-form">
+        {% if duties %}
+        <form method="post" class="row g-3" id="proxyAdjustForm">
+            {% csrf_token %}
+            <div class="col-12 col-lg-4">
+                <label class="form-label" for="proxyDate"><span class="proxy-step">1</span>Select date</label>
+                <select id="proxyDate" class="form-select form-select-app" required>
+                    <option value="">— Select date —</option>
+                    {% for dt in duty_dates %}
+                    <option value="{{ dt|date:'Y-m-d' }}">{{ dt|date:"l, d M Y" }}</option>
+                    {% endfor %}
+                    {% if kind == 'showing' %}
+                    <option value="none">No date</option>
+                    {% endif %}
+                </select>
+            </div>
+            <div class="col-12 col-lg-8">
+                <label class="form-label" for="proxyDuty"><span class="proxy-step">2</span>Allocated duty (this date only)</label>
+                <select name="duty_id" id="proxyDuty" class="form-select form-select-app" required disabled>
+                    <option value="">— Select a date first —</option>
+                </select>
+                <select id="proxyDutySource" hidden aria-hidden="true" tabindex="-1">
+                    {% if kind == 'supervision' %}
+                        {% for d in duties %}
+                        {% if d.faculty_id %}
+                        <option value="{{ d.pk }}" data-date="{{ d.supervision_date|date:'Y-m-d' }}">
+                            {{ d.time_slot }} — {% if d.faculty %}{{ d.faculty.short_name }}{% else %}{{ d.faculty_short_raw|default:d.faculty_name_raw }}{% endif %} — {{ d.subject_name }} — {{ d.phase.name }}{% if d.is_proxy %} [proxy]{% endif %}
+                        </option>
+                        {% endif %}
+                        {% endfor %}
+                    {% elif kind == 'checking' %}
+                        {% for d in duties %}
+                        <option value="{{ d.pk }}" data-date="{{ d.exam_date|date:'Y-m-d' }}">
+                            {% if d.faculty %}{{ d.faculty.short_name }}{% else %}{{ d.evaluator_short_raw|default:d.faculty_name_raw }}{% endif %} — {{ d.subject_name }} — {{ d.phase.name }} ({{ d.total_students }} papers){% if d.is_proxy %} [proxy]{% endif %}
+                        </option>
+                        {% endfor %}
+                    {% else %}
+                        {% for d in duties %}
+                        <option value="{{ d.pk }}" data-date="{% if d.duty_date %}{{ d.duty_date|date:'Y-m-d' }}{% else %}none{% endif %}">
+                            {% if d.faculty %}{{ d.faculty.short_name }}{% else %}{{ d.faculty_short_raw|default:d.faculty_name_raw }}{% endif %} — {{ d.subject_name }} — {{ d.phase.name }}{% if d.is_proxy %} [proxy]{% endif %}
+                        </option>
+                        {% endfor %}
+                    {% endif %}
+                </select>
+                <p class="small text-secondary mt-2 mb-0" id="proxyDutyHint">Choose a date to load allocated duties for that day only.</p>
+            </div>
+            <div class="col-12 col-lg-6">
+                <label class="form-label" for="proxyToFaculty"><span class="proxy-step">3</span>Proxy to</label>
+                <select name="to_faculty_id" id="proxyToFaculty" class="form-select form-select-app" required disabled>
+                    <option value="">— Select faculty —</option>
+                    {% for f in global_faculty %}
+                    <option value="{{ f.pk }}">{{ f.full_name }} ({{ f.short_name }}) — {{ f.department.name }}</option>
+                    {% endfor %}
+                    <option value="others">Others — type the name</option>
+                </select>
+            </div>
+            <div class="col-12 col-lg-6 d-none" id="otherNameWrap">
+                <label class="form-label" for="otherFacultyName">Faculty name (Others)</label>
+                <input type="text" name="other_faculty_name" id="otherFacultyName" class="form-control form-select-app" maxlength="200" placeholder="Enter full name of the faculty" autocomplete="off">
+                <p class="small text-secondary mt-2 mb-0">If the name already exists in the portal it is matched; otherwise a visiting faculty record is created.</p>
+            </div>
+            <div class="col-12 d-flex flex-wrap gap-2 pt-1">
+                <button type="submit" class="btn btn-primary-app px-4" id="proxySaveBtn" disabled>Save proxy</button>
+                <a href="{% url 'core:dept_exam_proxy_hub' %}" class="btn btn-outline-secondary">Cancel</a>
+            </div>
+        </form>
+        {% else %}
+        <p class="text-secondary mb-0">No allocated duties in this list yet for {{ subunit }}.</p>
+        {% endif %}
+    </div>
+</div>
+
+{% if duties %}
+<div class="card exam-section-card mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h5 class="mb-0 fw-semibold"><i class="fas fa-list me-2"></i>Allocated duties <span id="proxyTableCount">({{ duties|length }})</span></h5>
+        <span class="small text-white-50" id="proxyTableFilterHint">Showing all dates — pick a date above to filter</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 exam-table-theme" id="proxyDutyTable">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        {% if kind == 'supervision' %}<th>Time</th>{% endif %}
+                        <th>Allocated / current</th>
+                        <th>Original</th>
+                        <th>Proxy</th>
+                        <th>Subject</th>
+                        <th>Phase</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for d in duties %}
+                    <tr data-date="{% if kind == 'supervision' %}{{ d.supervision_date|date:'Y-m-d' }}{% elif kind == 'checking' %}{{ d.exam_date|date:'Y-m-d' }}{% elif d.duty_date %}{{ d.duty_date|date:'Y-m-d' }}{% else %}none{% endif %}">
+                        <td>
+                            {% if kind == 'supervision' %}{{ d.supervision_date|date:"d M Y" }}
+                            {% elif kind == 'checking' %}{{ d.exam_date|date:"d M Y" }}
+                            {% else %}{% if d.duty_date %}{{ d.duty_date|date:"d M Y" }}{% else %}—{% endif %}
+                            {% endif %}
+                        </td>
+                        {% if kind == 'supervision' %}<td>{{ d.time_slot }}</td>{% endif %}
+                        <td>
+                            {% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>
+                            {% elif d.faculty_short_raw %}{{ d.faculty_short_raw }}
+                            {% elif kind == 'checking' %}{{ d.evaluator_short_raw }}
+                            {% else %}{{ d.faculty_name_raw }}
+                            {% endif %}
+                        </td>
+                        <td>{% if d.original_faculty %}<span title="{{ d.original_faculty.full_name }}">{{ d.original_faculty.short_name }}</span>{% else %}—{% endif %}</td>
+                        <td>{% if d.is_proxy %}<span class="badge text-bg-warning text-dark">Proxy</span>{% else %}—{% endif %}</td>
+                        <td>{{ d.subject_name }}</td>
+                        <td>{{ d.phase.name }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var dateSel = document.getElementById('proxyDate');
+    var dutySel = document.getElementById('proxyDuty');
+    var source = document.getElementById('proxyDutySource');
+    var facSel = document.getElementById('proxyToFaculty');
+    var wrap = document.getElementById('otherNameWrap');
+    var inp = document.getElementById('otherFacultyName');
+    var saveBtn = document.getElementById('proxySaveBtn');
+    var hint = document.getElementById('proxyDutyHint');
+    var tableHint = document.getElementById('proxyTableFilterHint');
+    var countEl = document.getElementById('proxyTableCount');
+    if (!dateSel || !dutySel || !source) return;
+
+    function setOther() {
+        if (!facSel || !wrap || !inp) return;
+        var other = facSel.value === 'others';
+        wrap.classList.toggle('d-none', !other);
+        inp.required = other;
+        if (other) inp.focus();
+    }
+
+    function filterByDate() {
+        var dateVal = dateSel.value;
+        while (dutySel.options.length) dutySel.remove(0);
+        var first = document.createElement('option');
+        first.value = '';
+        first.textContent = dateVal ? '— Select allocated duty —' : '— Select a date first —';
+        dutySel.appendChild(first);
+
+        var shown = 0;
+        Array.prototype.forEach.call(source.options, function (opt) {
+            if (!dateVal || opt.getAttribute('data-date') !== dateVal) return;
+            dutySel.appendChild(opt.cloneNode(true));
+            shown += 1;
+        });
+        dutySel.disabled = !dateVal;
+        dutySel.value = '';
+        if (hint) {
+            hint.textContent = dateVal
+                ? (shown ? shown + ' allocated duty(s) on this date.' : 'No allocated duties on this date.')
+                : 'Choose a date to load allocated duties for that day only.';
+        }
+        if (facSel) {
+            facSel.disabled = !dateVal;
+            facSel.value = '';
+        }
+        if (saveBtn) saveBtn.disabled = !dateVal;
+        setOther();
+
+        var rows = document.querySelectorAll('#proxyDutyTable tbody tr[data-date]');
+        var visibleRows = 0;
+        rows.forEach(function (row) {
+            var show = !dateVal || row.getAttribute('data-date') === dateVal;
+            row.style.display = show ? '' : 'none';
+            if (show) visibleRows += 1;
+        });
+        if (countEl) countEl.textContent = '(' + (dateVal ? visibleRows : rows.length) + ')';
+        if (tableHint) {
+            tableHint.textContent = dateVal
+                ? 'Showing duties for the selected date only'
+                : 'Showing all dates — pick a date above to filter';
+        }
+    }
+
+    dateSel.addEventListener('change', filterByDate);
+    if (facSel) facSel.addEventListener('change', setOther);
+    filterByDate();
+    setOther();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,304 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Friends Details · {{ student.name }}{% endblock %}
+{% block body_class %}student-portal-page{% endblock %}
+{% block content %}
+<style>
+.friends-page { max-width: 1100px; margin: 0 auto; }
+.friends-hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 45%, #4c1d95 120%);
+    border-radius: 16px; padding: 1.25rem 1.5rem; margin-bottom: 1rem;
+    color: #fff; box-shadow: 0 12px 36px rgba(15, 23, 42, 0.28);
+}
+.friends-hero .page-title { color: #fff !important; font-size: clamp(1.1rem, 4.5vw, 1.45rem); line-height: 1.25; }
+.friends-hero .page-subtitle { color: #c4b5fd !important; font-size: 0.85rem; margin-bottom: 0.5rem !important; }
+.friends-hero .hero-logo { height: 40px; max-width: 84px; object-fit: contain; }
+.friends-hero .btn { white-space: nowrap; }
+
+.friends-sem-nav {
+    display: flex; flex-wrap: nowrap; gap: 0.45rem; overflow-x: auto;
+    -webkit-overflow-scrolling: touch; padding: 0.15rem 0 0.85rem;
+    scrollbar-width: thin;
+}
+.friends-sem-nav a {
+    flex: 0 0 auto; text-decoration: none; font-weight: 700; font-size: 0.8rem;
+    padding: 0.45rem 0.75rem; border-radius: 999px; color: #5b21b6;
+    background: #ede9fe; border: 1px solid #ddd6fe; min-height: 2.4rem;
+    display: inline-flex; align-items: center;
+}
+.friends-sem-nav a.has-data { background: #7c3aed; color: #fff; border-color: #6d28d9; }
+
+.friends-sem-card {
+    border: none; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+    margin-bottom: 1rem; scroll-margin-top: 4.5rem;
+}
+.friends-sem-card .card-header {
+    background: linear-gradient(90deg, #5b21b6 0%, #7c3aed 55%, #db2777 100%);
+    color: #fff; border: none; font-weight: 700; font-size: 0.95rem;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem;
+    padding: 0.85rem 1rem;
+}
+.friends-sem-card:nth-child(2n) .card-header { background: linear-gradient(90deg, #0e7490 0%, #2563eb 55%, #7c3aed 100%); }
+.friends-sem-card:nth-child(3n) .card-header { background: linear-gradient(90deg, #047857 0%, #0d9488 50%, #2563eb 100%); }
+.friends-sem-card:nth-child(4n) .card-header { background: linear-gradient(90deg, #b45309 0%, #db2777 55%, #7c3aed 100%); }
+.friends-sem-card .card-body { padding: 0.9rem; }
+
+.friend-pane {
+    border-radius: 14px; padding: 0.85rem;
+    background: linear-gradient(180deg, #faf5ff 0%, #fff 60%);
+    border: 1px solid #e9d5ff; height: 100%;
+}
+.friend-pane--2 {
+    background: linear-gradient(180deg, #eff6ff 0%, #fff 60%);
+    border-color: #bfdbfe;
+}
+.friend-pane h3 {
+    font-size: 0.95rem; font-weight: 800; color: #5b21b6; margin-bottom: 0.85rem;
+}
+.friend-pane--2 h3 { color: #1d4ed8; }
+.friend-photo-preview {
+    width: 72px; height: 90px; object-fit: cover; object-position: center top;
+    border-radius: 10px; border: 2px solid #ddd6fe; background: #f8fafc;
+    display: block;
+}
+.friend-photo-empty {
+    width: 72px; height: 90px; border-radius: 10px;
+    background: linear-gradient(135deg, #ede9fe, #e0e7ff);
+    display: flex; align-items: center; justify-content: center;
+    color: #6366f1; font-size: 1.35rem; border: 2px dashed #c4b5fd;
+}
+.friends-field label {
+    font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.04em; color: #64748b; margin-bottom: 0.35rem; display: block;
+}
+.friends-field .form-control {
+    border-radius: 12px; border: 2px solid #e2e8f0;
+    min-height: 2.85rem; font-weight: 600; font-size: 16px; width: 100%;
+}
+.friends-field .form-control:focus {
+    border-color: #8b5cf6; box-shadow: 0 0 0 0.2rem rgba(139, 92, 246, 0.18);
+}
+.friends-lookup-hint { font-size: 0.75rem; color: #64748b; min-height: 1.1rem; }
+.friends-lookup-hint.is-ok { color: #047857; }
+.friends-lookup-hint.is-err { color: #dc2626; }
+.friends-save-btn {
+    min-height: 3rem; font-weight: 700; border-radius: 12px; width: 100%;
+    background: linear-gradient(135deg, #7c3aed, #db2777); border: none; color: #fff;
+    font-size: 1rem;
+}
+.friends-save-btn:hover { filter: brightness(1.05); color: #fff; }
+.friends-hint { font-size: 0.82rem; line-height: 1.45; }
+
+@media (min-width: 768px) {
+    .friends-save-btn { width: auto; min-width: 12rem; }
+    .friends-sem-card .card-body { padding: 1.15rem; }
+    .friend-pane { padding: 1rem; }
+    .friend-photo-preview, .friend-photo-empty { width: 88px; height: 110px; }
+}
+@media (max-width: 575.98px) {
+    .friends-hero { padding: 0.9rem 1rem; border-radius: 14px; margin-bottom: 0.75rem; }
+    .friends-hero .hero-logo { height: 34px; }
+    .friends-hero .btn { width: 100%; margin-top: 0.35rem; }
+    .friend-pane { margin-bottom: 0.65rem; }
+    .friend-photo-row { flex-direction: column; align-items: center !important; }
+    .friend-photo-row .flex-grow-1 { width: 100%; text-align: left; }
+}
+</style>
+
+<div class="friends-page">
+<div class="friends-hero d-flex flex-wrap justify-content-between align-items-start gap-2">
+    <div class="d-flex align-items-start gap-2 min-w-0 flex-grow-1">
+        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="hero-logo flex-shrink-0">
+        <div class="min-w-0">
+            <h1 class="page-title mb-1"><i class="fas fa-user-friends me-2"></i>Friends Details</h1>
+            <p class="page-subtitle">Semester-wise friends circle · SIF page 40</p>
+            <div class="d-flex flex-wrap gap-2">
+                <span class="badge bg-primary bg-opacity-25 text-white">Roll {{ student.roll_no }}</span>
+                <span class="badge bg-info bg-opacity-25 text-white">{{ student.batch.name }}</span>
+            </div>
+        </div>
+    </div>
+    <a href="{% url 'core:student_dashboard' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i>Dashboard</a>
+</div>
+
+<p class="friends-hint text-secondary mb-2">
+    Enter a friend’s <strong>enrollment number</strong> — name, mobile, and photo fill automatically when that student exists.
+    Save each semester separately.
+</p>
+
+<nav class="friends-sem-nav" aria-label="Jump to semester">
+    {% for sem in semesters %}
+    <a href="#sem-{{ sem.sem }}" class="{% if sem.has_data %}has-data{% endif %}">Sem {{ sem.sem }}{% if sem.has_data %} ✓{% endif %}</a>
+    {% endfor %}
+</nav>
+
+{% for sem in semesters %}
+<div class="card friends-sem-card" id="sem-{{ sem.sem }}">
+    <div class="card-header">
+        <span><i class="fas fa-layer-group me-2"></i>{{ sem.label }}{% if sem.has_data %} · saved{% endif %}</span>
+        <span class="small opacity-90">Friend #01 &amp; #02</span>
+    </div>
+    <div class="card-body">
+        <form method="post" class="friends-sem-form" data-sem="{{ sem.sem }}">
+            {% csrf_token %}
+            <input type="hidden" name="semester" value="{{ sem.sem }}">
+            <div class="row g-3">
+                <div class="col-12 col-lg-6">
+                    <div class="friend-pane">
+                        <h3><i class="fas fa-user me-1"></i>Friend #01</h3>
+                        <div class="d-flex gap-3 mb-3 align-items-start friend-photo-row">
+                            <div class="flex-shrink-0">
+                                <div class="friend-photo-empty{% if sem.photo1 %} d-none{% endif %}" id="photo-empty-{{ sem.sem }}-1"><i class="fas fa-camera"></i></div>
+                                <img src="{% if sem.photo1 %}{{ sem.photo1 }}{% endif %}" alt="Friend 1" class="friend-photo-preview{% if not sem.photo1 %} d-none{% endif %}" id="photo-preview-{{ sem.sem }}-1">
+                                <input type="hidden" name="photo1" id="photo-{{ sem.sem }}-1" value="{{ sem.photo1 }}">
+                            </div>
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="friends-field mb-2">
+                                    <label for="enroll-{{ sem.sem }}-1">Enrollment number</label>
+                                    <input type="text" class="form-control friend-enroll" id="enroll-{{ sem.sem }}-1" name="enroll1" value="{{ sem.enroll1 }}" data-sem="{{ sem.sem }}" data-idx="1" placeholder="Enter enrollment…" autocomplete="off">
+                                    <div class="friends-lookup-hint" id="hint-{{ sem.sem }}-1"></div>
+                                </div>
+                                <div class="friends-field mb-2">
+                                    <label for="name-{{ sem.sem }}-1">Name</label>
+                                    <input type="text" class="form-control" id="name-{{ sem.sem }}-1" name="name1" value="{{ sem.name1 }}" autocomplete="off">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-12 col-sm-7 friends-field">
+                                <label for="mob-{{ sem.sem }}-1">Mobile number</label>
+                                <input type="text" class="form-control" id="mob-{{ sem.sem }}-1" name="mob1" value="{{ sem.mob1 }}" inputmode="numeric" autocomplete="off">
+                            </div>
+                            <div class="col-12 col-sm-5 friends-field">
+                                <label for="cpi-{{ sem.sem }}-1">Previous semester CPI</label>
+                                <input type="text" class="form-control" id="cpi-{{ sem.sem }}-1" name="cpi1" value="{{ sem.cpi1 }}" placeholder="{% if sem.sem == 1 %}NA / optional{% else %}e.g. 8.2{% endif %}" autocomplete="off">
+                            </div>
+                        </div>
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" name="clear_photo1" value="1" id="clear-{{ sem.sem }}-1">
+                            <label class="form-check-label small" for="clear-{{ sem.sem }}-1">Clear saved photo</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-lg-6">
+                    <div class="friend-pane friend-pane--2">
+                        <h3><i class="fas fa-user me-1"></i>Friend #02</h3>
+                        <div class="d-flex gap-3 mb-3 align-items-start friend-photo-row">
+                            <div class="flex-shrink-0">
+                                <div class="friend-photo-empty{% if sem.photo2 %} d-none{% endif %}" id="photo-empty-{{ sem.sem }}-2"><i class="fas fa-camera"></i></div>
+                                <img src="{% if sem.photo2 %}{{ sem.photo2 }}{% endif %}" alt="Friend 2" class="friend-photo-preview{% if not sem.photo2 %} d-none{% endif %}" id="photo-preview-{{ sem.sem }}-2">
+                                <input type="hidden" name="photo2" id="photo-{{ sem.sem }}-2" value="{{ sem.photo2 }}">
+                            </div>
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="friends-field mb-2">
+                                    <label for="enroll-{{ sem.sem }}-2">Enrollment number</label>
+                                    <input type="text" class="form-control friend-enroll" id="enroll-{{ sem.sem }}-2" name="enroll2" value="{{ sem.enroll2 }}" data-sem="{{ sem.sem }}" data-idx="2" placeholder="Enter enrollment…" autocomplete="off">
+                                    <div class="friends-lookup-hint" id="hint-{{ sem.sem }}-2"></div>
+                                </div>
+                                <div class="friends-field mb-2">
+                                    <label for="name-{{ sem.sem }}-2">Name</label>
+                                    <input type="text" class="form-control" id="name-{{ sem.sem }}-2" name="name2" value="{{ sem.name2 }}" autocomplete="off">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-12 col-sm-7 friends-field">
+                                <label for="mob-{{ sem.sem }}-2">Mobile number</label>
+                                <input type="text" class="form-control" id="mob-{{ sem.sem }}-2" name="mob2" value="{{ sem.mob2 }}" inputmode="numeric" autocomplete="off">
+                            </div>
+                            <div class="col-12 col-sm-5 friends-field">
+                                <label for="cpi-{{ sem.sem }}-2">Previous semester CPI</label>
+                                <input type="text" class="form-control" id="cpi-{{ sem.sem }}-2" name="cpi2" value="{{ sem.cpi2 }}" placeholder="{% if sem.sem == 1 %}NA / optional{% else %}e.g. 8.2{% endif %}" autocomplete="off">
+                            </div>
+                        </div>
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" name="clear_photo2" value="1" id="clear-{{ sem.sem }}-2">
+                            <label class="form-check-label small" for="clear-{{ sem.sem }}-2">Clear saved photo</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="mt-3">
+                <button type="submit" class="btn btn-primary friends-save-btn">
+                    <i class="fas fa-save me-1"></i>Save {{ sem.label }}
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+</div>
+
+<script>
+(function () {
+    var lookupUrl = "{{ lookup_url|escapejs }}";
+    var timers = {};
+
+    function setPhoto(sem, idx, dataUrl) {
+        var preview = document.getElementById('photo-preview-' + sem + '-' + idx);
+        var empty = document.getElementById('photo-empty-' + sem + '-' + idx);
+        var hidden = document.getElementById('photo-' + sem + '-' + idx);
+        if (hidden) hidden.value = dataUrl || '';
+        if (preview) {
+            if (dataUrl) {
+                preview.src = dataUrl;
+                preview.classList.remove('d-none');
+                if (empty) empty.classList.add('d-none');
+            } else {
+                preview.removeAttribute('src');
+                preview.classList.add('d-none');
+                if (empty) empty.classList.remove('d-none');
+            }
+        }
+    }
+
+    function lookup(sem, idx, enroll) {
+        var hint = document.getElementById('hint-' + sem + '-' + idx);
+        if (!enroll || enroll.length < 5) {
+            if (hint) { hint.textContent = ''; hint.className = 'friends-lookup-hint'; }
+            return;
+        }
+        if (hint) { hint.textContent = 'Looking up…'; hint.className = 'friends-lookup-hint'; }
+        fetch(lookupUrl + '?enrollment=' + encodeURIComponent(enroll), {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        }).then(function (r) { return r.json(); }).then(function (data) {
+            if (!data || !data.ok) {
+                if (hint) {
+                    hint.textContent = (data && data.error) ? data.error : 'Not found';
+                    hint.className = 'friends-lookup-hint is-err';
+                }
+                return;
+            }
+            var nameEl = document.getElementById('name-' + sem + '-' + idx);
+            var mobEl = document.getElementById('mob-' + sem + '-' + idx);
+            if (nameEl && data.name) nameEl.value = data.name;
+            if (mobEl && data.mobile) mobEl.value = data.mobile;
+            if (data.photo) setPhoto(sem, idx, data.photo);
+            if (hint) {
+                hint.textContent = 'Matched' + (data.batch ? (' · ' + data.batch) : '');
+                hint.className = 'friends-lookup-hint is-ok';
+            }
+        }).catch(function () {
+            if (hint) { hint.textContent = 'Lookup failed'; hint.className = 'friends-lookup-hint is-err'; }
+        });
+    }
+
+    document.querySelectorAll('.friend-enroll').forEach(function (inp) {
+        inp.addEventListener('input', function () {
+            var sem = inp.getAttribute('data-sem');
+            var idx = inp.getAttribute('data-idx');
+            var key = sem + '-' + idx;
+            clearTimeout(timers[key]);
+            timers[key] = setTimeout(function () {
+                lookup(sem, idx, (inp.value || '').trim());
+            }, 450);
+        });
+        inp.addEventListener('blur', function () {
+            lookup(inp.getAttribute('data-sem'), inp.getAttribute('data-idx'), (inp.value || '').trim());
+        });
+    });
+})();
+</script>
+{% endblock %}

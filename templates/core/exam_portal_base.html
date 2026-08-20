@@ -46,12 +46,12 @@
     /* Filter / section cards — dark header, blue accent (attendance style) */
     .exam-section-card,
     .sa-filter-card {
-        border: none;
-        border-radius: 14px;
-        box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+        border: 2px solid #1e293b;
+        border-radius: 12px;
+        box-shadow: 0 3px 0 #1e293b;
         margin-bottom: 1.5rem;
         overflow: hidden;
-        border-left: 5px solid #3b82f6;
+        border-left: 8px solid #2563eb;
         transition: box-shadow 0.3s ease;
     }
     .exam-section-card:hover,
@@ -63,6 +63,7 @@
         box-shadow: 0 8px 30px rgba(16, 185, 129, 0.12);
     }
     .exam-section-card.accent-warning { border-left-color: #f59e0b; }
+    .exam-section-card.accent-solution { border-left-color: #0891b2; }
     .exam-section-card.accent-supervision { border-left-color: #2563eb; }
     .exam-section-card.accent-supervision:hover {
         box-shadow: 0 8px 30px rgba(37, 99, 235, 0.12);
@@ -130,6 +131,10 @@
         background: rgba(59, 130, 246, 0.22);
         color: #1d4ed8;
     }
+    .duty-format-icon--solution {
+        background: rgba(8, 145, 178, 0.22);
+        color: #0e7490;
+    }
 
     .excel-format-guide .excel-demo-table thead th {
         background: linear-gradient(180deg, #475569 0%, #64748b 100%);
@@ -166,6 +171,23 @@
     .sa-table tbody td {
         padding: 0.85rem 1rem;
         vertical-align: middle;
+        color: #0f172a;
+        font-weight: 600;
+    }
+    .exam-table-theme tbody td code,
+    .table-app tbody td code,
+    .exam-section-card tbody td code {
+        font-family: inherit;
+        font-weight: 800;
+        font-size: 0.95rem;
+        color: #0f172a !important;
+        background: transparent;
+        padding: 0;
+    }
+    .fac-short {
+        font-weight: 800;
+        color: #0f172a !important;
+        letter-spacing: 0.02em;
     }
     .exam-table-theme tbody tr:nth-child(even),
     .sa-table tbody tr:nth-child(even) { background: #f8fafc; }
@@ -278,6 +300,462 @@
         .exam-portal-hero .btn,
         .sa-hero .btn,
         .ea-hero .btn { width: 100%; }
+    }
+
+    /* Sub-unit date-wise duties */
+    .duty-stat-card {
+        border: none;
+        border-radius: 14px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+        overflow: hidden;
+        height: 100%;
+    }
+    .duty-stat-card .stat-label {
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #64748b;
+        font-weight: 600;
+        margin-bottom: 0.2rem;
+    }
+    .duty-stat-card .stat-value {
+        font-size: 1.65rem;
+        font-weight: 800;
+        line-height: 1.1;
+        color: #0f172a;
+    }
+    .duty-date-card {
+        display: flex;
+        flex-direction: column;
+        text-decoration: none;
+        color: inherit;
+        border-radius: 12px;
+        border: 2px solid #1e293b;
+        background: #fff;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+        box-shadow: 0 2px 0 #1e293b;
+        transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .duty-date-card:hover {
+        transform: translateY(-2px);
+        border-color: #2563eb;
+        box-shadow: 0 4px 0 #2563eb;
+        color: inherit;
+    }
+    .duty-date-card .date-top {
+        padding: 0.85rem 1rem 0.75rem;
+        background: #f8fafc;
+        border-bottom: 2px solid #1e293b;
+    }
+    .duty-date-card .dow { font-size: 0.72rem; color: #64748b; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+    .duty-date-card .dnum { font-size: 1.2rem; font-weight: 800; color: #0f172a; line-height: 1.25; }
+    .duty-date-card .count-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        border-top: 0;
+    }
+    .duty-date-card .count-cell {
+        padding: 0.65rem 0.35rem 0.7rem;
+        text-align: center;
+        border-right: 2px solid #1e293b;
+    }
+    .duty-date-card .count-cell:last-child { border-right: none; }
+    .duty-date-card .count-cell .n {
+        display: block;
+        font-size: 1.15rem;
+        font-weight: 800;
+        line-height: 1.1;
+        color: #0f172a;
+    }
+    .duty-date-card .count-cell .lbl {
+        display: block;
+        font-size: 0.68rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #64748b;
+        margin-top: 0.15rem;
+    }
+    .duty-date-card .count-cell.open .n { color: #d97706; }
+    .duty-date-card .count-cell.done .n { color: #059669; }
+    .duty-date-nav {
+        position: sticky;
+        top: 56px;
+        z-index: 8;
+        background: rgba(248, 250, 252, 0.94);
+        backdrop-filter: blur(8px);
+        padding: 0.65rem 0 0.5rem;
+        margin-bottom: 1rem;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .duty-date-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.35rem 0.7rem;
+        border-radius: 999px;
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        color: #334155;
+        font-size: 0.8rem;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+    }
+    .duty-date-chip:hover, .duty-date-chip.is-active {
+        background: #1e293b;
+        border-color: #1e293b;
+        color: #fff;
+    }
+    .duty-date-section {
+        scroll-margin-top: 7.5rem;
+        border-radius: 16px;
+        overflow: hidden;
+        border: none;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+        margin-bottom: 1.5rem;
+        border-left: 5px solid #3b82f6;
+    }
+    .duty-date-section.is-focus { border-left-color: #f59e0b; box-shadow: 0 8px 28px rgba(245, 158, 11, 0.18); }
+    .duty-date-banner {
+        background: linear-gradient(90deg, #1e293b 0%, #334155 100%);
+        color: #fff;
+        padding: 0.9rem 1.15rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+    }
+    .duty-date-banner h2 {
+        font-size: 1.05rem;
+        font-weight: 700;
+        margin: 0;
+        color: #fff;
+    }
+    .duty-slot-label {
+        background: #f1f5f9;
+        color: #334155;
+        font-size: 0.78rem;
+        font-weight: 700;
+        padding: 0.4rem 1rem;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .bulk-complete-bar {
+        position: sticky;
+        top: 0.5rem;
+        z-index: 20;
+        background: #0f172a;
+        color: #fff;
+        border-radius: 14px;
+        padding: 0.75rem 1rem;
+        margin-bottom: 1rem;
+        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.55rem;
+    }
+    .bulk-complete-bar .bulk-label {
+        font-weight: 800;
+        font-size: 0.86rem;
+        letter-spacing: 0.02em;
+        margin-right: 0.25rem;
+    }
+    .bulk-complete-bar .form-control {
+        max-width: 8rem;
+        min-width: 6.5rem;
+    }
+    .bulk-complete-bar .btn { font-weight: 700; }
+    .exam-table-theme th.col-check,
+    .exam-table-theme td.col-check {
+        width: 2.2rem;
+        text-align: center;
+        vertical-align: middle;
+    }
+
+    /* All duties page — boxed, colorful */
+    .duties-page .duty-stat-card {
+        border: 2px solid #1e293b;
+        border-radius: 12px;
+        box-shadow: 0 2px 0 #1e293b;
+        background: #fff;
+    }
+    .duties-page .duty-stat-card.stat-slots { border-color: #2563eb; box-shadow: 0 2px 0 #2563eb; background: #eff6ff; }
+    .duties-page .duty-stat-card.stat-open { border-color: #d97706; box-shadow: 0 2px 0 #d97706; background: #fffbeb; }
+    .duties-page .duty-stat-card.stat-done { border-color: #059669; box-shadow: 0 2px 0 #059669; background: #ecfdf5; }
+    .duties-page .duty-stat-card.stat-dates { border-color: #7c3aed; box-shadow: 0 2px 0 #7c3aed; background: #f5f3ff; }
+    .duties-page .boxed-card {
+        border: 2px solid #1e293b !important;
+        border-radius: 12px;
+        box-shadow: 0 2px 0 #1e293b;
+        overflow: hidden;
+        background: #fff;
+    }
+    .duties-page .boxed-card.accent-filter { border-color: #2563eb !important; box-shadow: 0 2px 0 #2563eb; }
+    .duties-page .boxed-card.accent-proxy { border-color: #d97706 !important; box-shadow: 0 2px 0 #d97706; }
+    .duties-page .duty-date-nav {
+        border: 2px solid #1e293b;
+        border-radius: 12px;
+        background: #fff;
+        padding: 0.75rem 1rem;
+        margin-bottom: 1.25rem;
+        box-shadow: 0 2px 0 #1e293b;
+    }
+    .duties-page .duty-date-chip {
+        border: 2px solid #1e293b;
+        border-radius: 10px;
+        background: #fff;
+        color: #0f172a;
+        padding: 0.4rem 0.75rem;
+    }
+    .duties-page .duty-date-chip .badge {
+        background: #dbeafe !important;
+        color: #1e40af !important;
+        border: 1px solid #93c5fd;
+    }
+    .duties-page .duty-date-chip:hover,
+    .duties-page .duty-date-chip.is-active {
+        background: #1d4ed8;
+        border-color: #1e3a8a;
+        color: #fff;
+        box-shadow: 0 2px 0 #1e3a8a;
+    }
+    .duties-page .duty-date-chip:hover .badge,
+    .duties-page .duty-date-chip.is-active .badge {
+        background: #fff !important;
+        color: #1d4ed8 !important;
+        border-color: #fff;
+    }
+    .duties-page .duty-date-section {
+        border: 2px solid #1e293b;
+        border-left: 8px solid #2563eb;
+        border-radius: 12px;
+        box-shadow: 0 3px 0 #1e293b;
+        background: #fff;
+        margin-bottom: 1.75rem;
+    }
+    .duties-page .duty-date-section.is-focus {
+        border-color: #d97706;
+        border-left-color: #d97706;
+        box-shadow: 0 3px 0 #d97706;
+    }
+    .duties-page .duty-date-banner {
+        background: linear-gradient(90deg, #0f172a 0%, #1e3a8a 55%, #2563eb 100%);
+        border-bottom: 2px solid #1e293b;
+    }
+    .duties-page .duty-slot-box {
+        margin: 0.85rem 1rem 0;
+        border: 2px solid #1e293b;
+        border-radius: 10px;
+        overflow: hidden;
+        background: #fff;
+    }
+    .duties-page .duty-slot-label {
+        background: #fef3c7;
+        color: #92400e;
+        border-bottom: 2px solid #1e293b;
+        font-size: 0.82rem;
+        padding: 0.5rem 0.9rem;
+    }
+    .duties-page .duty-slot-box .table { margin-bottom: 0; }
+    .duties-page .exam-table-theme tbody tr.row-done { background: #ecfdf5 !important; }
+    .duties-page .exam-table-theme tbody tr.row-open { background: #fff7ed !important; }
+    .duties-page .exam-table-theme tbody tr.row-proxy { background: #fef9c3 !important; }
+
+    .proxy-hub-card {
+        display: block;
+        text-decoration: none;
+        color: inherit;
+        border-radius: 14px;
+        overflow: hidden;
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-left: 5px solid #3b82f6;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+        height: 100%;
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .proxy-hub-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 30px rgba(59, 130, 246, 0.15);
+        color: inherit;
+    }
+    .proxy-hub-card.checking { border-left-color: #10b981; }
+    .proxy-hub-card.showing { border-left-color: #f59e0b; }
+    .proxy-hub-card .icon-band {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        background: linear-gradient(90deg, #1e293b 0%, #334155 100%);
+        color: #fff;
+        padding: 0.9rem 1.15rem;
+        font-size: 1.15rem;
+    }
+    .proxy-hub-card .icon-band span {
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: #fff;
+    }
+    .proxy-hub-card .body-band { padding: 1rem 1.15rem 1.15rem; }
+    .proxy-hub-card h3 {
+        color: #0f172a;
+        font-size: 1.05rem;
+        font-weight: 700;
+        margin: 0 0 0.4rem;
+    }
+    .proxy-hub-card p {
+        color: #64748b;
+        font-size: 0.88rem;
+        margin: 0;
+        line-height: 1.45;
+    }
+    .proxy-step {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.5rem;
+        height: 1.5rem;
+        border-radius: 999px;
+        background: #1e293b;
+        color: #fff;
+        font-size: 0.75rem;
+        font-weight: 800;
+        margin-right: 0.4rem;
+        vertical-align: middle;
+    }
+    .proxy-adjust-form .form-select,
+    .proxy-adjust-form .form-control {
+        background: #fff;
+        color: #0f172a;
+        border: 1px solid #cbd5e1;
+        color-scheme: light;
+    }
+    .proxy-adjust-form .form-select option,
+    .proxy-adjust-form .form-select optgroup {
+        background: #fff;
+        color: #0f172a;
+    }
+    .proxy-adjust-form .form-label {
+        color: #334155;
+        font-weight: 600;
+    }
+    .ax-bar {
+        height: 8px;
+        background: #e2e8f0;
+        border-radius: 99px;
+        overflow: hidden;
+    }
+    .ax-bar > span {
+        display: block;
+        height: 100%;
+        background: #059669;
+        border-radius: 99px;
+    }
+
+    /* Classic high-contrast phase tiles (hub + sub-unit) */
+    .phase-board {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+        gap: 0.85rem;
+    }
+    .phase-tile {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-height: 128px;
+        padding: 1rem 1.1rem 0.9rem;
+        border: 2px solid #0f172a;
+        border-radius: 10px;
+        background: #fff;
+        color: #0f172a;
+        text-decoration: none;
+        box-shadow: 0 3px 0 #0f172a;
+        transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    a.phase-tile:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 0 #0f172a;
+        color: #0f172a;
+    }
+    .phase-tile .phase-kicker {
+        font-size: 0.72rem;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #64748b;
+    }
+    .phase-tile .phase-name {
+        font-size: 1.85rem;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        line-height: 1.05;
+        margin: 0.35rem 0 0.55rem;
+    }
+    .phase-tile .phase-action {
+        font-size: 0.8rem;
+        font-weight: 700;
+        color: #1d4ed8;
+    }
+    .phase-tile.is-checking { border-color: #047857; box-shadow: 0 3px 0 #047857; }
+    a.phase-tile.is-checking:hover { box-shadow: 0 6px 0 #047857; }
+    .phase-tile.is-checking .phase-action { color: #047857; }
+    .phase-tile.is-setting { border-color: #b45309; box-shadow: 0 3px 0 #b45309; }
+    a.phase-tile.is-setting:hover { box-shadow: 0 6px 0 #b45309; }
+    .phase-tile.is-setting .phase-action { color: #b45309; }
+    .phase-tile.is-solution { border-color: #0891b2; box-shadow: 0 3px 0 #0891b2; }
+    a.phase-tile.is-solution:hover { box-shadow: 0 6px 0 #0891b2; }
+    .phase-tile.is-solution .phase-action { color: #0891b2; }
+    .phase-empty {
+        border: 2px dashed #94a3b8;
+        border-radius: 10px;
+        padding: 1.25rem;
+        color: #64748b;
+        font-weight: 600;
+        background: #f8fafc;
+    }
+    .exam-kicker {
+        font-size: 0.75rem;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #334155;
+        margin-bottom: 0.35rem;
+    }
+
+    @media (max-width: 767.98px) {
+        .exam-portal-hero,
+        .sa-hero,
+        .fac-exam-hero,
+        .ea-hero {
+            padding: 1rem 1.05rem;
+            border-radius: 12px;
+        }
+        .exam-portal-hero .page-title,
+        .sa-hero .page-title {
+            font-size: 1.2rem !important;
+        }
+        .phase-board {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.65rem;
+        }
+        .phase-tile {
+            min-height: 108px;
+            padding: 0.75rem 0.8rem 0.7rem;
+        }
+        .phase-tile .phase-name { font-size: 1.35rem; }
+        .exam-section-card .card-header { padding: 0.75rem 1rem; }
+        .exam-table-theme thead th,
+        .exam-table-theme tbody td {
+            padding: 0.65rem 0.55rem;
+            font-size: 0.8rem;
+            white-space: nowrap;
+        }
+        .duty-stat-card .stat-value { font-size: 1.35rem; }
+        .form-select-app,
+        .form-control-app { min-height: 2.5rem; }
     }
 </style>
 {% endblock %}

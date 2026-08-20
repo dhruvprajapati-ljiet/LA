@@ -133,6 +133,27 @@ body.sif-list-layout--table .sif-layout-table-wrap { display: block; }
                     <button type="button" class="btn btn-outline-secondary sif-layout-btn" data-sif-layout="cards" title="Card layout"><i class="fas fa-th-large"></i></button>
                     <button type="button" class="btn btn-outline-secondary sif-layout-btn" data-sif-layout="table" title="Table layout"><i class="fas fa-list"></i></button>
                 </div>
+                <a href="{% url 'core:faculty_sif_students_excel' %}?{{ request.GET.urlencode }}"
+                   class="btn btn-outline-success btn-sm report-export-busy"
+                   title="Your mentorship students only. Pages 1–4 use live SIF data."
+                   data-report-export-title="Building Excel file…"
+                   data-report-export-detail="Preparing SIF pages 1–4 for your mentees. Please keep this tab open until the download starts.">
+                    <i class="fas fa-file-excel me-1"></i>Download Excel
+                </a>
+                <a href="{% url 'core:faculty_sif_students_extra_information_excel' %}?{{ request.GET.urlencode }}"
+                   class="btn btn-outline-success btn-sm report-export-busy"
+                   title="Live pages 1–4 fields + Page 6 from linked admission draft when available."
+                   data-report-export-title="Building extra information Excel…"
+                   data-report-export-detail="Preparing extra information for your mentees. Please keep this tab open until the download starts.">
+                    <i class="fas fa-table me-1"></i>Extra information
+                </a>
+                <a href="{% url 'core:faculty_sif_students_erp_excel' %}?{{ request.GET.urlencode }}"
+                   class="btn btn-outline-success btn-sm report-export-busy"
+                   title="ERP format from live R-SIF + E-SIF for your mentees."
+                   data-report-export-title="Building ERP Excel…"
+                   data-report-export-detail="Preparing ERP export for your mentees. Please keep this tab open until the download starts.">
+                    <i class="fas fa-file-excel me-1"></i>ERP Excel
+                </a>
                 <a href="{% url 'core:faculty_sif_students_export_csv' %}?{{ request.GET.urlencode }}" class="btn btn-outline-primary btn-sm">
                     <i class="fas fa-file-csv me-1"></i>Export CSV
                 </a>
@@ -676,4 +697,5 @@ body.sif-list-layout--table .sif-layout-table-wrap { display: block; }
     });
 })();
 </script>
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
 {% endblock %}

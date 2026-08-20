@@ -36,6 +36,9 @@ from core.models import (
     PaperSettingCompletionRequest,
     PaperSettingDuty,
     PaperSettingPhase,
+    PaperSolutionCompletionRequest,
+    PaperSolutionDuty,
+    PaperSolutionPhase,
     SupervisionDuty,
     SupervisionExamPhase,
 )
@@ -52,12 +55,18 @@ from core.paper_setting_credits import (
     supervision_credit_for_phase,
     supervision_remuneration_for_phase,
 )
+from core.paper_solution_credits import (
+    credit_for_paper_solution_request,
+    remuneration_for_paper_solution_request,
+)
 from core.paper_duty_scope import (
     build_faculty_paper_checking_rows,
     build_faculty_paper_setting_rows,
+    build_faculty_paper_solution_rows,
     checking_phases_department,
     checking_phases_hub_user,
     checking_phases_institute_for_request,
+    checking_phases_for_child_prof,
     hub_managed_department_ids,
     paper_checking_duties_for_child_prof,
     paper_setting_duties_for_child_prof,
@@ -66,12 +75,15 @@ from core.paper_duty_scope import (
     setting_phases_department,
     setting_phases_hub_user,
     setting_phases_institute_for_request,
+    setting_phases_for_child_prof,
 )
 from core.exam_faculty_portal_visibility import (
     paper_checking_completion_in_faculty_exam_history,
     paper_checking_duty_in_faculty_exam_history,
     paper_setting_completion_in_faculty_exam_history,
     paper_setting_duty_in_faculty_exam_history,
+    paper_solution_completion_in_faculty_exam_history,
+    paper_solution_duty_in_faculty_exam_history,
     supervision_duty_in_faculty_exam_history,
 )
 from core.semester_scope import (
@@ -81,6 +93,7 @@ from core.semester_scope import (
     coordinator_must_select_exam_context,
     coordinator_child_profiles_qs,
     departments_for_exam_coordination_request,
+    departments_for_institute_semester,
     exam_section_working_semester_ids,
     set_exam_section_working_semester_ids,
     get_active_child_exam_profile,
@@ -107,10 +120,16 @@ from core.exam_upload_staging import (
 )
 from core.supervision_excel import (
     VISITING_DEPARTMENT_NAME,
+    is_standby_supervision_entry,
     parse_combined_supervision_workbook,
     resolve_supervision_faculty_for_phase,
 )
-from core.exam_subunit_scope import duty_visible_to_subunit, subunit_supervision_duty_filter_q, phases_for_subunit_prof
+from core.exam_subunit_scope import (
+    duty_visible_to_subunit,
+    group_supervision_duties_by_date,
+    phases_for_subunit_prof,
+    subunit_supervision_duty_filter_q,
+)
 from core.views import is_super_admin
 
 
@@ -121,6 +140,7 @@ def _analytics_excel_query(
     *,
     paper_phase_id: int | None = None,
     supervision_phase_id: int | None = None,
+    department_id: int | None = None,
 ) -> str:
     q = {}
     if (date_from or '').strip():
@@ -133,7 +153,52 @@ def _analytics_excel_query(
         q['paper_phase_id'] = str(paper_phase_id)
     if supervision_phase_id:
         q['supervision_phase_id'] = str(supervision_phase_id)
+    if department_id:
+        q['department_id'] = str(department_id)
     return urlencode(q)
+
+
+def _apply_credit_dept_filter(request, fac_qs):
+    """All + SY_1 / SY_2… from the working semester, even if a department has no faculty yet."""
+    dept_choices = _credit_analytics_department_choices(request)
+    if not dept_choices:
+        dept_ids = list(
+            fac_qs.exclude(department_id=None).values_list('department_id', flat=True).distinct()
+        )
+        dept_choices = list(Department.objects.filter(pk__in=dept_ids).order_by('name'))
+    sel_dept = _parse_optional_int_param(request, 'department_id')
+    allowed = {d.pk for d in dept_choices}
+    if sel_dept not in allowed:
+        sel_dept = None
+    if sel_dept:
+        fac_qs = fac_qs.filter(department_id=sel_dept)
+    return fac_qs, dept_choices, sel_dept
+
+
+def _credit_analytics_department_choices(request):
+    """Departments shown in credit filters: working-semester roster, not only depts with faculty."""
+    if _dept_child_only(request):
+        prof = _child_profile(request)
+        if prof and prof.department_id:
+            return list(Department.objects.filter(pk=prof.department_id).order_by('name'))
+        return []
+    if _dept_parent_only(request):
+        prof = _parent_profile(request)
+        if not prof:
+            return []
+        if _is_hub_coordinator(prof):
+            return list(_working_semester_departments(prof))
+        if prof.department_id:
+            return list(Department.objects.filter(pk=prof.department_id).order_by('name'))
+        return []
+    if _exam_section_portal_access(request):
+        qs = Department.objects.all()
+        if is_exam_section_operator(request):
+            exam_sem_ids = exam_section_working_semester_ids(request)
+            if exam_sem_ids:
+                qs = qs.filter(institute_semester_id__in=exam_sem_ids)
+        return list(qs.order_by('name'))
+    return []
 
 
 def _parse_optional_int_param(request, key: str) -> int | None:
@@ -188,6 +253,21 @@ def _is_hub_coordinator(prof) -> bool:
     return bool(prof and prof.parent_id is None and getattr(prof, 'is_hub_coordinator', False))
 
 
+def _working_semester_departments(prof):
+    """Departments in the hub's selected academic semester (or the one linked department)."""
+    if not prof:
+        return Department.objects.none()
+    if _is_hub_coordinator(prof) and prof.institute_semester_id:
+        return departments_for_institute_semester(prof.institute_semester).order_by('name')
+    if prof.department_id:
+        return Department.objects.filter(pk=prof.department_id)
+    return Department.objects.none()
+
+
+def _redirect_user_management():
+    return redirect('core:dept_exam_user_management')
+
+
 def _credit_analytics_faculty_qs(request):
     """Faculty list for coordinator paper-check credit analytics (department / hub scope)."""
     if _dept_child_only(request):
@@ -214,6 +294,40 @@ def _credit_analytics_faculty_qs(request):
             'department'
         ).order_by('full_name')
     return Faculty.objects.none()
+
+
+def _owned_paper_checking_phases(request):
+    """Phases created on this hub / department — visible to all of that hub's sub-units."""
+    if _dept_child_only(request):
+        prof = _child_profile(request)
+        return checking_phases_for_child_prof(prof) if prof else PaperCheckingPhase.objects.none()
+    if _dept_parent_only(request):
+        prof = _parent_profile(request)
+        if not prof:
+            return PaperCheckingPhase.objects.none()
+        if _is_hub_coordinator(prof):
+            return checking_phases_hub_user(request.user, prof.institute_semester_id)
+        if prof.department_id:
+            return checking_phases_department(prof.department)
+    return PaperCheckingPhase.objects.none()
+
+
+def _owned_supervision_phases(request):
+    if _dept_child_only(request):
+        prof = _child_profile(request)
+        return phases_for_subunit_prof(prof) if prof else SupervisionExamPhase.objects.none()
+    if _dept_parent_only(request):
+        prof = _parent_profile(request)
+        if not prof:
+            return SupervisionExamPhase.objects.none()
+        if _is_hub_coordinator(prof):
+            return SupervisionExamPhase.objects.filter(
+                hub_coordinator=request.user,
+                institute_semester_id=prof.institute_semester_id,
+            ).order_by('name')
+        if prof.department_id:
+            return SupervisionExamPhase.objects.filter(department=prof.department).order_by('name')
+    return SupervisionExamPhase.objects.none()
 
 
 def _approved_credit_rows_for_faculty(faculty: Faculty, date_from_str: str, date_to_str: str):
@@ -1321,14 +1435,17 @@ def dept_exam_child_edit(request, child_profile_id):
         messages.error(request, 'Access denied.')
         return redirect('accounts:role_redirect')
     parent_prof = _parent_profile(request)
-    if not parent_prof or not parent_prof.department_id:
-        return redirect('core:dept_exam_link_department')
+    if not parent_prof:
+        return redirect('accounts:role_redirect')
+    rds = _parent_must_have_department(request, parent_prof)
+    if rds:
+        return rds
     child_prof = get_object_or_404(
-        DepartmentExamProfile.objects.select_related('user'),
+        DepartmentExamProfile.objects.select_related('user', 'department'),
         pk=child_profile_id,
         parent=parent_prof,
     )
-    all_departments = departments_for_exam_coordination_request(request)
+    all_departments = _working_semester_departments(parent_prof)
     if request.method == 'POST':
         new_username = (request.POST.get('username') or '').strip()
         new_password = request.POST.get('password') or ''
@@ -1359,11 +1476,11 @@ def dept_exam_child_edit(request, child_profile_id):
             u.save(update_fields=['password'])
         child_prof.subunit_code = subunit
         if _is_hub_coordinator(parent_prof):
-            ch_dept = departments_for_exam_coordination_request(request).filter(pk=chosen_dept_id).first()
+            ch_dept = all_departments.filter(pk=chosen_dept_id).first()
         else:
             ch_dept = parent_prof.department
         if not ch_dept:
-            messages.error(request, 'Invalid department.')
+            messages.error(request, 'Invalid department for the current working semester.')
             return redirect('core:dept_exam_child_edit', child_profile_id=child_prof.pk)
         child_prof.department = ch_dept
         child_prof.institute_semester = ch_dept.institute_semester
@@ -1373,11 +1490,16 @@ def dept_exam_child_edit(request, child_profile_id):
             rp.department_id = chosen_dept_id
             rp.save(update_fields=['department'])
         messages.success(request, 'Sub-unit account updated.')
-        return redirect('core:dept_exam_dashboard')
+        return _redirect_user_management()
     return render(
         request,
         'core/exam_dept/child_edit.html',
-        {'parent_profile': parent_prof, 'child': child_prof, 'all_departments': all_departments},
+        {
+            'parent_profile': parent_prof,
+            'child': child_prof,
+            'all_departments': all_departments,
+            'is_hub': _is_hub_coordinator(parent_prof),
+        },
     )
 
 
@@ -1394,7 +1516,56 @@ def dept_exam_child_delete(request, child_profile_id):
     uname = child_prof.user.username
     child_prof.user.delete()
     messages.success(request, f'Sub-unit login "{uname}" removed.')
-    return redirect('core:dept_exam_dashboard')
+    return _redirect_user_management()
+
+
+@login_required
+def dept_exam_user_management(request):
+    """Sub-unit logins, department logins, and institute daily DR."""
+    if not _dept_parent_only(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    if coordinator_must_select_exam_context(request):
+        return redirect('core:dept_exam_select_context')
+    prof = _parent_profile(request)
+    if not prof:
+        messages.error(request, 'Your account has no department exam profile. Contact exam section.')
+        return redirect('accounts:role_redirect')
+    rds = _parent_must_have_department(request, prof)
+    if rds:
+        return rds
+    children = (
+        DepartmentExamProfile.objects.filter(parent=prof)
+        .select_related('user', 'department')
+        .order_by('subunit_code')
+    )
+    delegates = DepartmentExamProfile.objects.none()
+    if _is_hub_coordinator(prof):
+        delegates = (
+            DepartmentExamProfile.objects.filter(
+                invited_by=request.user,
+                parent__isnull=True,
+                institute_semester_id=prof.institute_semester_id,
+            )
+            .select_related('user', 'department')
+            .order_by('department__name', 'user__username')
+        )
+    return render(
+        request,
+        'core/exam_dept/user_management.html',
+        {
+            'profile': prof,
+            'is_hub': _is_hub_coordinator(prof),
+            'children': children,
+            'delegates': delegates,
+            'all_departments': _working_semester_departments(prof),
+            'coord_parent_profiles': list(
+                DepartmentExamProfile.objects.filter(user=request.user, parent__isnull=True)
+                .select_related('institute_semester', 'department')
+                .order_by('-institute_semester__sort_order', 'institute_semester_id', 'pk')
+            ),
+        },
+    )
 
 
 @login_required
@@ -1586,6 +1757,8 @@ def dept_exam_dashboard(request):
                     else None
                 )
                 ps_history_enriched.append({'r': r, 'credit': cr})
+            from core.exam_hub_analytics import _build_hub_analytics
+            _hub_ax = _build_hub_analytics(prof)
             return render(
                 request,
                 'core/exam_dept/hub_dashboard.html',
@@ -1610,6 +1783,7 @@ def dept_exam_dashboard(request):
                     'paper_setting_pending_enriched': ps_pending_enriched,
                     'paper_setting_history_enriched': ps_history_enriched,
                     'paper_setting_credit_rows': [],
+                    **_hub_ax,
                 },
             )
         phases = SupervisionExamPhase.objects.filter(department=prof.department).order_by('name')
@@ -1671,9 +1845,17 @@ def dept_exam_dashboard(request):
         duties_qs = duties_base.filter(phase_id=sel_sup) if sel_sup else duties_base
         duties = list(
             duties_qs.select_related('faculty', 'original_faculty', 'phase').order_by(
-                'supervision_date', 'faculty__full_name'
+                'supervision_date', 'time_slot', 'faculty__full_name'
             )
         )
+        duty_date_groups = group_supervision_duties_by_date(duties)
+        duty_stats = {
+            'total': len(duties),
+            'open': sum(1 for d in duties if d.completion_status != SupervisionDuty.COMPLETED),
+            'done': sum(1 for d in duties if d.completion_status == SupervisionDuty.COMPLETED),
+            'proxy': sum(1 for d in duties if d.is_proxy),
+            'dates': len(duty_date_groups),
+        }
         by_faculty = {}
         for d in duties:
             if not d.faculty_id:
@@ -1710,8 +1892,8 @@ def dept_exam_dashboard(request):
             department_approved_paper_credit_rows(prof.department_id) if prof.department_id else []
         )
         pc_base = paper_checking_duties_for_child_prof(prof)
-        pc_phase_ids = set(pc_base.values_list('phase_id', flat=True))
-        pc_phases_list = PaperCheckingPhase.objects.filter(pk__in=pc_phase_ids).order_by('name')
+        pc_phases_list = list(checking_phases_for_child_prof(prof))
+        pc_phase_ids = {p.pk for p in pc_phases_list}
         sel_pc = _parse_optional_int_param(request, 'pc_phase_id')
         if sel_pc and sel_pc not in pc_phase_ids:
             sel_pc = None
@@ -1720,8 +1902,8 @@ def dept_exam_dashboard(request):
         )
 
         ps_base = paper_setting_duties_for_child_prof(prof)
-        ps_phase_ids = set(ps_base.values_list('phase_id', flat=True))
-        ps_phases_list = PaperSettingPhase.objects.filter(pk__in=ps_phase_ids).order_by('name')
+        ps_phases_list = list(setting_phases_for_child_prof(prof))
+        ps_phase_ids = {p.pk for p in ps_phases_list}
         sel_ps = _parse_optional_int_param(request, 'ps_phase_id')
         if sel_ps and sel_ps not in ps_phase_ids:
             sel_ps = None
@@ -1737,6 +1919,8 @@ def dept_exam_dashboard(request):
                 'coord_child_profiles': list(coordinator_child_profiles_qs(request)),
                 'faculty_list': faculty_list,
                 'duties': duties,
+                'duty_date_groups': duty_date_groups,
+                'duty_stats': duty_stats,
                 'subunit': code,
                 'global_faculty': global_faculty,
                 'paper_checking_duties': paper_checking_duties,
@@ -1753,6 +1937,86 @@ def dept_exam_dashboard(request):
         )
     messages.error(request, 'Access denied.')
     return redirect('accounts:role_redirect')
+
+
+@login_required
+def dept_exam_child_duties(request):
+    """Sub-unit All duties: one section per exam date for Sy1admin / Sy2admin and siblings."""
+    if not _dept_child_only(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    if child_must_select_exam_context(request):
+        return redirect('core:dept_exam_child_select_context')
+    prof = _child_profile(request)
+    if not prof:
+        messages.error(request, 'Your account has no department exam profile.')
+        return redirect('accounts:role_redirect')
+    code = (prof.subunit_code or '').strip().upper()
+    duties_base = SupervisionDuty.objects.filter(subunit_supervision_duty_filter_q(prof))
+    sup_phases_list = list(phases_for_subunit_prof(prof))
+    allowed_sup_ids = {p.pk for p in sup_phases_list}
+    sel_sup = _parse_optional_int_param(request, 'sup_phase_id')
+    if sel_sup and sel_sup not in allowed_sup_ids:
+        sel_sup = None
+    duties_qs = duties_base.filter(phase_id=sel_sup) if sel_sup else duties_base
+    duties = list(
+        duties_qs.select_related('faculty', 'original_faculty', 'phase').order_by(
+            'supervision_date', 'time_slot', 'faculty__full_name'
+        )
+    )
+    q = (request.GET.get('q') or '').strip()
+    status = (request.GET.get('status') or '').strip().lower()
+    focus_date = (request.GET.get('date') or '').strip()
+    filtered = duties
+    if q:
+        ql = q.lower()
+
+        def _duty_matches(d):
+            name = (d.faculty.full_name if d.faculty_id else (d.faculty_name_raw or '')).lower()
+            short = (d.faculty.short_name if d.faculty_id else (d.faculty_short_raw or '')).lower()
+            subj = (d.subject_name or '').lower()
+            room = f'{(d.room_no or "")} {(d.block_no or "")}'.lower()
+            return ql in name or ql in short or ql in subj or ql in room
+
+        filtered = [d for d in filtered if _duty_matches(d)]
+    if status == 'open':
+        filtered = [d for d in filtered if d.completion_status != SupervisionDuty.COMPLETED]
+    elif status in ('done', 'completed'):
+        filtered = [d for d in filtered if d.completion_status == SupervisionDuty.COMPLETED]
+    elif status == 'proxy':
+        filtered = [d for d in filtered if d.is_proxy]
+    duty_date_groups = group_supervision_duties_by_date(filtered)
+    all_date_groups = group_supervision_duties_by_date(duties)
+    duty_stats = {
+        'total': len(duties),
+        'shown': len(filtered),
+        'open': sum(1 for d in duties if d.completion_status != SupervisionDuty.COMPLETED),
+        'done': sum(1 for d in duties if d.completion_status == SupervisionDuty.COMPLETED),
+        'proxy': sum(1 for d in duties if d.is_proxy),
+        'dates': len(all_date_groups),
+    }
+    global_faculty = Faculty.objects.select_related('department').order_by(
+        'department__name', 'full_name'
+    )
+    return render(
+        request,
+        'core/exam_dept/child_duties.html',
+        {
+            'profile': prof,
+            'coord_child_profiles': list(coordinator_child_profiles_qs(request)),
+            'duties': filtered,
+            'duty_date_groups': duty_date_groups,
+            'all_date_groups': all_date_groups,
+            'duty_stats': duty_stats,
+            'subunit': code,
+            'global_faculty': global_faculty,
+            'sup_phases': sup_phases_list,
+            'selected_sup_phase_id': sel_sup,
+            'search_q': q,
+            'status_filter': status,
+            'focus_date': focus_date,
+        },
+    )
 
 
 @login_required
@@ -1883,39 +2147,39 @@ def dept_exam_child_create(request):
         chosen_dept_id = None
     if not username or not password or not subunit or not chosen_dept_id:
         messages.error(request, 'Username, password, sub-unit code, and department are required.')
-        return redirect('core:dept_exam_dashboard')
+        return _redirect_user_management()
     if _is_hub_coordinator(prof):
-        dept = departments_for_exam_coordination_request(request).filter(pk=chosen_dept_id).first()
+        dept = _working_semester_departments(prof).filter(pk=chosen_dept_id).first()
         if not dept:
             messages.error(request, 'Invalid department for the current academic semester.')
-            return redirect('core:dept_exam_dashboard')
+            return _redirect_user_management()
         if dept.institute_semester_id != prof.institute_semester_id:
             messages.error(
                 request,
                 'Choose a department that belongs to the same academic semester as this hub context.',
             )
-            return redirect('core:dept_exam_dashboard')
+            return _redirect_user_management()
     else:
         if chosen_dept_id != prof.department_id:
             messages.error(request, 'Sub-unit department must match your linked attendance department.')
-            return redirect('core:dept_exam_dashboard')
+            return _redirect_user_management()
         dept = prof.department
     if DepartmentExamProfile.objects.filter(parent=prof, subunit_code__iexact=subunit).exists():
         messages.error(request, f'Sub-unit "{subunit}" already exists under your account for this period.')
-        return redirect('core:dept_exam_dashboard')
+        return _redirect_user_management()
     child_sem_id = prof.institute_semester_id
     existing_child = User.objects.filter(username=username).first()
     if existing_child:
         try:
             if existing_child.role_profile.role != 'dept_exam_child':
                 messages.error(request, 'That username exists for another role.')
-                return redirect('core:dept_exam_dashboard')
+                return _redirect_user_management()
         except Exception:
             messages.error(request, 'That username is not usable as a sub-unit login.')
-            return redirect('core:dept_exam_dashboard')
+            return _redirect_user_management()
         if DepartmentExamProfile.objects.filter(user=existing_child, parent=prof).exists():
             messages.error(request, f'This user is already a sub-unit under you ({subunit}).')
-            return redirect('core:dept_exam_dashboard')
+            return _redirect_user_management()
         with transaction.atomic():
             DepartmentExamProfile.objects.create(
                 user=existing_child,
@@ -1933,7 +2197,7 @@ def dept_exam_child_create(request):
             request,
             f'Linked existing login "{username}" ({subunit}) to this hub for {prof.institute_semester.label}.',
         )
-        return redirect('core:dept_exam_dashboard')
+        return _redirect_user_management()
     with transaction.atomic():
         user = User.objects.create_user(username=username, password=password)
         UserRole.objects.create(
@@ -1949,7 +2213,7 @@ def dept_exam_child_create(request):
             institute_semester_id=child_sem_id,
         )
     messages.success(request, f'Sub-unit login "{username}" ({subunit}) created.')
-    return redirect('core:dept_exam_dashboard')
+    return _redirect_user_management()
 
 
 @login_required
@@ -2113,7 +2377,7 @@ def dept_exam_phase_upload(request, phase_id):
         messages.error(request, 'Choose an Excel file to upload.')
         return redirect('core:dept_exam_phase_detail', phase_id=phase.id)
     try:
-        rows = parse_combined_supervision_workbook(f)
+        rows, n_sb_skipped = parse_combined_supervision_workbook(f)
     except Exception as e:
         messages.error(request, str(e))
         return redirect('core:dept_exam_phase_detail', phase_id=phase.id)
@@ -2135,9 +2399,14 @@ def dept_exam_phase_upload(request, phase_id):
         if n_visiting
         else ''
     )
+    extra_sb = (
+        f' {n_sb_skipped} standby (SB) faculty row(s) were discarded and not counted as duties.'
+        if n_sb_skipped
+        else ''
+    )
     messages.info(
         request,
-        f'Loaded {len(rows)} row(s) for review (not saved yet).{extra_vis} '
+        f'Loaded {len(rows)} row(s) for review (not saved yet).{extra_sb}{extra_vis} '
         'Click Save to database to replace current duties for this phase.',
     )
     return redirect('core:dept_exam_phase_detail', phase_id=phase.id)
@@ -2165,7 +2434,11 @@ def dept_exam_phase_commit_import(request, phase_id):
         phase.duties.all().delete()
         created = 0
         n_visiting = 0
+        n_sb_skipped = 0
         for row in rows:
+            if is_standby_supervision_entry(row['faculty_name'], row['faculty_initial']):
+                n_sb_skipped += 1
+                continue
             fac, vis = resolve_supervision_faculty_for_phase(
                 institute_semester=phase.institute_semester,
                 coordinator_department=prof.department,
@@ -2193,9 +2466,14 @@ def dept_exam_phase_commit_import(request, phase_id):
         if n_visiting
         else ''
     )
+    sb_note = (
+        f' {n_sb_skipped} standby (SB) row(s) were skipped.'
+        if n_sb_skipped
+        else ''
+    )
     messages.success(
         request,
-        f'Saved {created} supervision duty row(s).{vis_note}',
+        f'Saved {created} supervision duty row(s).{sb_note}{vis_note}',
     )
     return redirect('core:dept_exam_phase_detail', phase_id=phase.id)
 
@@ -2256,6 +2534,15 @@ def _faculty_supervision_duties_page(request, *, history_only: bool):
             paper_setting_rows_history.append(r)
         else:
             paper_setting_rows.append(r)
+    psol = build_faculty_paper_solution_rows(fac)
+    paper_solution_rows = []
+    paper_solution_rows_history = []
+    for r in psol:
+        d = r['duty']
+        if paper_solution_duty_in_faculty_exam_history(d, fac):
+            paper_solution_rows_history.append(r)
+        else:
+            paper_solution_rows.append(r)
     if history_only:
         return render(
             request,
@@ -2270,6 +2557,8 @@ def _faculty_supervision_duties_page(request, *, history_only: bool):
                 'paper_checking_rows_history': [],
                 'paper_setting_rows': paper_setting_rows_history,
                 'paper_setting_rows_history': [],
+                'paper_solution_rows': paper_solution_rows_history,
+                'paper_solution_rows_history': [],
                 'has_exam_history_elsewhere': False,
             },
         )
@@ -2280,7 +2569,7 @@ def _faculty_supervision_duties_page(request, *, history_only: bool):
             'faculty': fac,
             'faculty_exam_duties_history_page': False,
             'exam_portal_semester_history': bool(
-                duties_history or paper_checking_rows_history or paper_setting_rows_history
+                duties_history or paper_checking_rows_history or paper_setting_rows_history or paper_solution_rows_history
             ),
             'duties': duties,
             'duties_history': [],
@@ -2288,8 +2577,10 @@ def _faculty_supervision_duties_page(request, *, history_only: bool):
             'paper_checking_rows_history': [],
             'paper_setting_rows': paper_setting_rows,
             'paper_setting_rows_history': [],
+            'paper_solution_rows': paper_solution_rows,
+            'paper_solution_rows_history': [],
             'has_exam_history_elsewhere': bool(
-                duties_history or paper_checking_rows_history or paper_setting_rows_history
+                duties_history or paper_checking_rows_history or paper_setting_rows_history or paper_solution_rows_history
             ),
         },
     )
@@ -2476,56 +2767,98 @@ def faculty_paper_setting_completion_request(request):
 
 @login_required
 @require_http_methods(['POST'])
-def dept_exam_proxy_supervision(request):
-    """Sub-unit login: reassign a duty to any institute faculty and mark as proxy."""
-    if not _dept_child_only(request):
-        messages.error(request, 'Only sub-unit exam coordinators can assign proxy supervision.')
+def faculty_paper_solution_completion_request(request):
+    from django.db import IntegrityError
+    from django.urls import reverse
+    from core.views import _faculty_portal_guard_redirect, get_faculty_user, user_can_faculty
+
+    if not user_can_faculty(request):
+        messages.error(request, 'Access denied.')
         return redirect('accounts:role_redirect')
-    prof = _child_profile(request)
-    if not prof:
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_paper_solution_completion_request')
+    if blocked:
+        return blocked
+    fac = get_faculty_user(request)
+    if not fac:
         return redirect('accounts:role_redirect')
     try:
         duty_id = int(request.POST.get('duty_id', ''))
     except (TypeError, ValueError):
         messages.error(request, 'Invalid duty.')
-        return redirect('core:dept_exam_dashboard')
+        return redirect(reverse('core:faculty_supervision_duties') + '#solution')
+    duty = get_object_or_404(
+        PaperSolutionDuty.objects.select_related('phase', 'phase__institute_semester'),
+        pk=duty_id,
+    )
+    if paper_solution_duty_in_faculty_exam_history(duty, fac):
+        messages.error(request, 'This row belongs to a closed semester — use History.')
+        return redirect(reverse('core:faculty_supervision_duties') + '#solution')
+    if duty.faculty_id != fac.id:
+        messages.error(request, 'This paper solution duty is not assigned to you.')
+        return redirect(reverse('core:faculty_supervision_duties') + '#solution')
+    if PaperSolutionCompletionRequest.objects.filter(
+        duty=duty, faculty=fac, status=PaperSolutionCompletionRequest.APPROVED
+    ).exists():
+        messages.info(request, 'This paper solution duty is already approved.')
+        return redirect(reverse('core:faculty_supervision_duties') + '#solution')
+    if PaperSolutionCompletionRequest.objects.filter(
+        duty=duty, faculty=fac, status=PaperSolutionCompletionRequest.PENDING
+    ).exists():
+        messages.info(request, 'A completion request is already pending.')
+        return redirect(reverse('core:faculty_supervision_duties') + '#solution')
+    try:
+        PaperSolutionCompletionRequest.objects.create(
+            duty=duty,
+            faculty=fac,
+            status=PaperSolutionCompletionRequest.PENDING,
+        )
+    except IntegrityError:
+        messages.info(request, 'A completion request is already pending.')
+        return redirect(reverse('core:faculty_supervision_duties') + '#solution')
+    messages.success(
+        request,
+        'Paper solution completion sent to your exam coordinator for approval.',
+    )
+    return redirect(reverse('core:faculty_supervision_duties') + '#solution')
+
+
+@login_required
+@require_http_methods(['POST'])
+def dept_exam_proxy_supervision(request):
+    """Legacy POST from older forms; same action as supervision duty adjustment."""
+    from core.exam_proxy_adjustment import (
+        _child_or_redirect,
+        apply_supervision_proxy,
+        resolve_proxy_faculty,
+    )
+
+    prof, redir = _child_or_redirect(request)
+    if redir:
+        return redir
+    new_fac, err = resolve_proxy_faculty(request, prof)
+    nxt = (request.POST.get('next') or '').strip()
+    dest = 'core:dept_exam_child_duties' if nxt == 'duties' else 'core:dept_exam_proxy_supervision_page'
+    if err:
+        messages.error(request, err)
+        return redirect(dest)
+    try:
+        duty_id = int(request.POST.get('duty_id', ''))
+    except (TypeError, ValueError):
+        messages.error(request, 'Select an allocated duty first.')
+        return redirect(dest)
     duty = get_object_or_404(
         SupervisionDuty.objects.select_related('faculty'),
         pk=duty_id,
     )
-    if not _child_can_access_duty(prof, duty):
-        messages.error(request, 'This duty is outside your sub-unit.')
-        return redirect('core:dept_exam_dashboard')
-    if not duty.faculty_id:
-        messages.error(request, 'Link this row to a faculty first (parent phase screen).')
-        return redirect('core:dept_exam_dashboard')
-    try:
-        to_faculty_id = int(request.POST.get('to_faculty_id', ''))
-    except (TypeError, ValueError):
-        messages.error(request, 'Choose a faculty to assign as proxy.')
-        return redirect('core:dept_exam_dashboard')
-    new_fac = Faculty.objects.filter(pk=to_faculty_id).select_related('department').first()
-    if not new_fac:
-        messages.error(request, 'Invalid faculty selected.')
-        return redirect('core:dept_exam_dashboard')
-    if new_fac.id == duty.faculty_id:
-        messages.error(request, 'Choose a different faculty to assign as proxy.')
-        return redirect('core:dept_exam_dashboard')
-    old = duty.faculty
-    duty.faculty = new_fac
-    duty.is_proxy = True
-    if not duty.original_faculty_id and old:
-        duty.original_faculty = old
-    duty.completion_status = SupervisionDuty.OPEN
-    duty.room_no = ''
-    duty.block_no = ''
-    duty.completed_at = None
-    duty.save()
+    err = apply_supervision_proxy(prof, duty, new_fac)
+    if err:
+        messages.error(request, err)
+        return redirect(dest)
     messages.success(
         request,
-        f'Proxy set: duty moved from {old.full_name} to {new_fac.full_name}. They must mark complete with room/block.',
+        f'Proxy set: duty moved to {new_fac.full_name}. They must mark complete with room/block.',
     )
-    return redirect('core:dept_exam_dashboard')
+    return redirect(dest)
 
 
 def _faculties_for_bulk_paper_check_child(duty: PaperCheckingDuty, dept_id: int) -> list[Faculty]:
@@ -2602,18 +2935,22 @@ def _bulk_approve_paper_setting_row(duty: PaperSettingDuty, faculty: Faculty, us
 @login_required
 @require_http_methods(['POST'])
 def dept_exam_child_bulk_complete_all(request):
-    """Temporary: sub-unit marks supervision complete and approves paper check/setting without faculty workflow."""
+    """Temporary: sub-unit or hub marks supervision complete and approves paper check/setting."""
+    from core.exam_child_reports import (
+        _completion_actor_or_redirect,
+        _faculties_for_pc_complete,
+        _paper_checking_duties_qs,
+        _paper_setting_duties_qs,
+        _supervision_duties_qs,
+    )
+
     if not getattr(settings, 'EXAM_PORTAL_BULK_COMPLETE', True):
         messages.error(request, 'Bulk complete is disabled on this server (remove EXAM_PORTAL_BULK_COMPLETE=0 or unset it).')
         return redirect('core:dept_exam_dashboard')
-    if not _dept_child_only(request):
-        messages.error(request, 'Access denied.')
-        return redirect('accounts:role_redirect')
-    prof = _child_profile(request)
-    if not prof or not prof.department_id:
-        return redirect('accounts:role_redirect')
-    sup_base = SupervisionDuty.objects.filter(subunit_supervision_duty_filter_q(prof))
-    dept_id = prof.department_id
+    prof, redir = _completion_actor_or_redirect(request)
+    if redir:
+        return redir
+    sup_base = _supervision_duties_qs(prof)
     n_sup = n_pc = n_ps = 0
     now = timezone.now()
     with transaction.atomic():
@@ -2631,7 +2968,7 @@ def dept_exam_child_bulk_complete_all(request):
             d.save(update_fields=['completion_status', 'room_no', 'block_no', 'completed_at'])
             n_sup += 1
 
-        pc_qs = paper_checking_duties_for_child_prof(prof).prefetch_related(
+        pc_qs = _paper_checking_duties_qs(prof).prefetch_related(
             Prefetch(
                 'adjusted_shares',
                 queryset=PaperCheckingAdjustedShare.objects.select_related('faculty'),
@@ -2640,14 +2977,14 @@ def dept_exam_child_bulk_complete_all(request):
         )
         seen_pc: set[tuple[int, int]] = set()
         for duty in pc_qs:
-            for fac in _faculties_for_bulk_paper_check_child(duty, dept_id):
+            for fac in _faculties_for_pc_complete(duty, prof):
                 key = (duty.pk, fac.pk)
                 if key in seen_pc:
                     continue
                 seen_pc.add(key)
                 n_pc += _bulk_approve_paper_check_row(duty, fac, request.user)
 
-        for duty in paper_setting_duties_for_child_prof(prof).select_related('faculty'):
+        for duty in _paper_setting_duties_qs(prof).select_related('faculty'):
             if not duty.faculty_id:
                 continue
             n_ps += _bulk_approve_paper_setting_row(duty, duty.faculty, request.user)
@@ -2997,10 +3334,65 @@ def _faculty_exam_credits_analytics_page(request, *, history_only: bool):
         (remuneration_for_paper_setting_request(r) for r in setting_hist), Decimal('0')
     )
 
-    summary_grand_total = paper_summary_total + sup_summary_total + setting_summary_total
-    summary_grand_rem = paper_summary_rem + sup_summary_rem + setting_summary_rem
-    history_grand_total = hist_paper_total + hist_sup_total + hist_setting_total
-    history_grand_rem = hist_paper_rem + hist_sup_rem + hist_setting_rem
+    # ── Paper solution ────────────────────────────────────────────────────────
+    solution_phase_ids = set(
+        PaperSolutionDuty.objects.filter(faculty=fac).values_list('phase_id', flat=True)
+    )
+    solution_phases = PaperSolutionPhase.objects.filter(pk__in=solution_phase_ids).order_by('name')
+
+    raw_sol = (request.GET.get('solution_phase_id') or '').strip()
+    sel_solution_phase = None
+    try:
+        if raw_sol:
+            sel_solution_phase = int(raw_sol)
+    except (TypeError, ValueError):
+        sel_solution_phase = None
+    if sel_solution_phase not in solution_phase_ids:
+        sel_solution_phase = None
+
+    solution_total = Decimal('0')
+    solution_approved_rows: list[dict] = []
+    solution_approved_rows_history: list[dict] = []
+    if sel_solution_phase:
+        for r in (
+            PaperSolutionCompletionRequest.objects.filter(
+                faculty=fac,
+                status=PaperSolutionCompletionRequest.APPROVED,
+                duty__phase_id=sel_solution_phase,
+            )
+            .select_related('duty', 'duty__phase')
+            .order_by('-decided_at', '-id')
+        ):
+            cr = credit_for_paper_solution_request(r)
+            rowd = {
+                'req': r,
+                'credit': cr,
+                'rem': remuneration_for_paper_solution_request(r),
+            }
+            if paper_solution_completion_in_faculty_exam_history(r, fac):
+                solution_approved_rows_history.append(rowd)
+            else:
+                solution_total += cr
+                solution_approved_rows.append(rowd)
+
+    _solution_all = list(
+        PaperSolutionCompletionRequest.objects.filter(
+            faculty=fac,
+            status=PaperSolutionCompletionRequest.APPROVED,
+        ).select_related('duty', 'duty__phase')
+    )
+    solution_cur = [r for r in _solution_all if not paper_solution_completion_in_faculty_exam_history(r, fac)]
+    solution_hist = [r for r in _solution_all if paper_solution_completion_in_faculty_exam_history(r, fac)]
+    solution_summary_total = sum((credit_for_paper_solution_request(r) for r in solution_cur), Decimal('0'))
+    solution_summary_rem = sum((remuneration_for_paper_solution_request(r) for r in solution_cur), Decimal('0'))
+    hist_solution_total = sum((credit_for_paper_solution_request(r) for r in solution_hist), Decimal('0'))
+    hist_solution_rem = sum((remuneration_for_paper_solution_request(r) for r in solution_hist), Decimal('0'))
+    solution_total_rem = sum((r['rem'] for r in solution_approved_rows), Decimal('0'))
+
+    summary_grand_total = paper_summary_total + sup_summary_total + setting_summary_total + solution_summary_total
+    summary_grand_rem = paper_summary_rem + sup_summary_rem + setting_summary_rem + solution_summary_rem
+    history_grand_total = hist_paper_total + hist_sup_total + hist_setting_total + hist_solution_total
+    history_grand_rem = hist_paper_rem + hist_sup_rem + hist_setting_rem + hist_solution_rem
     show_faculty_exam_history_totals = history_grand_total > 0
 
     if history_only:
@@ -3086,6 +3478,30 @@ def _faculty_exam_credits_analytics_page(request, *, history_only: bool):
                         'rem': remuneration_for_paper_setting_request(r),
                     }
                 )
+        # history solution phase
+        solution_phases = PaperSolutionPhase.objects.filter(
+            pk__in={r.duty.phase_id for r in solution_hist}
+        ).order_by('name')
+        solution_phase_ids_hist = set(solution_phases.values_list('pk', flat=True))
+        if sel_solution_phase not in solution_phase_ids_hist:
+            sel_solution_phase = None
+        solution_total = Decimal('0')
+        solution_approved_rows = []
+        solution_approved_rows_history = []
+        solution_total_rem = Decimal('0')
+        if sel_solution_phase:
+            for r in solution_hist:
+                if r.duty.phase_id != sel_solution_phase:
+                    continue
+                cr = credit_for_paper_solution_request(r)
+                solution_total += cr
+                solution_approved_rows.append({
+                    'req': r,
+                    'credit': cr,
+                    'rem': remuneration_for_paper_solution_request(r),
+                })
+            solution_total_rem = sum((r['rem'] for r in solution_approved_rows), Decimal('0'))
+
         summary_grand_total = history_grand_total
         summary_grand_rem = history_grand_rem
         summary_paper_credits = hist_paper_total
@@ -3095,17 +3511,31 @@ def _faculty_exam_credits_analytics_page(request, *, history_only: bool):
         summary_sup_rem = hist_sup_rem
         summary_setting_credits = hist_setting_total
         summary_setting_rem = hist_setting_rem
+        summary_solution_credits = hist_solution_total
+        summary_solution_rem = hist_solution_rem
         show_faculty_exam_history_totals = False
     else:
         paper_approved_rows_history = []
         sup_completed_rows_history = []
         setting_approved_rows_history = []
+        solution_approved_rows_history = []
         show_faculty_exam_history_totals = False
 
     paper_total_rem = sum((r['rem'] for r in paper_approved_rows), Decimal('0'))
     paper_phase_papers = sum((int(r['papers']) for r in paper_approved_rows), 0)
     sup_total_rem = (sup_rm_per * sup_done) if sel_sup else Decimal('0')
     setting_total_rem = sum((r['rem'] for r in setting_approved_rows), Decimal('0'))
+
+    if not history_only:
+        summary_paper_credits = paper_summary_total
+        summary_paper_rem = paper_summary_rem
+        summary_paper_papers = paper_summary_papers
+        summary_sup_credits = sup_summary_total
+        summary_sup_rem = sup_summary_rem
+        summary_setting_credits = setting_summary_total
+        summary_setting_rem = setting_summary_rem
+        summary_solution_credits = solution_summary_total
+        summary_solution_rem = solution_summary_rem
 
     return render(
         request,
@@ -3134,22 +3564,32 @@ def _faculty_exam_credits_analytics_page(request, *, history_only: bool):
             'setting_total_rem': setting_total_rem,
             'setting_approved_rows': setting_approved_rows,
             'setting_approved_rows_history': setting_approved_rows_history,
-            'summary_paper_credits': paper_summary_total,
-            'summary_sup_credits': sup_summary_total,
-            'summary_setting_credits': setting_summary_total,
+            'solution_phases': solution_phases,
+            'selected_solution_phase_id': sel_solution_phase,
+            'solution_total_credits': solution_total,
+            'solution_total_rem': solution_total_rem,
+            'solution_approved_rows': solution_approved_rows,
+            'solution_approved_rows_history': solution_approved_rows_history,
+            'summary_paper_credits': summary_paper_credits,
+            'summary_sup_credits': summary_sup_credits,
+            'summary_setting_credits': summary_setting_credits,
+            'summary_solution_credits': summary_solution_credits,
             'summary_grand_total': summary_grand_total,
-            'summary_paper_rem': paper_summary_rem,
-            'summary_sup_rem': sup_summary_rem,
-            'summary_setting_rem': setting_summary_rem,
+            'summary_paper_rem': summary_paper_rem,
+            'summary_sup_rem': summary_sup_rem,
+            'summary_setting_rem': summary_setting_rem,
+            'summary_solution_rem': summary_solution_rem,
             'summary_grand_rem': summary_grand_rem,
-            'summary_paper_papers': paper_summary_papers,
+            'summary_paper_papers': summary_paper_papers,
             'history_paper_credits': hist_paper_total,
             'history_sup_credits': hist_sup_total,
             'history_setting_credits': hist_setting_total,
+            'history_solution_credits': hist_solution_total,
             'history_grand_total': history_grand_total,
             'history_paper_rem': hist_paper_rem,
             'history_sup_rem': hist_sup_rem,
             'history_setting_rem': hist_setting_rem,
+            'history_solution_rem': hist_solution_rem,
             'history_grand_rem': history_grand_rem,
             'history_paper_papers': hist_paper_papers,
             'show_faculty_exam_history_totals': show_faculty_exam_history_totals,
@@ -3173,6 +3613,7 @@ def dept_exam_credit_analytics(request):
         messages.error(request, 'Access denied.')
         return redirect('accounts:role_redirect')
     fac_qs = _credit_analytics_faculty_qs(request)
+    fac_qs, dept_choices, sel_dept = _apply_credit_dept_filter(request, fac_qs)
     fac_list = list(fac_qs)
     selected = None
     detail_rows = []
@@ -3187,17 +3628,19 @@ def dept_exam_credit_analytics(request):
     if _dept_parent_only(request):
         prof = _parent_profile(request)
         if prof and _is_hub_coordinator(prof):
-            scope_label = 'invited departments & sub-units under your hub'
+            scope_label = 'invited departments, sub-units, and hub-sheet divisions under your hub'
         elif prof and prof.department_id:
             scope_label = prof.department.name
     elif _dept_child_only(request):
         ch = _child_profile(request)
         if ch and ch.department_id:
             scope_label = ch.department.name
-    allowed_paper_phase_ids: set[int] = set()
+    allowed_paper_phase_ids: set[int] = set(
+        _owned_paper_checking_phases(request).values_list('pk', flat=True)
+    )
     paper_phase_choices: list = []
     if fac_list:
-        allowed_paper_phase_ids = set(
+        allowed_paper_phase_ids |= set(
             _bulk_approved_paper_completions_qs(fac_qs, df, dt, None).values_list(
                 'duty__phase_id', flat=True
             )
@@ -3217,12 +3660,17 @@ def dept_exam_credit_analytics(request):
             except (TypeError, ValueError):
                 fid = None
             if fid:
-                selected = get_object_or_404(fac_qs, pk=fid)
-                detail_rows = detail_map.get(selected.pk, [])
-                total_credits = next(
-                    (s['total_credit'] for s in summaries if s['faculty'].pk == selected.pk),
-                    Decimal('0'),
-                )
+                selected = fac_qs.filter(pk=fid).first()
+                if selected:
+                    detail_rows = detail_map.get(selected.pk, [])
+                    total_credits = next(
+                        (s['total_credit'] for s in summaries if s['faculty'].pk == selected.pk),
+                        Decimal('0'),
+                    )
+    else:
+        paper_phase_choices = list(
+            PaperCheckingPhase.objects.filter(pk__in=allowed_paper_phase_ids).order_by('name')
+        )
     return render(
         request,
         'core/exam_dept/credit_analytics.html',
@@ -3231,6 +3679,8 @@ def dept_exam_credit_analytics(request):
             'scope_label': scope_label,
             'analytics_mode': 'paper',
             'faculty_list': fac_qs,
+            'department_choices': dept_choices,
+            'selected_department_id': sel_dept,
             'selected_faculty': selected,
             'detail_rows': detail_rows,
             'total_credits': total_credits,
@@ -3243,11 +3693,15 @@ def dept_exam_credit_analytics(request):
             'list_url': 'core:dept_exam_credit_analytics',
             'excel_url': 'core:dept_exam_credit_analytics_excel',
             'excel_query_all': _analytics_excel_query(
-                df, dt, paper_phase_id=sel_paper_phase
+                df, dt, paper_phase_id=sel_paper_phase, department_id=sel_dept
             ),
             'excel_query_selected': (
                 _analytics_excel_query(
-                    df, dt, selected.pk, paper_phase_id=sel_paper_phase
+                    df,
+                    dt,
+                    selected.pk,
+                    paper_phase_id=sel_paper_phase,
+                    department_id=sel_dept,
                 )
                 if selected
                 else None
@@ -3262,6 +3716,7 @@ def dept_exam_credit_analytics_excel(request):
         messages.error(request, 'Access denied.')
         return redirect('accounts:role_redirect')
     fac_qs = _credit_analytics_faculty_qs(request)
+    fac_qs, dept_choices, sel_dept = _apply_credit_dept_filter(request, fac_qs)
     fac_list = list(fac_qs)
     raw_id = (request.GET.get('faculty_id') or '').strip()
     df = (request.GET.get('date_from') or '').strip()
@@ -3326,6 +3781,7 @@ def exam_section_credit_analytics(request):
     exam_sem_ids = exam_section_working_semester_ids(request) if is_exam_section_operator(request) else None
     if exam_sem_ids:
         fac_qs = fac_qs.filter(department__institute_semester_id__in=exam_sem_ids)
+    fac_qs, dept_choices, sel_dept = _apply_credit_dept_filter(request, fac_qs)
     fac_list = list(fac_qs)
     selected = None
     detail_rows = []
@@ -3363,12 +3819,13 @@ def exam_section_credit_analytics(request):
             except (TypeError, ValueError):
                 fid = None
             if fid:
-                selected = get_object_or_404(fac_qs, pk=fid)
-                detail_rows = detail_map.get(selected.pk, [])
-                total_credits = next(
-                    (s['total_credit'] for s in summaries if s['faculty'].pk == selected.pk),
-                    Decimal('0'),
-                )
+                selected = fac_qs.filter(pk=fid).first()
+                if selected:
+                    detail_rows = detail_map.get(selected.pk, [])
+                    total_credits = next(
+                        (s['total_credit'] for s in summaries if s['faculty'].pk == selected.pk),
+                        Decimal('0'),
+                    )
     scope_label_paper = 'All departments'
     if exam_sem_ids:
         scope_label_paper = 'Selected working academic semester(s) — faculty in matching departments'
@@ -3380,6 +3837,8 @@ def exam_section_credit_analytics(request):
             'scope_label': scope_label_paper,
             'analytics_mode': 'paper',
             'faculty_list': fac_qs,
+            'department_choices': dept_choices,
+            'selected_department_id': sel_dept,
             'selected_faculty': selected,
             'detail_rows': detail_rows,
             'total_credits': total_credits,
@@ -3392,11 +3851,15 @@ def exam_section_credit_analytics(request):
             'list_url': 'core:exam_section_credit_analytics',
             'excel_url': 'core:exam_section_credit_analytics_excel',
             'excel_query_all': _analytics_excel_query(
-                df, dt, paper_phase_id=sel_paper_phase
+                df, dt, paper_phase_id=sel_paper_phase, department_id=sel_dept
             ),
             'excel_query_selected': (
                 _analytics_excel_query(
-                    df, dt, selected.pk, paper_phase_id=sel_paper_phase
+                    df,
+                    dt,
+                    selected.pk,
+                    paper_phase_id=sel_paper_phase,
+                    department_id=sel_dept,
                 )
                 if selected
                 else None
@@ -3416,6 +3879,7 @@ def exam_section_credit_analytics_excel(request):
     exam_sem_ids = exam_section_working_semester_ids(request) if is_exam_section_operator(request) else None
     if exam_sem_ids:
         fac_qs = fac_qs.filter(department__institute_semester_id__in=exam_sem_ids)
+    fac_qs, _dept_choices, _sel_dept = _apply_credit_dept_filter(request, fac_qs)
     fac_list = list(fac_qs)
     raw_id = (request.GET.get('faculty_id') or '').strip()
     df = (request.GET.get('date_from') or '').strip()
@@ -3479,6 +3943,7 @@ def dept_exam_supervision_credit_analytics(request):
         messages.error(request, 'Access denied.')
         return redirect('accounts:role_redirect')
     fac_qs = _credit_analytics_faculty_qs(request)
+    fac_qs, dept_choices, sel_dept = _apply_credit_dept_filter(request, fac_qs)
     fac_list = list(fac_qs)
     selected = None
     supervision_detail_rows = []
@@ -3492,7 +3957,7 @@ def dept_exam_supervision_credit_analytics(request):
     if _dept_parent_only(request):
         prof = _parent_profile(request)
         if prof and _is_hub_coordinator(prof):
-            scope_label = 'invited departments & sub-units under your hub'
+            scope_label = 'invited departments, sub-units, and hub-sheet divisions under your hub'
         elif prof and prof.department_id:
             scope_label = prof.department.name
     elif _dept_child_only(request):
@@ -3501,12 +3966,14 @@ def dept_exam_supervision_credit_analytics(request):
             scope_label = ch.department.name
     sel_sup_phase = _parse_optional_int_param(request, 'supervision_phase_id')
     supervision_phase_choices: list = []
-    allowed_sup_phase_ids: set[int] = set()
+    allowed_sup_phase_ids: set[int] = set(
+        _owned_supervision_phases(request).values_list('pk', flat=True)
+    )
     if fac_list:
         phase_discovery = _apply_supervision_completed_date_filter(
             _supervision_completed_scope_qs(request), df, dt
         )
-        allowed_sup_phase_ids = set(phase_discovery.values_list('phase_id', flat=True))
+        allowed_sup_phase_ids |= set(phase_discovery.values_list('phase_id', flat=True))
         supervision_phase_choices = list(
             SupervisionExamPhase.objects.filter(pk__in=allowed_sup_phase_ids).order_by('name')
         )
@@ -3525,12 +3992,17 @@ def dept_exam_supervision_credit_analytics(request):
             except (TypeError, ValueError):
                 fid = None
             if fid:
-                selected = get_object_or_404(fac_qs, pk=fid)
-                supervision_detail_rows = detail_map.get(selected.pk, [])
-                total_completed = next(
-                    (s['total_completed'] for s in summaries if s['faculty'].pk == selected.pk),
-                    0,
-                )
+                selected = fac_qs.filter(pk=fid).first()
+                if selected:
+                    supervision_detail_rows = detail_map.get(selected.pk, [])
+                    total_completed = next(
+                        (s['total_completed'] for s in summaries if s['faculty'].pk == selected.pk),
+                        0,
+                    )
+    else:
+        supervision_phase_choices = list(
+            SupervisionExamPhase.objects.filter(pk__in=allowed_sup_phase_ids).order_by('name')
+        )
     return render(
         request,
         'core/exam_dept/credit_analytics.html',
@@ -3539,6 +4011,8 @@ def dept_exam_supervision_credit_analytics(request):
             'scope_label': scope_label,
             'analytics_mode': 'supervision',
             'faculty_list': fac_qs,
+            'department_choices': dept_choices,
+            'selected_department_id': sel_dept,
             'selected_faculty': selected,
             'supervision_detail_rows': supervision_detail_rows,
             'total_completed': total_completed,
@@ -3551,11 +4025,15 @@ def dept_exam_supervision_credit_analytics(request):
             'list_url': 'core:dept_exam_supervision_credit_analytics',
             'excel_url': 'core:dept_exam_supervision_credit_analytics_excel',
             'excel_query_all': _analytics_excel_query(
-                df, dt, supervision_phase_id=sel_sup_phase
+                df, dt, supervision_phase_id=sel_sup_phase, department_id=sel_dept
             ),
             'excel_query_selected': (
                 _analytics_excel_query(
-                    df, dt, selected.pk, supervision_phase_id=sel_sup_phase
+                    df,
+                    dt,
+                    selected.pk,
+                    supervision_phase_id=sel_sup_phase,
+                    department_id=sel_dept,
                 )
                 if selected
                 else None
@@ -3570,6 +4048,7 @@ def dept_exam_supervision_credit_analytics_excel(request):
         messages.error(request, 'Access denied.')
         return redirect('accounts:role_redirect')
     fac_qs = _credit_analytics_faculty_qs(request)
+    fac_qs, _dept_choices, _sel_dept = _apply_credit_dept_filter(request, fac_qs)
     fac_list = list(fac_qs)
     raw_id = (request.GET.get('faculty_id') or '').strip()
     df = (request.GET.get('completed_from') or request.GET.get('date_from') or '').strip()
@@ -3634,6 +4113,7 @@ def exam_section_supervision_credit_analytics(request):
     exam_sem_ids = exam_section_working_semester_ids(request) if is_exam_section_operator(request) else None
     if exam_sem_ids:
         fac_qs = fac_qs.filter(department__institute_semester_id__in=exam_sem_ids)
+    fac_qs, dept_choices, sel_dept = _apply_credit_dept_filter(request, fac_qs)
     fac_list = list(fac_qs)
     selected = None
     supervision_detail_rows = []
@@ -3678,12 +4158,13 @@ def exam_section_supervision_credit_analytics(request):
             except (TypeError, ValueError):
                 fid = None
             if fid:
-                selected = get_object_or_404(fac_qs, pk=fid)
-                supervision_detail_rows = detail_map.get(selected.pk, [])
-                total_completed = next(
-                    (s['total_completed'] for s in summaries if s['faculty'].pk == selected.pk),
-                    0,
-                )
+                selected = fac_qs.filter(pk=fid).first()
+                if selected:
+                    supervision_detail_rows = detail_map.get(selected.pk, [])
+                    total_completed = next(
+                        (s['total_completed'] for s in summaries if s['faculty'].pk == selected.pk),
+                        0,
+                    )
     scope_label_sup = 'All departments'
     if exam_sem_ids:
         scope_label_sup = 'Selected working academic semester(s) — faculty in matching departments'
@@ -3695,6 +4176,8 @@ def exam_section_supervision_credit_analytics(request):
             'scope_label': scope_label_sup,
             'analytics_mode': 'supervision',
             'faculty_list': fac_qs,
+            'department_choices': dept_choices,
+            'selected_department_id': sel_dept,
             'selected_faculty': selected,
             'supervision_detail_rows': supervision_detail_rows,
             'total_completed': total_completed,
@@ -3707,11 +4190,15 @@ def exam_section_supervision_credit_analytics(request):
             'list_url': 'core:exam_section_supervision_credit_analytics',
             'excel_url': 'core:exam_section_supervision_credit_analytics_excel',
             'excel_query_all': _analytics_excel_query(
-                df, dt, supervision_phase_id=sel_sup_phase
+                df, dt, supervision_phase_id=sel_sup_phase, department_id=sel_dept
             ),
             'excel_query_selected': (
                 _analytics_excel_query(
-                    df, dt, selected.pk, supervision_phase_id=sel_sup_phase
+                    df,
+                    dt,
+                    selected.pk,
+                    supervision_phase_id=sel_sup_phase,
+                    department_id=sel_dept,
                 )
                 if selected
                 else None
@@ -3731,6 +4218,7 @@ def exam_section_supervision_credit_analytics_excel(request):
     exam_sem_ids = exam_section_working_semester_ids(request) if is_exam_section_operator(request) else None
     if exam_sem_ids:
         fac_qs = fac_qs.filter(department__institute_semester_id__in=exam_sem_ids)
+    fac_qs, _dept_choices, _sel_dept = _apply_credit_dept_filter(request, fac_qs)
     fac_list = list(fac_qs)
     raw_id = (request.GET.get('faculty_id') or '').strip()
     df = (request.GET.get('completed_from') or request.GET.get('date_from') or '').strip()

@@ -1,0 +1,326 @@
+{% extends 'base.html' %}
+{% block title %}Non-teaching DR{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/nt_dr/_styles.html' %}
+{% endblock %}
+{% block content %}
+<div class="nt-hero">
+    <div>
+        <h1>Non-teaching DR</h1>
+        <p>{{ faculty.full_name }} ({{ faculty.short_name }}) · {{ department.name }}{% if period.start_date %} · Period {{ period.start_date|date:"d M Y" }} – {{ period.end_date|date:"d M Y" }}{% endif %}</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'core:faculty_nt_dr_department' %}" class="btn btn-outline-light btn-sm rounded-pill">Department table</a>
+        <a href="{% url 'core:faculty_nt_dr_analytics' %}" class="btn btn-warning btn-sm rounded-pill text-dark fw-bold">Analytics</a>
+    </div>
+</div>
+
+{% if not dates %}
+<div class="alert alert-warning">HOD has not set the Non-teaching DR start and end date yet. You cannot enter data until the period is opened.</div>
+{% else %}
+<form method="get" class="nt-card mb-3">
+    <div class="nt-head"><span><i class="fas fa-calendar-day me-2"></i>Select date</span>
+        <span class="sub">Lock {{ lock_label }} · past dates lock after that time (same as attendance)</span>
+    </div>
+    <div class="nt-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label nt">Date</label>
+                <select name="date" class="form-select" onchange="this.form.submit()">
+                    {% for d in dates %}
+                    <option value="{{ d|date:'Y-m-d' }}" {% if selected_date == d %}selected{% endif %}>{{ d|date:"l, d M Y" }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-8">
+                {% if locked %}
+                <div class="alert alert-danger mb-0 py-2">This date is <strong>locked</strong>. You can view HOD entries but cannot edit.</div>
+                {% else %}
+                <div class="alert alert-success mb-0 py-2">Open until <strong>{{ lock_label }}</strong> today (IST).</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</form>
+
+{% if selected_date %}
+<div class="nt-total-banner">
+    <div>
+        <div class="small text-uppercase fw-semibold" style="letter-spacing:.08em;opacity:.8;">Total NT credit · {{ selected_date|date:"d M Y" }}</div>
+        <div class="val"><span id="totalNt">{{ bd.total|floatformat:2 }}</span> <span style="font-size:1rem;opacity:.85;">cr</span></div>
+    </div>
+    <div class="small">
+        Faculty part <strong id="facNt">{{ bd.faculty_credit|floatformat:2 }}</strong>
+        · HOD part <strong id="hodNt">{{ bd.hod_credit|floatformat:2 }}</strong>
+    </div>
+</div>
+
+<form method="post" id="ntForm" class="{% if locked %}nt-locked{% endif %}">
+    {% csrf_token %}
+    <input type="hidden" name="report_date" value="{{ selected_date|date:'Y-m-d' }}">
+
+    <div class="nt-card sec-load">
+        <div class="nt-head">
+            <span><i class="fas fa-exchange-alt me-2"></i>Load adjustment done</span>
+            <span class="nt-credit-pill">Credit <span data-cr="load">{{ bd.load|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule mb-3">0.1 credit for every 1 hour of load adjustment.</p>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label nt">Hours</label>
+                    <input type="number" step="0.25" min="0" name="load_adj_hours" class="form-control nt-in" value="{{ entry.load_adj_hours|default:0 }}">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-parent">
+        <div class="nt-head">
+            <span><i class="fas fa-house-user me-2"></i>Parent interaction</span>
+            <span class="nt-credit-pill">Credit <span data-cr="parent">{{ bd.parent|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule mb-3">Home visit: Mother = 1.0 · Father = 1.5 · Mother (father expired) = 1.5. Personal discussion in institute = 0.25 per student. Max 2 faculty per home visit.</p>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label nt">Division / Roll No. of student (Home visit / PTM)</label>
+                    <textarea name="pi_roll_nos" class="form-control" rows="3" placeholder="One per line">{{ entry.pi_roll_nos|default:'' }}</textarea>
+                    <div class="small text-muted mt-1">If more than one, use a new line.</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label nt">Name of student</label>
+                    <textarea name="pi_student_names" class="form-control" rows="3">{{ entry.pi_student_names|default:'' }}</textarea>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label nt">Contact No.</label>
+                    <textarea name="pi_contacts" class="form-control" rows="3">{{ entry.pi_contacts|default:'' }}</textarea>
+                </div>
+                <div class="col-md-12">
+                    <label class="form-label nt">Home visit details</label>
+                    <input type="text" name="home_visit_details" class="form-control" value="{{ entry.home_visit_details|default:'' }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label nt">Home visit · met Mother (1.0 each)</label>
+                    <input type="number" min="0" name="home_visit_mother_count" class="form-control nt-in" value="{{ entry.home_visit_mother_count|default:0 }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label nt">Home visit · met Father (1.5 each)</label>
+                    <input type="number" min="0" name="home_visit_father_count" class="form-control nt-in" value="{{ entry.home_visit_father_count|default:0 }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label nt">Mother + Father expired (1.5 each)</label>
+                    <input type="number" min="0" name="home_visit_mother_father_expired_count" class="form-control nt-in" value="{{ entry.home_visit_mother_father_expired_count|default:0 }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label nt">Personal discussion in institute (0.25 each)</label>
+                    <input type="number" min="0" name="ptm_count" class="form-control nt-in" value="{{ entry.ptm_count|default:0 }}">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-follow">
+        <div class="nt-head">
+            <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / any other reason</span>
+            <span class="nt-credit-pill">Credit <span data-cr="followup">{{ bd.followup|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule mb-3">Received calls ÷ 20 · Not received ÷ 100 · SMS ÷ 60.</p>
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label nt">Less attendance · received calls</label>
+                    <input type="number" min="0" name="fu_la_received" class="form-control nt-in" value="{{ entry.fu_la_received|default:0 }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label nt">Less attendance · not received / switch-off</label>
+                    <input type="number" min="0" name="fu_la_not_received" class="form-control nt-in" value="{{ entry.fu_la_not_received|default:0 }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label nt">Any other reason · received</label>
+                    <input type="number" min="0" name="fu_other_received" class="form-control nt-in" value="{{ entry.fu_other_received|default:0 }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label nt">Any other reason · not received</label>
+                    <input type="number" min="0" name="fu_other_not_received" class="form-control nt-in" value="{{ entry.fu_other_not_received|default:0 }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label nt">No. of SMS sent</label>
+                    <input type="number" min="0" name="fu_sms_count" class="form-control nt-in" value="{{ entry.fu_sms_count|default:0 }}">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-sif">
+        <div class="nt-head">
+            <span><i class="fas fa-id-card me-2"></i>SIF / SIP credit</span>
+            <span class="nt-credit-pill">Credit <span data-cr="sif">{{ bd.sif|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule mb-3">Counseling: 1 credit = 3 · Hardcopy SIF: 1 = 4 · Softcopy SIF: 1 = 6 · SIP office work: 1 credit = 5 hours.</p>
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label nt">Counseling new admission (count)</label>
+                    <input type="number" min="0" name="sif_counseling_count" class="form-control nt-in" value="{{ entry.sif_counseling_count|default:0 }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label nt">Hardcopy SIF filling (count)</label>
+                    <input type="number" min="0" name="sif_hardcopy_count" class="form-control nt-in" value="{{ entry.sif_hardcopy_count|default:0 }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label nt">Softcopy SIF filling (count)</label>
+                    <input type="number" min="0" name="sif_softcopy_count" class="form-control nt-in" value="{{ entry.sif_softcopy_count|default:0 }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label nt">Work in app / SIP office (hours)</label>
+                    <input type="number" step="0.25" min="0" name="sip_office_hours" class="form-control nt-in" value="{{ entry.sip_office_hours|default:0 }}">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-ewh">
+        <div class="nt-head">
+            <span><i class="fas fa-clock me-2"></i>Extra working hours</span>
+            <span class="nt-credit-pill">Credit <span data-cr="ewh">{{ bd.ewh|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule mb-3">Stayback / working on holiday / leave: 1 credit = 5 hours.</p>
+            <div class="row g-3">
+                <div class="col-md-8">
+                    <label class="form-label nt">Activity description</label>
+                    <input type="text" name="ewh_description" class="form-control" value="{{ entry.ewh_description|default:'' }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label nt">Total hours</label>
+                    <input type="number" step="0.25" min="0" name="ewh_hours" class="form-control nt-in" value="{{ entry.ewh_hours|default:0 }}">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-aoa">
+        <div class="nt-head">
+            <span><i class="fas fa-layer-group me-2"></i>Any other activity</span>
+            <span class="nt-credit-pill">Credit <span data-cr="aoa">{{ bd.aoa|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule mb-3">Defined as per LJU rules: enter credit. Not defined: enter hours (1 credit = 5 hours).</p>
+            <div class="row g-3">
+                <div class="col-md-8">
+                    <label class="form-label nt">Defined activity description</label>
+                    <input type="text" name="aoa_defined_desc" class="form-control" value="{{ entry.aoa_defined_desc|default:'' }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label nt">Defined credit</label>
+                    <input type="number" step="0.01" min="0" name="aoa_defined_credit" class="form-control nt-in" value="{{ entry.aoa_defined_credit|default:0 }}">
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label nt">Not-defined activity description</label>
+                    <input type="text" name="aoa_undefined_desc" class="form-control" value="{{ entry.aoa_undefined_desc|default:'' }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label nt">Not-defined hours</label>
+                    <input type="number" step="0.25" min="0" name="aoa_undefined_hours" class="form-control nt-in" value="{{ entry.aoa_undefined_hours|default:0 }}">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-hod">
+        <div class="nt-head">
+            <span><i class="fas fa-user-tie me-2"></i>HOD section</span>
+            <span class="nt-credit-pill">Net <span data-cr="hod">{{ bd.hod_credit|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="small text-muted mb-3" style="font-size:.85rem;">This section is filled by your HOD and is read-only here.</p>
+            {% if not entry or not entry.hod_on_leave and not entry.hod_error_desc and not entry.hod_delay_desc and not entry.hod_comment_desc and not entry.hod_extra_desc and not entry.hod_other_hod_initials %}
+            <div class="text-muted small py-2"><i class="fas fa-clock me-1"></i>No HOD entries yet for this date.</div>
+            {% else %}
+            <div class="row g-3">
+                {% if entry.hod_leave_taken or entry.hod_leave_credit %}
+                <div class="col-md-6">
+                    <label class="form-label nt">Leave taken</label>
+                    <div class="form-control bg-light" style="font-size:.92rem;">{{ entry.hod_leave_taken|default:"—" }}{% if entry.hod_leave_credit %} <span class="fw-bold {% if entry.hod_leave_credit < 0 %}text-danger{% else %}text-success{% endif %}">({{ entry.hod_leave_credit }})</span>{% endif %}</div>
+                </div>
+                {% endif %}
+                {% if entry.hod_error_desc or entry.hod_error_credit %}
+                <div class="col-md-6">
+                    <label class="form-label nt">Error in work</label>
+                    <div class="form-control bg-light" style="font-size:.92rem;">{{ entry.hod_error_desc|default:"—" }}{% if entry.hod_error_credit %} <span class="fw-bold text-danger">({{ entry.hod_error_credit }})</span>{% endif %}</div>
+                </div>
+                {% endif %}
+                {% if entry.hod_delay_desc or entry.hod_delay_days or entry.hod_delay_credit %}
+                <div class="col-md-6">
+                    <label class="form-label nt">Delay</label>
+                    <div class="form-control bg-light" style="font-size:.92rem;">{{ entry.hod_delay_desc|default:"—" }} · {{ entry.hod_delay_days }} d <span class="fw-bold text-danger">({{ entry.hod_delay_credit|default:0 }})</span></div>
+                </div>
+                {% endif %}
+                {% if entry.hod_comment_desc or entry.hod_comment_credit %}
+                <div class="col-md-6">
+                    <label class="form-label nt">HOD comment</label>
+                    <div class="form-control bg-light" style="font-size:.92rem;">{{ entry.hod_comment_desc|default:"—" }}{% if entry.hod_comment_credit %} <span class="fw-bold text-danger">({{ entry.hod_comment_credit }})</span>{% endif %}</div>
+                </div>
+                {% endif %}
+                {% if entry.hod_extra_desc or entry.hod_extra_credit %}
+                <div class="col-md-6">
+                    <label class="form-label nt">Extra work by HOD</label>
+                    <div class="form-control bg-light" style="font-size:.92rem;">{{ entry.hod_extra_desc|default:"—" }}{% if entry.hod_extra_credit %} <span class="fw-bold text-success">(+{{ entry.hod_extra_credit }})</span>{% endif %}</div>
+                </div>
+                {% endif %}
+                {% if entry.hod_other_hod_initials or entry.hod_other_minus or entry.hod_other_plus %}
+                <div class="col-md-6">
+                    <label class="form-label nt">Other HOD adjustments</label>
+                    <div class="form-control bg-light" style="font-size:.92rem;">{{ entry.hod_other_hod_initials|default:"—" }} <span class="text-danger">{{ entry.hod_other_minus|default:0 }}</span> / <span class="text-success">+{{ entry.hod_other_plus|default:0 }}</span></div>
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if not locked %}
+    <div class="nt-save-bar">
+        <button type="submit" class="btn btn-primary btn-lg px-5 fw-bold rounded-3 shadow-sm">
+            <i class="fas fa-save me-2"></i>Save Non-teaching DR
+        </button>
+    </div>
+    {% else %}
+    <div class="alert alert-secondary mb-4 d-flex align-items-center gap-2" style="font-size:.9rem;">
+        <i class="fas fa-lock"></i>
+        <span>Locked for <strong>{{ selected_date|date:"d M Y" }}</strong>. Lock time: <strong>{{ lock_label }}</strong>. HOD entries are still visible above.</span>
+    </div>
+    {% endif %}
+</form>
+{% endif %}
+{% endif %}
+
+<script>
+(function(){
+  function n(name){ var el=document.querySelector('[name="'+name+'"]'); return el ? parseFloat(el.value||0)||0 : 0; }
+  function round(v){ return Math.round(v*10000)/10000; }
+  function set(k,v){ var el=document.querySelector('[data-cr="'+k+'"]'); if(el) el.textContent=v.toFixed(2); }
+  function recalc(){
+    var load=round(n('load_adj_hours')*0.1);
+    var home=round(n('home_visit_mother_count')*1 + n('home_visit_father_count')*1.5 + n('home_visit_mother_father_expired_count')*1.5);
+    var ptm=round(n('ptm_count')*0.25);
+    var recv=n('fu_la_received')+n('fu_other_received');
+    var nrecv=n('fu_la_not_received')+n('fu_other_not_received');
+    var follow=round(recv/20 + nrecv/100 + n('fu_sms_count')/60);
+    var sif=round(n('sif_counseling_count')/3 + n('sif_hardcopy_count')/4 + n('sif_softcopy_count')/6 + n('sip_office_hours')/5);
+    var ewh=round(n('ewh_hours')/5);
+    var aoa=round(n('aoa_defined_credit') + n('aoa_undefined_hours')/5);
+    var fac=round(load+home+ptm+follow+sif+ewh+aoa);
+    var hod={{ bd.hod_credit|default:0 }};
+    var total=round(fac+hod);
+    set('load',load); set('parent',round(home+ptm)); set('followup',follow); set('sif',sif); set('ewh',ewh); set('aoa',aoa); set('hod',hod);
+    var t=document.getElementById('totalNt'); if(t) t.textContent=total.toFixed(2);
+    var f=document.getElementById('facNt'); if(f) f.textContent=fac.toFixed(2);
+    var h=document.getElementById('hodNt'); if(h) h.textContent=hod.toFixed(2);
+  }
+  document.querySelectorAll('.nt-in').forEach(function(el){ el.addEventListener('input', recalc); });
+})();
+</script>
+{% endblock %}

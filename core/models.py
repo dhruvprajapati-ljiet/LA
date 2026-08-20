@@ -274,6 +274,10 @@ class Department(models.Model):
         default=True,
         help_text='If off, faculty sidebar hides Mentorship Students.',
     )
+    faculty_show_student_credentials = models.BooleanField(
+        default=False,
+        help_text='If on, faculty sidebar shows Student credentials (mentees’ username / password).',
+    )
     risk_attendance_min_percent = models.DecimalField(
         max_digits=5,
         decimal_places=2,
@@ -292,6 +296,10 @@ class Department(models.Model):
     faculty_show_dr_weekly_load = models.BooleanField(
         default=True,
         help_text='If off, faculty sidebar hides My DR weekly load.',
+    )
+    faculty_show_nt_dr = models.BooleanField(
+        default=True,
+        help_text='If off, faculty sidebar hides Non-teaching DR and faculty cannot open entry, department table, or analytics.',
     )
     faculty_show_mark_analytics = models.BooleanField(
         default=True,
@@ -336,6 +344,34 @@ class Department(models.Model):
     faculty_show_suggestion_feedback = models.BooleanField(
         default=False,
         help_text='If off, Suggestion & Feedback sidebar and page are hidden for faculty in this department.',
+    )
+    student_show_attendance_analytics = models.BooleanField(
+        default=False,
+        help_text='If off, student sidebar hides Attendance Analytics.',
+    )
+    student_show_sif = models.BooleanField(
+        default=False,
+        help_text='If off, student sidebar hides SIF (even when SIF data exists).',
+    )
+    student_show_mentorship = models.BooleanField(
+        default=False,
+        help_text='If off, student sidebar hides Mentorship.',
+    )
+    student_show_friends_details = models.BooleanField(
+        default=False,
+        help_text='If on, student sidebar shows Friends Details (semester-wise friends circle synced to SIF page 40).',
+    )
+    student_show_hostel_details = models.BooleanField(
+        default=False,
+        help_text='If on, student sidebar shows Hostel Details (semester-wise PG/hostel synced to SIF page 34).',
+    )
+    student_show_scholarship_details = models.BooleanField(
+        default=False,
+        help_text='If on, student sidebar shows Scholarship Details (Sem 1–4 → SIF 36, Sem 5–8 → SIF 37).',
+    )
+    student_show_cocurricular_details = models.BooleanField(
+        default=False,
+        help_text='If on, student sidebar shows Co-curricular Activities (semester-wise events synced to SIF page 35).',
     )
     faculty_portal_enabled = models.BooleanField(
         default=False,
@@ -620,6 +656,12 @@ class Student(models.Model):
     )
     user = models.OneToOneField(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name='student_profile'
+    )
+    login_password = models.CharField(
+        max_length=20,
+        blank=True,
+        default='',
+        help_text='Last generated/reset student login PIN (4 digits). Shown to mentor/admin in their scope.',
     )
 
     class Meta:
@@ -1661,6 +1703,18 @@ class PaperCheckingDuty(models.Model):
         blank=True,
         related_name='paper_checking_duties',
     )
+    original_faculty = models.ForeignKey(
+        Faculty,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='paper_checking_duties_as_original',
+        help_text='Sheet evaluator; unchanged when the duty is proxied to someone else.',
+    )
+    is_proxy = models.BooleanField(
+        default=False,
+        help_text='True if a sub-unit coordinator reassigned this paper-checking duty.',
+    )
     faculty_name_raw = models.CharField(max_length=250, blank=True)
     evaluator_short_raw = models.CharField(max_length=40, blank=True)
     exam_date = models.DateField()
@@ -1940,6 +1994,18 @@ class PaperSettingDuty(models.Model):
         blank=True,
         related_name='paper_setting_duties',
     )
+    original_faculty = models.ForeignKey(
+        Faculty,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='paper_setting_duties_as_original',
+        help_text='Sheet assignee; unchanged when the duty is proxied to someone else.',
+    )
+    is_proxy = models.BooleanField(
+        default=False,
+        help_text='True if a sub-unit coordinator reassigned this paper-showing / paper-setting duty.',
+    )
     faculty_name_raw = models.CharField(max_length=250, blank=True)
     faculty_short_raw = models.CharField(max_length=40, blank=True)
     duty_date = models.DateField(null=True, blank=True)
@@ -2010,14 +2076,172 @@ class PaperSettingCompletionRequest(models.Model):
         return f'{self.faculty_id} → paper setting duty {self.duty_id} ({self.status})'
 
 
+class PaperSolutionPhase(models.Model):
+    """Paper solution duty round (phase-wise faculty assignments)."""
+    institute_semester = models.ForeignKey(
+        InstituteSemester,
+        on_delete=models.CASCADE,
+        related_name='paper_solution_phases',
+        null=True,
+        blank=True,
+        help_text='Empty for exam-section (institute) phases — shared across all academic semesters. '
+        'Required for department / hub phases.',
+    )
+    institute_scope = models.BooleanField(default=False)
+    department = models.ForeignKey(
+        Department,
+        on_delete=models.CASCADE,
+        related_name='paper_solution_phases',
+        null=True,
+        blank=True,
+    )
+    hub_coordinator = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='hub_paper_solution_phases',
+    )
+    name = models.CharField(max_length=80)
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='paper_solution_phases_created'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['department', 'name'],
+                condition=models.Q(department__isnull=False, institute_scope=False),
+                name='uniq_paper_sol_phase_dept_name',
+            ),
+            models.UniqueConstraint(
+                fields=['hub_coordinator', 'name', 'institute_semester'],
+                condition=models.Q(hub_coordinator__isnull=False, institute_scope=False),
+                name='uniq_paper_sol_phase_hub_name',
+            ),
+            models.UniqueConstraint(
+                fields=['name'],
+                condition=models.Q(institute_scope=True),
+                name='uniq_paper_sol_phase_institute_name',
+            ),
+            models.CheckConstraint(
+                check=models.Q(institute_scope=True)
+                | models.Q(institute_semester__isnull=False),
+                name='paper_sol_phase_semester_if_dept_or_hub',
+            ),
+        ]
+        verbose_name = 'Paper solution phase'
+        verbose_name_plural = 'Paper solution phases'
+
+    def __str__(self):
+        if self.institute_scope:
+            return f'{self.name} (institute)'
+        if self.department_id:
+            return f'{self.name} ({self.department.name})'
+        if self.hub_coordinator_id:
+            return f'{self.name} (hub)'
+        return self.name
+
+
+class PaperSolutionDuty(models.Model):
+    phase = models.ForeignKey(PaperSolutionPhase, on_delete=models.CASCADE, related_name='duties')
+    faculty = models.ForeignKey(
+        Faculty,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='paper_solution_duties',
+    )
+    original_faculty = models.ForeignKey(
+        Faculty,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='paper_solution_duties_as_original',
+        help_text='Original assignee; unchanged when duty is proxied.',
+    )
+    is_proxy = models.BooleanField(
+        default=False,
+        help_text='True if coordinator reassigned this paper solution duty.',
+    )
+    faculty_name_raw = models.CharField(max_length=250, blank=True)
+    faculty_short_raw = models.CharField(max_length=40, blank=True)
+    duty_date = models.DateField(null=True, blank=True)
+    deadline_date = models.DateField(null=True, blank=True)
+    subject_name = models.CharField(max_length=200, blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ['duty_date', 'subject_name', 'faculty_short_raw']
+        verbose_name = 'Paper solution duty'
+        verbose_name_plural = 'Paper solution duties'
+
+    def __str__(self):
+        who = self.faculty.short_name if self.faculty_id else (self.faculty_short_raw or '?')
+        return f'{who} {self.subject_name}'
+
+
+class PaperSolutionCompletionRequest(models.Model):
+    """Faculty marks paper solution done; coordinator approves."""
+
+    PENDING = 'pending'
+    APPROVED = 'approved'
+    REJECTED = 'rejected'
+    STATUS_CHOICES = [
+        (PENDING, 'Pending'),
+        (APPROVED, 'Approved'),
+        (REJECTED, 'Dismissed'),
+    ]
+
+    duty = models.ForeignKey(
+        PaperSolutionDuty,
+        on_delete=models.CASCADE,
+        related_name='completion_requests',
+    )
+    faculty = models.ForeignKey(
+        Faculty,
+        on_delete=models.CASCADE,
+        related_name='paper_solution_completion_requests',
+    )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=PENDING)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='paper_solution_completion_decisions',
+    )
+
+    class Meta:
+        ordering = ['-submitted_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['duty', 'faculty'],
+                condition=models.Q(status='pending'),
+                name='uniq_pending_paper_sol_completion_per_duty_faculty',
+            ),
+        ]
+        verbose_name = 'Paper solution completion request'
+        verbose_name_plural = 'Paper solution completion requests'
+
+    def __str__(self):
+        return f'{self.faculty_id} → paper solution duty {self.duty_id} ({self.status})'
+
+
 class DepartmentExamCreditRule(models.Model):
     """Phase-wise credits. department NULL = institute default (all departments). Blank subject = bucket default."""
 
     TASK_PAPER_SETTING = 'paper_setting'
+    TASK_PAPER_SOLUTION = 'paper_solution'
     TASK_SUPERVISION = 'supervision'
     TASK_PAPER_CHECKING = 'paper_checking'
     TASK_CHOICES = [
         (TASK_PAPER_SETTING, 'Paper setting (per approved duty)'),
+        (TASK_PAPER_SOLUTION, 'Paper solution (per approved duty)'),
         (TASK_SUPERVISION, 'Supervision (per completed duty)'),
         (TASK_PAPER_CHECKING, 'Paper checking (theory fallback: credit per paper if no subject rule)'),
     ]
@@ -2151,3 +2375,130 @@ class SifPageLock(models.Model):
         scope = self.department.name if self.department_id else f'{self.institute_semester.label} (all departments)'
         status = 'LOCKED' if self.is_locked else 'UNLOCKED'
         return f'{scope}: {self.section_key} -> {status}'
+
+
+class NonTeachingDrPeriod(models.Model):
+    """HOD-managed date window + daily lock time for Non-Teaching Daily Report."""
+
+    department = models.OneToOneField(
+        Department,
+        on_delete=models.CASCADE,
+        related_name='nt_dr_period',
+    )
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    lock_hour = models.PositiveSmallIntegerField(default=14)
+    lock_minute = models.PositiveSmallIntegerField(default=45)
+    lock_enabled = models.BooleanField(default=True)
+    assigned_hod = models.ForeignKey(
+        'Faculty',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='nt_dr_hod_periods',
+        help_text='Department HOD — minus credits from faculty HOD sections are attributed to this name.',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+
+    class Meta:
+        verbose_name = 'Non-teaching DR period'
+        verbose_name_plural = 'Non-teaching DR periods'
+
+    def __str__(self):
+        return f'{self.department.name}: {self.start_date} → {self.end_date}'
+
+
+class NonTeachingDrEntry(models.Model):
+    """One faculty Non-Teaching DR row per department per date."""
+
+    faculty = models.ForeignKey(Faculty, on_delete=models.CASCADE, related_name='nt_dr_entries')
+    department = models.ForeignKey(Department, on_delete=models.CASCADE, related_name='nt_dr_entries')
+    report_date = models.DateField()
+
+    load_adj_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+
+    pi_roll_nos = models.TextField(blank=True, default='')
+    pi_student_names = models.TextField(blank=True, default='')
+    pi_contacts = models.TextField(blank=True, default='')
+    home_visit_details = models.TextField(blank=True, default='')
+    home_visit_mother_count = models.PositiveIntegerField(default=0)
+    home_visit_father_count = models.PositiveIntegerField(default=0)
+    home_visit_mother_father_expired_count = models.PositiveIntegerField(default=0)
+    ptm_count = models.PositiveIntegerField(default=0)
+
+    fu_la_received = models.PositiveIntegerField(default=0)
+    fu_la_not_received = models.PositiveIntegerField(default=0)
+    fu_other_received = models.PositiveIntegerField(default=0)
+    fu_other_not_received = models.PositiveIntegerField(default=0)
+    fu_sms_count = models.PositiveIntegerField(default=0)
+
+    sif_counseling_count = models.PositiveIntegerField(default=0)
+    sif_hardcopy_count = models.PositiveIntegerField(default=0)
+    sif_softcopy_count = models.PositiveIntegerField(default=0)
+    sip_office_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+
+    ewh_description = models.TextField(blank=True, default='')
+    ewh_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+
+    aoa_defined_desc = models.TextField(blank=True, default='')
+    aoa_defined_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    aoa_undefined_desc = models.TextField(blank=True, default='')
+    aoa_undefined_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+
+    hod_on_leave = models.BooleanField(default=False)
+    hod_leave_taken = models.TextField(blank=True, default='')
+    hod_leave_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_error_desc = models.TextField(blank=True, default='')
+    hod_error_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_delay_desc = models.TextField(blank=True, default='')
+    hod_delay_days = models.PositiveIntegerField(default=0)
+    hod_delay_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_comment_desc = models.TextField(blank=True, default='')
+    hod_comment_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_extra_desc = models.TextField(blank=True, default='')
+    hod_extra_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_other_hod_initials = models.CharField(max_length=40, blank=True, default='')
+    hod_other_minus = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_other_plus = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    attributed_hod = models.ForeignKey(
+        'Faculty',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='nt_dr_attributed_entries',
+        help_text='HOD name credited with minus adjustments for this faculty row.',
+    )
+    hod_updated_at = models.DateTimeField(null=True, blank=True)
+    hod_updated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+
+    faculty_credit = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+    hod_credit = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+    total_nt_credit = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ('faculty', 'department', 'report_date')
+        ordering = ['report_date', 'faculty__full_name']
+        indexes = [
+            models.Index(fields=['department', 'report_date']),
+        ]
+        verbose_name = 'Non-teaching DR entry'
+        verbose_name_plural = 'Non-teaching DR entries'
+
+    def __str__(self):
+        return f'{self.faculty.short_name} {self.report_date} NT {self.total_nt_credit}'

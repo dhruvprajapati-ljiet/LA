@@ -23,7 +23,7 @@ def _safe_admin_department(request):
         return None
 
 
-def _make_link(request, label, url_name, icon, active_name, *, active_name_extra=None):
+def _make_link(request, label, url_name, icon, active_name, *, active_name_extra=None, indent=False):
     """Build a link dict with resolved URL so sidebar hrefs always work."""
     from django.urls import reverse
     try:
@@ -34,7 +34,13 @@ def _make_link(request, label, url_name, icon, active_name, *, active_name_extra
     item = {'label': label, 'url': url, 'icon': icon, 'active_name': active_name}
     if active_name_extra:
         item['active_name_extra'] = list(active_name_extra)
+    if indent:
+        item['indent'] = True
     return item
+
+
+def _make_sidebar_heading(label):
+    return {'label': label, 'url': '#', 'icon': '', 'active_name': '', 'is_heading': True}
 
 
 def _make_external_link(label, url, icon, *, active_name=''):
@@ -112,6 +118,7 @@ def sidebar_links(request):
                     'generate_credentials_choice',
                     'faculty_generate_credentials',
                     'student_generate_credentials',
+                    'admin_student_credentials',
                     'credentials_result',
                     'faculty_credentials_result',
                     'download_credentials_file',
@@ -133,6 +140,18 @@ def sidebar_links(request):
                     'schedule_clear_all',
                     'upload_timetable',
                     'term_phases',
+                ),
+            ),
+            _make_link(
+                request,
+                'Student credentials',
+                'core:admin_student_credentials',
+                'fa-key',
+                'admin_student_credentials',
+                active_name_extra=(
+                    'student_generate_credentials',
+                    'admin_student_credentials_change',
+                    'admin_student_credentials_generate_one',
                 ),
             ),
             _make_link(request, 'Lock Attendance Time', 'core:attendance_lock_setting', 'fa-lock', 'attendance_lock_setting'),
@@ -395,6 +414,25 @@ def sidebar_links(request):
                     'hod_extra_lecture_request_review',
                 ]
             )
+        links.append(
+            _make_link(
+                request,
+                'Non-teaching DR',
+                'core:hod_nt_dr_hub',
+                'fa-clipboard-list',
+                'hod_nt_dr_hub',
+                active_name_extra=(
+                    'hod_nt_dr_management',
+                    'hod_nt_dr_details',
+                    'hod_nt_dr_hod_section',
+                    'hod_nt_dr_edit_faculty',
+                    'hod_nt_dr_delete_entry',
+                    'hod_nt_dr_reports',
+                    'hod_nt_dr_excel',
+                    'hod_nt_dr_analytics',
+                ),
+            )
+        )
         try:
             ci = next(i for i, l in enumerate(links) if l.get('active_name') == 'compile_attendance')
         except StopIteration:
@@ -514,6 +552,30 @@ def sidebar_links(request):
                 return lk.get('active_name') not in _risk_admin_dual_nav
 
             links = [lk for lk in links if _keep_admin_dual_nav_item(lk)]
+        from core.nt_dr_views import can_access_nt_dr_admin
+
+        if can_access_nt_dr_admin(request) and not any(
+            lk.get('active_name') == 'hod_nt_dr_hub' for lk in links
+        ):
+            links.append(
+                _make_link(
+                    request,
+                    'Non-teaching DR',
+                    'core:hod_nt_dr_hub',
+                    'fa-clipboard-list',
+                    'hod_nt_dr_hub',
+                    active_name_extra=(
+                        'hod_nt_dr_management',
+                        'hod_nt_dr_details',
+                        'hod_nt_dr_hod_section',
+                        'hod_nt_dr_edit_faculty',
+                        'hod_nt_dr_delete_entry',
+                        'hod_nt_dr_reports',
+                        'hod_nt_dr_excel',
+                        'hod_nt_dr_analytics',
+                    ),
+                )
+            )
         return {
             'sidebar_links': links,
             'is_super_admin': is_super_admin,
@@ -651,6 +713,23 @@ def sidebar_links(request):
             ),
             _make_link(
                 request,
+                'Paper solution',
+                'core:paper_solution_dashboard',
+                'fa-lightbulb',
+                'paper_solution_dashboard',
+                active_name_extra=(
+                    'paper_solution_phase_detail',
+                    'paper_solution_phase_upload',
+                    'paper_solution_phase_clear',
+                    'paper_solution_completion_approve',
+                    'paper_solution_completion_dismiss',
+                    'paper_solution_phase_rename',
+                    'paper_solution_phase_delete',
+                    'paper_solution_duty_add',
+                ),
+            ),
+            _make_link(
+                request,
                 'Credit settings',
                 'core:exam_credit_settings',
                 'fa-sliders',
@@ -723,11 +802,6 @@ def sidebar_links(request):
                     'dept_exam_phase_add',
                     'dept_exam_phase_rename',
                     'dept_exam_phase_delete',
-                    'dept_exam_child_create',
-                    'dept_exam_child_edit',
-                    'dept_exam_child_delete',
-                    'dept_exam_dr_report_excel',
-                    'dept_exam_daily_dr_excel',
                     'dept_exam_credit_analytics',
                     'dept_exam_credit_analytics_excel',
                     'dept_exam_supervision_credit_analytics',
@@ -743,6 +817,46 @@ def sidebar_links(request):
                 + _pex
                 + _pse
                 + section_report_extra,
+            ),
+            _make_link(
+                request,
+                'User Management',
+                'core:dept_exam_user_management',
+                'fa-users-cog',
+                'dept_exam_user_management',
+                active_name_extra=(
+                    'dept_exam_child_create',
+                    'dept_exam_child_edit',
+                    'dept_exam_child_delete',
+                    'dept_exam_dr_report_excel',
+                    'dept_exam_daily_dr_excel',
+                ),
+            ),
+            _make_link(
+                request,
+                'Completion of duty',
+                'core:dept_exam_completion_hub',
+                'fa-clipboard-check',
+                'dept_exam_completion_hub',
+                active_name_extra=(
+                    'dept_exam_completion_supervision',
+                    'dept_exam_completion_supervision_save',
+                    'dept_exam_completion_supervision_bulk',
+                    'dept_exam_completion_checking',
+                    'dept_exam_completion_checking_save',
+                    'dept_exam_completion_checking_bulk',
+                    'dept_exam_completion_showing',
+                    'dept_exam_completion_showing_save',
+                    'dept_exam_completion_showing_bulk',
+                ),
+            ),
+            _make_link(
+                request,
+                'Analytics',
+                'core:dept_exam_hub_analytics',
+                'fa-chart-pie',
+                'dept_exam_hub_analytics',
+                active_name_extra=('dept_exam_hub_analytics_excel',),
             ),
             _make_link(
                 request,
@@ -783,6 +897,23 @@ def sidebar_links(request):
                 'fa-pen-fancy',
                 'paper_setting_dashboard',
                 active_name_extra=_pse,
+            ),
+            _make_link(
+                request,
+                'Paper solution',
+                'core:paper_solution_dashboard',
+                'fa-lightbulb',
+                'paper_solution_dashboard',
+                active_name_extra=(
+                    'paper_solution_phase_detail',
+                    'paper_solution_phase_upload',
+                    'paper_solution_phase_clear',
+                    'paper_solution_completion_approve',
+                    'paper_solution_completion_dismiss',
+                    'paper_solution_phase_rename',
+                    'paper_solution_phase_delete',
+                    'paper_solution_duty_add',
+                ),
             ),
             _make_link(
                 request,
@@ -864,6 +995,52 @@ def sidebar_links(request):
                 + dr_extra
                 + _pex
                 + _pse,
+            ),
+            _make_link(
+                request,
+                'All duties',
+                'core:dept_exam_child_duties',
+                'fa-calendar-days',
+                'dept_exam_child_duties',
+            ),
+            _make_link(
+                request,
+                'Proxy adjustment',
+                'core:dept_exam_proxy_hub',
+                'fa-people-arrows',
+                'dept_exam_proxy_hub',
+                active_name_extra=(
+                    'dept_exam_proxy_supervision_page',
+                    'dept_exam_proxy_checking',
+                    'dept_exam_proxy_showing',
+                    'dept_exam_proxy_supervision',
+                ),
+            ),
+            _make_link(
+                request,
+                'Completion of duty',
+                'core:dept_exam_completion_hub',
+                'fa-clipboard-check',
+                'dept_exam_completion_hub',
+                active_name_extra=(
+                    'dept_exam_completion_supervision',
+                    'dept_exam_completion_supervision_save',
+                    'dept_exam_completion_supervision_bulk',
+                    'dept_exam_completion_checking',
+                    'dept_exam_completion_checking_save',
+                    'dept_exam_completion_checking_bulk',
+                    'dept_exam_completion_showing',
+                    'dept_exam_completion_showing_save',
+                    'dept_exam_completion_showing_bulk',
+                ),
+            ),
+            _make_link(
+                request,
+                'Analytics',
+                'core:dept_exam_child_analytics',
+                'fa-chart-pie',
+                'dept_exam_child_analytics',
+                active_name_extra=('dept_exam_child_analytics_excel',),
             ),
             _make_link(
                 request,
@@ -999,9 +1176,11 @@ def sidebar_links(request):
             'show_mark_attendance': getattr(nav_dept, 'faculty_show_mark_attendance', True) if nav_dept else True,
             'show_extra_lecture_requests': getattr(nav_dept, 'faculty_show_extra_lecture_requests', True) if nav_dept else True,
             'show_mentorship': getattr(nav_dept, 'faculty_show_mentorship', True) if nav_dept else True,
+            'show_student_credentials': getattr(nav_dept, 'faculty_show_student_credentials', False) if nav_dept else False,
             'show_doubt': getattr(nav_dept, 'faculty_show_doubt_solving', True) if nav_dept else True,
             'show_project': getattr(nav_dept, 'faculty_show_project_solving', False) if nav_dept else False,
             'show_dr_load': getattr(nav_dept, 'faculty_show_dr_weekly_load', True) if nav_dept else True,
+            'show_nt_dr': getattr(nav_dept, 'faculty_show_nt_dr', True) if nav_dept else True,
             'show_mark_analytics': getattr(nav_dept, 'faculty_show_mark_analytics', True) if nav_dept else True,
             'show_marks_report': getattr(nav_dept, 'faculty_show_marks_report', True) if nav_dept else True,
             'show_student_marksheet': getattr(nav_dept, 'faculty_show_student_marksheet', True) if nav_dept else True,
@@ -1049,8 +1228,33 @@ def sidebar_links(request):
             links.append(_make_link(request, 'Project solving', 'core:faculty_project_solving', 'fa-diagram-project', 'faculty_project_solving'))
         if flags['show_dr_load']:
             links.append(_make_link(request, 'My DR weekly load', 'core:faculty_dr_load', 'fa-chart-bar', 'faculty_dr_load'))
+        if flags['show_nt_dr']:
+            links.append(
+                _make_link(
+                    request,
+                    'Non-teaching DR',
+                    'core:faculty_nt_dr_entry',
+                    'fa-clipboard-list',
+                    'faculty_nt_dr_entry',
+                    active_name_extra=('faculty_nt_dr_department', 'faculty_nt_dr_analytics'),
+                )
+            )
         if flags['show_mentorship']:
             links.append(_make_link(request, 'Mentorship Students', 'core:faculty_mentorship', 'fa-users', 'faculty_mentorship'))
+        if flags['show_student_credentials']:
+            links.append(
+                _make_link(
+                    request,
+                    'Student credentials',
+                    'core:faculty_student_credentials',
+                    'fa-key',
+                    'faculty_student_credentials',
+                    active_name_extra=(
+                        'faculty_student_credentials_change',
+                        'faculty_student_credentials_generate_one',
+                    ),
+                )
+            )
         if flags['show_mentorship'] and flags['show_sif']:
             links.append(
                 _make_link(
@@ -1275,14 +1479,24 @@ def sidebar_links(request):
         }
     if role == 'student':
         from core.views import get_student_user
-        from core.student_portal_views import student_portal_sif_available
+        from core.student_portal_views import student_portal_nav_flags
 
         links = [
             _make_link(request, 'Dashboard', 'core:student_dashboard', 'fa-tachometer-alt', 'student_dashboard'),
-            _make_link(request, 'Attendance Analytics', 'core:student_attendance_analytics', 'fa-chart-line', 'student_attendance_analytics'),
         ]
         student = get_student_user(request)
-        if student_portal_sif_available(student):
+        flags = student_portal_nav_flags(student)
+        if flags['show_attendance_analytics']:
+            links.append(
+                _make_link(
+                    request,
+                    'Attendance Analytics',
+                    'core:student_attendance_analytics',
+                    'fa-chart-line',
+                    'student_attendance_analytics',
+                )
+            )
+        if flags['show_sif']:
             links.append(
                 _make_link(
                     request,
@@ -1293,7 +1507,7 @@ def sidebar_links(request):
                     active_name_extra=('student_sif_full_view', 'student_sif_pdf'),
                 )
             )
-        if student and getattr(student, 'mentor_id', None):
+        if flags['show_mentorship']:
             links.append(
                 _make_link(
                     request,
@@ -1301,6 +1515,46 @@ def sidebar_links(request):
                     'core:student_mentorship',
                     'fa-user-tie',
                     'student_mentorship',
+                )
+            )
+        if flags['show_friends']:
+            links.append(
+                _make_link(
+                    request,
+                    'Friends Details',
+                    'core:student_friends_details',
+                    'fa-user-friends',
+                    'student_friends_details',
+                )
+            )
+        if flags['show_hostel']:
+            links.append(
+                _make_link(
+                    request,
+                    'Hostel Details',
+                    'core:student_hostel_details',
+                    'fa-home',
+                    'student_hostel_details',
+                )
+            )
+        if flags['show_scholarship']:
+            links.append(
+                _make_link(
+                    request,
+                    'Scholarship Details',
+                    'core:student_scholarship_details',
+                    'fa-hand-holding-usd',
+                    'student_scholarship_details',
+                )
+            )
+        if flags['show_cocurricular']:
+            links.append(
+                _make_link(
+                    request,
+                    'Co-curricular Activities',
+                    'core:student_cocurricular_details',
+                    'fa-trophy',
+                    'student_cocurricular_details',
                 )
             )
         return {

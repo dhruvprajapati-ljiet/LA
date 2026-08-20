@@ -1,0 +1,128 @@
+{% extends 'core/exam_portal_base.html' %}
+{% block title %}Paper solution — {{ phase.name }}{% endblock %}
+{% block content %}
+
+<div class="exam-portal-hero mb-4">
+    <div class="flex-grow-1">
+        <h1 class="page-title mb-2">Phase {{ phase.name }}</h1>
+        <p class="page-subtitle mb-0">Assign paper solution duties — choose a subject, then pick one or more faculty.</p>
+    </div>
+    <a href="{% url 'core:paper_solution_dashboard' %}" class="btn btn-outline-light btn-sm rounded-pill border-secondary flex-shrink-0">All phases</a>
+</div>
+
+{# ── Assign duty card ── #}
+<div class="exam-section-card mb-4 accent-solution exam-paper-accent">
+    <div class="card-header py-3 d-flex align-items-center gap-2">
+        <span class="duty-format-icon duty-format-icon--solution"><i class="fas fa-user-plus"></i></span>
+        <div>
+            <h6 class="mb-0 fw-semibold">Assign duty</h6>
+            <p class="small mb-0 mt-1 text-white-50">Select a subject from supervision duties, then choose one or more faculty members.</p>
+        </div>
+    </div>
+    <div class="card-body py-4">
+        <form method="post" action="{% url 'core:paper_solution_duty_add' phase.id %}">
+            {% csrf_token %}
+            <div class="row g-3 align-items-start">
+                <div class="col-lg-4 col-md-5">
+                    <label class="form-label small fw-semibold text-body-secondary"><i class="fas fa-book me-1"></i>Step 1 — Subject</label>
+                    <select name="subject_name" class="form-select form-control-app" required>
+                        <option value="">— Choose subject —</option>
+                        {% for sub in subject_choices %}
+                        <option value="{{ sub }}">{{ sub }}</option>
+                        {% endfor %}
+                    </select>
+                    {% if not subject_choices %}
+                    <p class="small text-warning mt-1 mb-0"><i class="fas fa-exclamation-triangle me-1"></i>No subjects found. Upload supervision duties first.</p>
+                    {% endif %}
+                </div>
+                <div class="col-lg-5 col-md-7">
+                    <label class="form-label small fw-semibold text-body-secondary"><i class="fas fa-users me-1"></i>Step 2 — Faculty (multiple)</label>
+                    <select name="faculty_ids" class="form-select form-control-app" multiple size="7" required>
+                        {% for f in faculty_choices %}
+                        <option value="{{ f.pk }}">{{ f.short_name }} — {{ f.full_name }}</option>
+                        {% endfor %}
+                    </select>
+                    <p class="small text-muted mb-0 mt-1"><i class="fas fa-info-circle me-1"></i>Hold <kbd>Ctrl</kbd> (or <kbd>⌘ Cmd</kbd>) to select multiple faculty.</p>
+                </div>
+                <div class="col-lg-2 col-md-8">
+                    <label class="form-label small fw-semibold text-body-secondary"><i class="fas fa-sticky-note me-1"></i>Notes <span class="fw-normal">(optional)</span></label>
+                    <input type="text" name="notes" class="form-control form-control-app" placeholder="Optional">
+                </div>
+                <div class="col-lg-1 col-md-4 d-flex align-items-end">
+                    <button type="submit" class="btn btn-primary-app w-100 rounded-3 fw-semibold py-2 shadow-sm"><i class="fas fa-plus me-1"></i>Assign</button>
+                </div>
+            </div>
+        </form>
+        <hr class="my-3 border-secondary border-opacity-25">
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <form method="post" action="{% url 'core:paper_solution_phase_clear' phase.id %}" class="m-0" onsubmit="return confirm('Clear all duties for phase {{ phase.name }}?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill">Clear all duties</button>
+            </form>
+            <a href="{% url 'core:paper_solution_dashboard' %}" class="btn btn-outline-secondary btn-sm rounded-pill">Back to dashboard</a>
+        </div>
+    </div>
+</div>
+
+{# ── Assigned duties table ── #}
+<div class="exam-section-card mb-4">
+    <div class="card-header py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h6 class="mb-0 fw-semibold"><i class="fas fa-clipboard-list me-2 text-secondary"></i>Assigned duties</h6>
+        {% if duties %}<span class="badge rounded-pill bg-secondary bg-opacity-25 text-dark border">{{ duties|length }} row(s)</span>{% endif %}
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 exam-table-theme">
+                <thead>
+                    <tr>
+                        <th>Subject</th>
+                        <th>Faculty</th>
+                        <th>Department</th>
+                        <th>Notes</th>
+                        <th class="text-end">Remove</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% regroup duties by subject_name as duties_by_subject %}
+                    {% for group in duties_by_subject %}
+                    <tr style="background:linear-gradient(90deg,#f1f5f9 0%,#f8fafc 100%);">
+                        <td colspan="5" class="py-2 px-3">
+                            <span class="fw-bold text-dark" style="font-size:.82rem;letter-spacing:.02em;">
+                                <i class="fas fa-book-open me-2 text-info"></i>{{ group.grouper|default:"— No subject —" }}
+                            </span>
+                            <span class="badge bg-secondary bg-opacity-25 text-secondary border ms-2" style="font-size:.72rem;">{{ group.list|length }} assigned</span>
+                        </td>
+                    </tr>
+                    {% for d in group.list %}
+                    <tr>
+                        <td class="text-muted small ps-4">—</td>
+                        <td>
+                            {% if d.faculty %}
+                            <span class="fac-short" title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>
+                            <span class="text-muted small ms-1">{{ d.faculty.full_name }}</span>
+                            {% else %}
+                            <span class="text-warning fw-semibold">{{ d.faculty_short_raw|default:"—" }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="small text-muted">{% if d.faculty and d.faculty.department %}{{ d.faculty.department.name }}{% else %}—{% endif %}</td>
+                        <td class="small text-muted">{{ d.notes|default:"—"|truncatechars:60 }}</td>
+                        <td class="text-end">
+                            <form method="post" action="{% url 'core:paper_solution_duty_delete' phase.id d.id %}" class="d-inline" onsubmit="return confirm('Remove this duty?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% empty %}
+                    <tr>
+                        <td colspan="5" class="text-center text-muted py-5">No duties assigned yet — use the form above.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+{% endblock %}

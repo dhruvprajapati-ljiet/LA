@@ -1,0 +1,113 @@
+{% if not dates %}
+<div class="alert alert-warning">HOD has not set the Non-teaching DR period yet.</div>
+{% else %}
+<form method="get" class="nt-card">
+    <div class="nt-head">
+        <span><i class="fas fa-calendar-day me-2"></i>Select date</span>
+        <span class="sub">{% if is_hod %}HOD: lock time does not apply to you{% else %}Lock {{ lock_label }}{% endif %}</span>
+    </div>
+    <div class="nt-body">
+        {% if scope %}{% include 'core/nt_dr/_scope_bar.html' %}{% endif %}
+        <div class="row g-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label nt">Date</label>
+                <select name="date" class="form-select" onchange="this.form.submit()">
+                    {% for d in dates %}
+                    <option value="{{ d|date:'Y-m-d' }}" {% if selected_date == d %}selected{% endif %}>{{ d|date:"l, d M Y" }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% if assigned_hod %}
+            <div class="col-md-8">
+                <div class="alert alert-info mb-0 py-2">
+                    <i class="fas fa-user-tie me-1"></i>Department HOD: <strong>{{ assigned_hod.full_name }}</strong> ({{ assigned_hod.short_name }}) — minus credits are attributed to this name.
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</form>
+
+<div class="nt-list-head">
+    <div>
+        <h2>Faculty Non-teaching DR</h2>
+        <p>{{ selected_date|date:"l, d M Y" }} · {{ rows|length }} faculty · tap a row to open full details</p>
+    </div>
+</div>
+
+{% for row in rows %}
+<article class="nt-fac-card" id="nt-fac-{{ forloop.counter }}">
+    <button type="button" class="nt-fac-summary nt-toggle-btn" data-detail-id="nt-detail-{{ forloop.counter }}" aria-expanded="false">
+        <span class="nt-fac-sr">{{ forloop.counter }}</span>
+        <span class="nt-fac-who">
+            <span class="nt-fac-name">{{ row.faculty.full_name }}</span>
+            <span class="nt-fac-meta">
+                <span class="nt-ini">{{ row.faculty.short_name }}</span>
+                {% if row.hod_attributed_plus and row.hod_attributed_plus > 0 %}
+                <span class="nt-chip nt-chip-plus">HOD +{{ row.hod_attributed_plus|floatformat:2 }}</span>
+                {% endif %}
+            </span>
+        </span>
+        <span class="nt-credit-grid">
+            <span class="nt-chip nt-chip-load{% if row.bd.load %} is-on{% endif %}">Load <b>{{ row.bd.load|default:0|floatformat:2 }}</b></span>
+            <span class="nt-chip nt-chip-parent{% if row.bd.parent %} is-on{% endif %}">Parent <b>{{ row.bd.parent|default:0|floatformat:2 }}</b></span>
+            <span class="nt-chip nt-chip-follow{% if row.bd.followup %} is-on{% endif %}">Follow up <b>{{ row.bd.followup|default:0|floatformat:2 }}</b></span>
+            <span class="nt-chip nt-chip-sif{% if row.bd.sif %} is-on{% endif %}">SIF / SIP <b>{{ row.bd.sif|default:0|floatformat:2 }}</b></span>
+            <span class="nt-chip nt-chip-ewh{% if row.bd.ewh %} is-on{% endif %}">Extra hrs <b>{{ row.bd.ewh|default:0|floatformat:2 }}</b></span>
+            <span class="nt-chip nt-chip-aoa{% if row.bd.aoa %} is-on{% endif %}">Other act. <b>{{ row.bd.aoa|default:0|floatformat:2 }}</b></span>
+            <span class="nt-chip nt-chip-hod{% if row.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ row.bd.hod_credit|default:0|floatformat:2 }}</b></span>
+            {% if row.entry and row.entry.hod_leave_taken %}
+            <span class="nt-chip nt-chip-leave is-on">Leave <b>{{ row.entry.hod_leave_taken }}{% if row.entry.hod_leave_credit %} ({{ row.entry.hod_leave_credit }}){% endif %}</b></span>
+            {% endif %}
+        </span>
+        <span class="nt-fac-total">
+            <span class="nt-fac-total-lbl">Total NT</span>
+            <span class="nt-fac-total-val">{{ row.total_with_hod|floatformat:2 }}</span>
+        </span>
+        <span class="nt-fac-arrow"><i class="fas fa-chevron-down"></i></span>
+    </button>
+    {% if is_hod %}
+    <div class="nt-fac-actions">
+        <a class="btn btn-primary" href="{% url 'core:hod_nt_dr_hod_section' %}?faculty_id={{ row.faculty.pk }}&date={{ selected_date|date:'Y-m-d' }}{% if scope and scope.selected_department_id and scope.selected_department_id != 'all' %}&department_id={{ scope.selected_department_id }}{% endif %}">HOD</a>
+        <a class="btn btn-outline-primary" href="{% url 'core:hod_nt_dr_edit_faculty' %}?faculty_id={{ row.faculty.pk }}&date={{ selected_date|date:'Y-m-d' }}{% if scope and scope.selected_department_id and scope.selected_department_id != 'all' %}&department_id={{ scope.selected_department_id }}{% endif %}">Edit</a>
+        {% if row.entry %}
+        <form method="post" action="{% url 'core:hod_nt_dr_delete_entry' %}" class="d-inline" onsubmit="return confirm('Delete this faculty DR row?');">
+            {% csrf_token %}
+            <input type="hidden" name="faculty_id" value="{{ row.faculty.pk }}">
+            <input type="hidden" name="report_date" value="{{ selected_date|date:'Y-m-d' }}">
+            {% if scope and scope.selected_department_id and scope.selected_department_id != 'all' %}
+            <input type="hidden" name="department_id" value="{{ scope.selected_department_id }}">
+            {% endif %}
+            <button type="submit" class="btn btn-outline-danger">Delete</button>
+        </form>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% include 'core/nt_dr/_row_expand.html' %}
+</article>
+{% empty %}
+<div class="nt-empty">No faculty found for this department.</div>
+{% endfor %}
+
+<script>
+(function () {
+    document.querySelectorAll('.nt-fac-card > .nt-toggle-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var card = btn.closest('.nt-fac-card');
+            var detailId = btn.getAttribute('data-detail-id');
+            var detail = document.getElementById(detailId);
+            if (!detail) return;
+            var opening = detail.classList.contains('d-none');
+            detail.classList.toggle('d-none', !opening);
+            btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+            card.classList.toggle('is-open', opening);
+            var icon = btn.querySelector('.nt-fac-arrow i');
+            if (icon) {
+                icon.classList.toggle('fa-chevron-down', !opening);
+                icon.classList.toggle('fa-chevron-up', opening);
+            }
+        });
+    });
+})();
+</script>
+{% endif %}

@@ -16,7 +16,8 @@
        class="btn btn-success btn-sm rounded-pill"><i class="fas fa-file-excel me-1"></i>Export Excel</a>
 </div>
 
-<div class="card card-app mb-4">
+<div class="card exam-section-card mb-4">
+    <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fas fa-filter me-2"></i>Filter</h5></div>
     <div class="card-body">
         <form method="get" class="row g-3 align-items-end">
             <div class="col-md-3">
@@ -27,10 +28,10 @@
                 <label class="form-label small">To</label>
                 <input type="date" name="date_to" class="form-control form-control-app" value="{{ date_to|date:'Y-m-d' }}">
             </div>
-            {% if institute_scope %}
-            <div class="col-md-4">
-                <label class="form-label small">Department (faculty home)</label>
-                <select name="department_id" class="form-select form-select-app">
+            {% if dept_choices %}
+            <div class="col-12 col-md-4">
+                <label class="form-label fw-semibold">Department</label>
+                <select name="department_id" class="form-select form-select-app" onchange="this.form.submit()">
                     <option value="">All departments</option>
                     {% for d in dept_choices %}
                     <option value="{{ d.pk }}" {% if department_id == d.pk %}selected{% endif %}>{{ d.name }}</option>
@@ -83,6 +84,7 @@
                     <tr>
                         <th></th>
                         <th>Faculty</th>
+                        <th>Short name</th>
                         <th>Dept</th>
                         <th class="text-end small">Paper checking<br>count</th>
                         <th class="text-end small">Paper checking<br>credit</th>
@@ -93,6 +95,9 @@
                         <th class="text-end small">No. paper<br>setting</th>
                         <th class="text-end small">Paper setting<br>credit</th>
                         <th class="text-end small">Paper setting<br>rupees ₹</th>
+                        <th class="text-end small">No. paper<br>solution</th>
+                        <th class="text-end small">Paper solution<br>credit</th>
+                        <th class="text-end small">Paper solution<br>rupees ₹</th>
                         <th class="text-end small">Total<br>credit</th>
                         <th class="text-end small">Total<br>rupees ₹</th>
                     </tr>
@@ -104,7 +109,8 @@
                         <td class="text-center">
                             <button class="btn btn-sm btn-outline-secondary collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#fac-detail-{{ f.pk }}" aria-expanded="false" aria-controls="fac-detail-{{ f.pk }}">▾</button>
                         </td>
-                        <td class="fw-semibold">{{ f.full_name }} <span class="text-muted small">({{ f.short_name }})</span></td>
+                        <td class="fw-semibold">{{ f.full_name }}</td>
+                        <td class="fw-semibold">{{ f.short_name }}</td>
                         <td class="small">{% if f.department %}{{ f.department.name }}{% else %}—{% endif %}</td>
                         <td class="text-end">{{ row.paper_n }}</td>
                         <td class="text-end">{{ row.paper_credits|floatformat:2 }}</td>
@@ -115,11 +121,14 @@
                         <td class="text-end">{{ row.setting_n }}</td>
                         <td class="text-end">{{ row.setting_credits|floatformat:2 }}</td>
                         <td class="text-end">{{ row.setting_rem|floatformat:2 }}</td>
+                        <td class="text-end">{{ row.solution_n }}</td>
+                        <td class="text-end">{{ row.solution_credits|floatformat:2 }}</td>
+                        <td class="text-end">{{ row.solution_rem|floatformat:2 }}</td>
                         <td class="text-end fw-semibold">{{ row.total_credits|floatformat:2 }}</td>
                         <td class="text-end fw-bold">{{ row.total_rem|floatformat:2 }}</td>
                     </tr>
                     <tr class="bg-light">
-                        <td colspan="14" class="p-0 border-0">
+                        <td colspan="18" class="p-0 border-0">
                             <div class="collapse px-3 py-3" id="fac-detail-{{ f.pk }}">
                             <div class="row g-3">
                                 <div class="col-lg-4">

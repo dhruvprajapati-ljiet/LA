@@ -65,6 +65,8 @@
     .fac-credit-tile.tile-paper .tile-value { color: #059669; }
     .fac-credit-tile.tile-sup .tile-value { color: #2563eb; }
     .fac-credit-tile.tile-setting .tile-value { color: #d97706; }
+    .fac-credit-tile.tile-solution .tile-value { color: #0891b2; }
+    .exam-paper-accent.solution { border-top: 4px solid #0891b2; }
     .fac-credit-tile .tile-hint { font-size: 0.72rem; color: #94a3b8; margin-top: 0.2rem; }
     .fac-credits-section {
         border-radius: 18px;
@@ -155,6 +157,13 @@
                                 <div class="tile-hint">{{ summary_setting_rem|floatformat:2 }} ₹</div>
                             </div>
                         </div>
+                        <div class="col-md-4">
+                            <div class="fac-credit-tile tile-solution">
+                                <div class="tile-label">Paper solution</div>
+                                <div class="tile-value">{{ summary_solution_credits|floatformat:2 }}</div>
+                                <div class="tile-hint">{{ summary_solution_rem|floatformat:2 }} ₹</div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -177,12 +186,9 @@
                             <option value="{{ ph.pk }}" {% if selected_paper_phase_id == ph.pk %}selected{% endif %}>{{ ph.name }}</option>
                             {% endfor %}
                         </select>
-                        {% if selected_sup_phase_id %}
-                        <input type="hidden" name="sup_phase_id" value="{{ selected_sup_phase_id }}">
-                        {% endif %}
-                        {% if selected_setting_phase_id %}
-                        <input type="hidden" name="setting_phase_id" value="{{ selected_setting_phase_id }}">
-                        {% endif %}
+                        {% if selected_sup_phase_id %}<input type="hidden" name="sup_phase_id" value="{{ selected_sup_phase_id }}">{% endif %}
+                        {% if selected_setting_phase_id %}<input type="hidden" name="setting_phase_id" value="{{ selected_setting_phase_id }}">{% endif %}
+                        {% if selected_solution_phase_id %}<input type="hidden" name="solution_phase_id" value="{{ selected_solution_phase_id }}">{% endif %}
                     </form>
                     {% if selected_paper_phase_id %}
                     <p class="section-total text-success mb-0">{{ paper_total_credits|floatformat:2 }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
@@ -238,12 +244,9 @@
                             <option value="{{ ph.pk }}" {% if selected_sup_phase_id == ph.pk %}selected{% endif %}>{{ ph.name }}</option>
                             {% endfor %}
                         </select>
-                        {% if selected_paper_phase_id %}
-                        <input type="hidden" name="paper_phase_id" value="{{ selected_paper_phase_id }}">
-                        {% endif %}
-                        {% if selected_setting_phase_id %}
-                        <input type="hidden" name="setting_phase_id" value="{{ selected_setting_phase_id }}">
-                        {% endif %}
+                        {% if selected_paper_phase_id %}<input type="hidden" name="paper_phase_id" value="{{ selected_paper_phase_id }}">{% endif %}
+                        {% if selected_setting_phase_id %}<input type="hidden" name="setting_phase_id" value="{{ selected_setting_phase_id }}">{% endif %}
+                        {% if selected_solution_phase_id %}<input type="hidden" name="solution_phase_id" value="{{ selected_solution_phase_id }}">{% endif %}
                     </form>
                     {% if selected_sup_phase_id %}
                     <p class="section-total text-primary mb-0">{{ sup_credit_total|floatformat:2 }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
@@ -305,12 +308,9 @@
                             <option value="{{ ph.pk }}" {% if selected_setting_phase_id == ph.pk %}selected{% endif %}>{{ ph.name }}</option>
                             {% endfor %}
                         </select>
-                        {% if selected_paper_phase_id %}
-                        <input type="hidden" name="paper_phase_id" value="{{ selected_paper_phase_id }}">
-                        {% endif %}
-                        {% if selected_sup_phase_id %}
-                        <input type="hidden" name="sup_phase_id" value="{{ selected_sup_phase_id }}">
-                        {% endif %}
+                        {% if selected_paper_phase_id %}<input type="hidden" name="paper_phase_id" value="{{ selected_paper_phase_id }}">{% endif %}
+                        {% if selected_sup_phase_id %}<input type="hidden" name="sup_phase_id" value="{{ selected_sup_phase_id }}">{% endif %}
+                        {% if selected_solution_phase_id %}<input type="hidden" name="solution_phase_id" value="{{ selected_solution_phase_id }}">{% endif %}
                     </form>
                     {% if selected_setting_phase_id %}
                     <p class="section-total mb-0" style="color:#d97706;">{{ setting_total_credits|floatformat:2 }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
@@ -353,6 +353,71 @@
                     {% endif %}
                     {% endif %}
                     <p class="fac-credits-note mb-0">Credits follow subject and phase-bucket rules after coordinator approval.</p>
+                </div>
+            </div>
+        </div>
+
+        {# ── Paper solution ── #}
+        <div class="col-12 col-lg-4 d-flex">
+            <div class="card fac-credits-section exam-paper-accent solution w-100">
+                <div class="card-header card-header-slate py-3">
+                    <h2 class="h6 mb-0"><i class="fas fa-lightbulb me-2" style="color:#22d3ee;"></i>Paper solution</h2>
+                    <span class="small opacity-75 fw-normal">Approved credits &amp; ₹</span>
+                </div>
+                <div class="card-body pt-3">
+                    <form method="get" class="mb-3">
+                        <label class="form-label small text-muted mb-1">Paper solution phase</label>
+                        <select name="solution_phase_id" class="form-select form-select-app" onchange="this.form.submit()">
+                            <option value="">— Choose phase —</option>
+                            {% for ph in solution_phases %}
+                            <option value="{{ ph.pk }}" {% if selected_solution_phase_id == ph.pk %}selected{% endif %}>{{ ph.name }}</option>
+                            {% endfor %}
+                        </select>
+                        {% if selected_paper_phase_id %}<input type="hidden" name="paper_phase_id" value="{{ selected_paper_phase_id }}">{% endif %}
+                        {% if selected_sup_phase_id %}<input type="hidden" name="sup_phase_id" value="{{ selected_sup_phase_id }}">{% endif %}
+                        {% if selected_setting_phase_id %}<input type="hidden" name="setting_phase_id" value="{{ selected_setting_phase_id }}">{% endif %}
+                    </form>
+                    {% if selected_solution_phase_id %}
+                    <p class="section-total mb-0" style="color:#0891b2;">{{ solution_total_credits|floatformat:2 }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
+                    <p class="small text-muted mb-2">{{ solution_total_rem|floatformat:2 }} ₹</p>
+                    {% if solution_approved_rows %}
+                    <div class="table-responsive table-wrap">
+                        <table class="table table-sm exam-table-theme mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Subject</th>
+                                    <th>Phase</th>
+                                    <th>Approved</th>
+                                    <th class="text-end">Credit</th>
+                                    <th class="text-end">₹</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in solution_approved_rows %}
+                                {% with r=row.req %}
+                                <tr>
+                                    <td class="fw-medium">{{ r.duty.subject_name|default:"—" }}</td>
+                                    <td class="small text-muted">{{ r.duty.phase.name|default:"—" }}</td>
+                                    <td class="small text-muted text-nowrap">{% if r.decided_at %}{{ r.decided_at|date:"M j, Y" }}{% else %}—{% endif %}</td>
+                                    <td class="text-end fw-semibold text-nowrap">{{ row.credit|floatformat:2 }}</td>
+                                    <td class="text-end text-nowrap">{{ row.rem|floatformat:2 }}</td>
+                                </tr>
+                                {% endwith %}
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="text-muted small mb-0 py-2">No approved paper-solution rows in this phase.</p>
+                    {% endif %}
+                    {% else %}
+                    {% if solution_phases %}
+                    <p class="text-muted small mb-0 py-2">Select a phase where you have paper-solution duties.</p>
+                    {% else %}
+                    <p class="text-muted small mb-0 py-2">No paper-solution assignments yet.</p>
+                    {% endif %}
+                    {% endif %}
+                    <p class="fac-credits-note mb-0">Credits follow phase-bucket rules (T1–T3 = 0.5, SEE = 1.0) after coordinator approval.</p>
                 </div>
             </div>
         </div>

@@ -1,0 +1,214 @@
+{% extends 'core/exam_portal_base.html' %}
+{% block title %}All duties — {{ subunit }}{% endblock %}
+{% block content %}
+<div class="duties-page">
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1" style="min-width: min(100%, 280px);">
+        <p class="mb-2">
+            <span class="ea-badge-dept text-uppercase">{{ subunit }}</span>
+            <span class="ea-badge-dept ms-1">{{ profile.department.name }}</span>
+        </p>
+        <h1 class="page-title">All duties — date wise</h1>
+        <p class="page-subtitle mb-0">
+            Each exam date is its own boxed section. Jump by date chips, then read slots, open, and done at a glance.
+        </p>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-start">
+        <a href="{% url 'core:dept_exam_dashboard' %}" class="btn btn-outline-light btn-sm rounded-pill px-3 border-secondary"><i class="fas fa-layer-group me-1"></i>Sub-unit home</a>
+        <a href="{% url 'core:dept_exam_dr_report_excel' %}" class="btn btn-primary-app btn-sm rounded-pill px-3"><i class="fas fa-file-excel me-1"></i>Supervision DR</a>
+    </div>
+</div>
+
+{% include 'core/exam_dept/_semester_context_switcher.html' with profiles=coord_child_profiles active_profile=profile post_url='core:dept_exam_child_select_context' %}
+
+{% if sup_phases %}
+<div class="card exam-section-card accent-supervision mb-4">
+    <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fas fa-layer-group me-2"></i>Supervision phases</h5></div>
+    <div class="card-body">
+        <div class="phase-board">
+            <a class="phase-tile{% if not selected_sup_phase_id %} is-checking{% endif %}" href="{% url 'core:dept_exam_child_duties' %}">
+                <div class="phase-kicker">Filter</div>
+                <div class="phase-name" style="font-size:1.35rem;">All</div>
+                <div class="phase-action">Every phase</div>
+            </a>
+            {% for p in sup_phases %}
+            <a class="phase-tile{% if selected_sup_phase_id == p.pk %} is-checking{% endif %}" href="?sup_phase_id={{ p.pk }}{% if status_filter %}&status={{ status_filter }}{% endif %}{% if search_q %}&q={{ search_q|urlencode }}{% endif %}">
+                <div class="phase-kicker">Supervision</div>
+                <div class="phase-name">{{ p.name }}</div>
+                <div class="phase-action">{% if selected_sup_phase_id == p.pk %}Selected{% else %}Filter →{% endif %}</div>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="card duty-stat-card stat-slots"><div class="card-body py-3">
+            <div class="stat-label">Slots</div>
+            <div class="stat-value" style="color:#1d4ed8;">{{ duty_stats.total }}</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card duty-stat-card stat-open"><div class="card-body py-3">
+            <div class="stat-label">Open</div>
+            <div class="stat-value" style="color:#d97706;">{{ duty_stats.open }}</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card duty-stat-card stat-done"><div class="card-body py-3">
+            <div class="stat-label">Done</div>
+            <div class="stat-value" style="color:#059669;">{{ duty_stats.done }}</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card duty-stat-card stat-dates"><div class="card-body py-3">
+            <div class="stat-label">Exam dates</div>
+            <div class="stat-value" style="color:#6d28d9;">{{ duty_stats.dates }}</div>
+        </div></div>
+    </div>
+</div>
+
+<div class="card exam-section-card boxed-card accent-filter mb-4">
+    <div class="card-header">
+        <h5 class="mb-0 fw-semibold"><i class="fas fa-filter me-2"></i>Find a slot</h5>
+    </div>
+    <div class="card-body">
+        <form method="get" class="row g-3 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small text-muted">Phase</label>
+                <select name="sup_phase_id" class="form-select form-select-app">
+                    <option value="">All phases</option>
+                    {% for p in sup_phases %}
+                    <option value="{{ p.pk }}" {% if selected_sup_phase_id == p.pk %}selected{% endif %}>{{ p.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small text-muted">Status</label>
+                <select name="status" class="form-select form-select-app">
+                    <option value="" {% if not status_filter %}selected{% endif %}>All</option>
+                    <option value="open" {% if status_filter == 'open' %}selected{% endif %}>Open</option>
+                    <option value="done" {% if status_filter == 'done' %}selected{% endif %}>Done</option>
+                    <option value="proxy" {% if status_filter == 'proxy' %}selected{% endif %}>Proxy only</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small text-muted">Faculty / subject / room</label>
+                <input type="search" name="q" value="{{ search_q }}" class="form-control form-select-app" placeholder="Search name or subject">
+            </div>
+            <div class="col-md-2 d-flex flex-wrap gap-2">
+                <button type="submit" class="btn btn-primary-app">Apply</button>
+                <a href="{% url 'core:dept_exam_child_duties' %}" class="btn btn-outline-secondary">Reset</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card exam-section-card boxed-card accent-proxy mb-4">
+    <div class="card-header">
+        <h5 class="mb-0 fw-semibold"><i class="fas fa-people-arrows me-2"></i>Need a proxy?</h5>
+    </div>
+    <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <p class="small text-muted mb-0">Supervision, paper checking, and paper showing proxies are under <strong>Proxy adjustment</strong> in the sidebar.</p>
+        <a href="{% url 'core:dept_exam_proxy_supervision_page' %}" class="btn btn-primary-app btn-sm">Supervision adjustment</a>
+    </div>
+</div>
+
+{% if all_date_groups %}
+<div class="duty-date-nav">
+    <div class="small fw-semibold text-secondary mb-2"><i class="fas fa-calendar-days me-1"></i>Jump to date</div>
+    <div class="d-flex flex-wrap gap-2">
+        {% for g in all_date_groups %}
+        <a class="duty-date-chip" href="#{{ g.anchor }}" data-date-iso="{{ g.date|date:'Y-m-d' }}">
+            {{ g.date|date:"D, d M" }}
+            <span class="badge">{{ g.total }}</span>
+        </a>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{% for g in duty_date_groups %}
+<section class="duty-date-section" id="{{ g.anchor }}" data-date-iso="{{ g.date|date:'Y-m-d' }}">
+    <div class="duty-date-banner">
+        <div>
+            <h2><i class="fas fa-calendar-day me-2"></i>{{ g.date|date:"l, d F Y" }}</h2>
+            <p class="mb-0 small" style="color:#bfdbfe;">{{ g.total }} slot{{ g.total|pluralize }} · {{ g.open }} open · {{ g.done }} done{% if g.proxy_n %} · {{ g.proxy_n }} proxy{% endif %}</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <span class="badge rounded-pill text-bg-light text-dark border">{{ g.total }} slots</span>
+            <span class="badge rounded-pill text-bg-warning text-dark">{{ g.open }} open</span>
+            <span class="badge rounded-pill text-bg-success">{{ g.done }} done</span>
+        </div>
+    </div>
+    {% for slot in g.slots %}
+    <div class="duty-slot-box">
+        <div class="duty-slot-label"><i class="fas fa-clock me-1"></i>{{ slot.time }}</div>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 exam-table-theme">
+                <thead>
+                    <tr>
+                        <th>Phase</th>
+                        <th>Faculty (current)</th>
+                        <th>Original</th>
+                        <th>Proxy</th>
+                        <th>Status</th>
+                        <th>Room/Block</th>
+                        <th>Completed at</th>
+                        <th>Subject</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for d in slot.duties %}
+                    <tr class="{% if d.completion_status == 'completed' %}row-done{% elif d.is_proxy %}row-proxy{% else %}row-open{% endif %}">
+                        <td>{{ d.phase.name }}</td>
+                        <td>{% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>{% else %}{{ d.faculty_short_raw|default:d.faculty_name_raw }}{% endif %}</td>
+                        <td>{% if d.original_faculty %}<span title="{{ d.original_faculty.full_name }}">{{ d.original_faculty.short_name }}</span>{% else %}—{% endif %}</td>
+                        <td>{% if d.is_proxy %}<span class="badge text-bg-warning text-dark">Proxy</span>{% else %}—{% endif %}</td>
+                        <td>{% if d.completion_status == 'completed' %}<span class="badge text-bg-success">Done</span>{% else %}<span class="badge text-bg-secondary">Open</span>{% endif %}</td>
+                        <td>{% if d.completion_status == 'completed' %}R {{ d.room_no }} · B {{ d.block_no }}{% else %}—{% endif %}</td>
+                        <td class="small">{% if d.completion_status == 'completed' and d.completed_at %}{{ d.completed_at|date:"d M Y, g:i A" }}{% else %}—{% endif %}</td>
+                        <td>{{ d.subject_name }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endfor %}
+    <div class="pb-3"></div>
+</section>
+{% empty %}
+<div class="card exam-section-card boxed-card">
+    <div class="card-body text-center text-muted py-5">
+        No duties match these filters for {{ subunit }}. Parent coordinator must upload a supervision sheet if the list is empty.
+    </div>
+</div>
+{% endfor %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    function markActiveDate() {
+        var hash = (window.location.hash || '').replace('#', '');
+        document.querySelectorAll('.duty-date-chip.is-active, .duty-date-section.is-focus').forEach(function (el) {
+            el.classList.remove('is-active', 'is-focus');
+        });
+        if (!hash) return;
+        var section = document.getElementById(hash);
+        if (section) section.classList.add('is-focus');
+        var iso = hash.replace(/^date-/, '');
+        document.querySelectorAll('[data-date-iso="' + iso + '"]').forEach(function (el) {
+            el.classList.add('is-active');
+            if (el.classList.contains('duty-date-chip')) el.classList.add('is-active');
+        });
+    }
+    window.addEventListener('hashchange', markActiveDate);
+    markActiveDate();
+})();
+</script>
+{% endblock %}

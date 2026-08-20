@@ -40,6 +40,22 @@ def division_codes_equivalent(a: str, b: str) -> bool:
     return bool(set(division_code_variants(a)) & set(division_code_variants(b)))
 
 
+def department_name_matches_division(dept_name: str, code: str) -> bool:
+    """Match attendance dept names like SY_1(ODD 2026) to sub-unit / sheet codes (SY_1, SY1)."""
+    if not (dept_name or '').strip() or not (code or '').strip():
+        return False
+    if division_codes_equivalent(dept_name, code):
+        return True
+    head = str(dept_name).split('(')[0].strip()
+    return bool(head) and division_codes_equivalent(head, code)
+
+
+def department_stream_key(name: str) -> str:
+    """Stable stream token: SY_1(ODD 2026) and SY_1 both become SY_1."""
+    head = str(name or '').split('(')[0].strip()
+    return canonical_division_code(head) or head.upper().replace(' ', '_')
+
+
 def division_code_match_q(subunit_or_cell_code: str) -> Q:
     variants = division_code_variants(subunit_or_cell_code)
     if not variants:
@@ -123,3 +139,53 @@ def duty_visible_to_subunit(prof: DepartmentExamProfile, duty) -> bool:
     if prof.department_id and duty.phase.department_id == prof.department_id:
         return True
     return False
+
+
+def group_supervision_duties_by_date(duties: list) -> list[dict]:
+    """Group duty rows by date, then time slot, with open/done counts."""
+    from collections import OrderedDict
+
+    from core.models import SupervisionDuty
+
+    by_date: OrderedDict = OrderedDict()
+    for d in duties:
+        key = d.supervision_date
+        if key not in by_date:
+            by_date[key] = []
+        by_date[key].append(d)
+    groups = []
+    for date, items in by_date.items():
+        open_n = sum(1 for d in items if d.completion_status != SupervisionDuty.COMPLETED)
+        done_n = len(items) - open_n
+        proxy_n = sum(1 for d in items if d.is_proxy)
+        slots: OrderedDict = OrderedDict()
+        for d in items:
+            sk = (d.time_slot or '').strip() or '—'
+            slots.setdefault(sk, []).append(d)
+        groups.append(
+            {
+                'date': date,
+                'anchor': f'date-{date.isoformat()}' if date else 'date-unknown',
+                'duties': items,
+                'slots': [{'time': t, 'duties': rows} for t, rows in slots.items()],
+                'total': len(items),
+                'open': open_n,
+                'done': done_n,
+                'proxy_n': proxy_n,
+            }
+        )
+    return groups
+
+
+def subunit_duty_date_list(prof: DepartmentExamProfile) -> list:
+    """Distinct supervision dates for sidebar jump links."""
+    from core.models import SupervisionDuty
+
+    if not prof:
+        return []
+    return list(
+        SupervisionDuty.objects.filter(subunit_supervision_duty_filter_q(prof))
+        .order_by('supervision_date')
+        .values_list('supervision_date', flat=True)
+        .distinct()
+    )

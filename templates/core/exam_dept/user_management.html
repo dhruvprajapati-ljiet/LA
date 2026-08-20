@@ -1,0 +1,102 @@
+{% extends 'core/exam_portal_base.html' %}
+{% block title %}User Management — {{ user.username }}{% endblock %}
+{% block content %}
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1" style="min-width: min(100%, 280px);">
+        <p class="mb-2"><span class="ea-badge-dept">{% if is_hub %}Institute coordinator{% else %}{{ profile.department.name }}{% endif %}</span></p>
+        <h1 class="page-title">User Management</h1>
+        <p class="page-subtitle mb-0">
+            Create and edit <strong>sub-unit logins</strong> (SY_1, FY_1…). Download the institute daily DR from this page.
+        </p>
+    </div>
+    <a href="{% url 'core:dept_exam_dashboard' %}" class="btn btn-outline-light btn-sm border-secondary">Back to supervision</a>
+</div>
+
+{% include 'core/exam_dept/_semester_context_switcher.html' with profiles=coord_parent_profiles active_profile=profile post_url='core:dept_exam_select_context' %}
+
+<div class="card exam-section-card mb-4">
+    <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fas fa-cubes me-2"></i>Sub-unit logins</h5></div>
+    <div class="card-body">
+        <p class="mb-3">Codes must match Excel duty cells (<code>SY_1</code>, <code>FY_1</code>, …). Department list is this working semester only.</p>
+        <form method="post" action="{% url 'core:dept_exam_child_create' %}" class="row g-3 align-items-end mb-4">
+            {% csrf_token %}
+            <div class="col-md-3">
+                <label class="form-label fw-semibold">Username</label>
+                <input type="text" name="username" class="form-control form-control-app" required autocomplete="off">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label fw-semibold">Password</label>
+                <input type="password" name="password" class="form-control form-control-app" required>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label fw-semibold">Sub-unit code</label>
+                <input type="text" name="subunit_code" class="form-control form-control-app" placeholder="SY_1" required>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">Attendance department</label>
+                <select name="department_id" class="form-select form-select-app" required>
+                    {% for d in all_departments %}
+                    <option value="{{ d.pk }}" {% if not is_hub and profile.department_id == d.pk %}selected{% endif %}>{{ d.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12">
+                <button type="submit" class="btn btn-primary-app">Create sub-unit login</button>
+            </div>
+        </form>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 exam-table-theme">
+                <thead><tr><th>Code</th><th>Username</th><th>Department</th><th class="text-end">Actions</th></tr></thead>
+                <tbody>
+                    {% for ch in children %}
+                    <tr>
+                        <td><code>{{ ch.subunit_code }}</code></td>
+                        <td class="fw-semibold">{{ ch.user.username }}</td>
+                        <td>{{ ch.department.name }}</td>
+                        <td class="text-end text-nowrap">
+                            <a href="{% url 'core:dept_exam_child_edit' ch.pk %}" class="btn btn-sm btn-outline-primary">Edit</a>
+                            <form method="post" action="{% url 'core:dept_exam_child_delete' ch.pk %}" class="d-inline" onsubmit="return confirm('Delete this sub-unit login?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="4" class="text-center text-secondary py-4">No sub-unit logins yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+{% if is_hub %}
+<div class="card exam-section-card mb-4">
+    <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fas fa-id-badge me-2"></i>Department logins</h5></div>
+    <div class="card-body">
+        <p class="mb-3">Single-department coordinator accounts are created from the <strong>Exam section</strong> portal.</p>
+        <ul class="list-unstyled mb-0">
+            {% for d in delegates %}
+            <li class="py-1 border-bottom"><strong>{{ d.user.username }}</strong> — {{ d.department.name }}</li>
+            {% empty %}
+            <li class="text-secondary">None yet.</li>
+            {% endfor %}
+        </ul>
+    </div>
+</div>
+{% endif %}
+
+<div class="card exam-section-card mb-4">
+    <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fa-solid fa-file-excel me-2"></i>Institute daily DR (exam.xlsx)</h5></div>
+    <div class="card-body">
+        {% if is_hub %}
+        <p class="mb-3">Workbook lists faculty in this working semester. Only this hub’s completed supervision and approved paper credits are filled.</p>
+        {% else %}
+        <p class="mb-3">Official DR layout for <strong>{{ profile.department.name }}</strong> faculty. Pick From / To; empty days are skipped.</p>
+        {% endif %}
+        {% include 'core/exam_paper/_dr_date_range_form.html' with dr_url='core:dept_exam_daily_dr_excel' %}
+        <hr class="my-4">
+        <a href="{% url 'core:dept_exam_dr_report_excel' %}" class="btn btn-outline-primary"><i class="fas fa-file-excel me-1"></i> Supervision DR (all divisions)</a>
+    </div>
+</div>
+{% endblock %}

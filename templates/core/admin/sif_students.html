@@ -11,7 +11,28 @@
             <p class="page-subtitle mb-0">Open or download SIF for any student in your scope (same editor as faculty mentorship).</p>
         </div>
     </div>
-    <div class="d-flex flex-wrap gap-2">
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <a href="{% url 'core:admin_sif_students_excel' %}{% if sif_excel_query %}?{{ sif_excel_query }}{% endif %}"
+           class="btn btn-outline-light btn-sm fw-semibold report-export-busy"
+           title="Mentored students only. Pages 1–4 use live SIF (updates when mentor saves)."
+           data-report-export-title="Building Excel file…"
+           data-report-export-detail="Preparing SIF pages 1–4 for mentored students in your scope. Please keep this tab open until the download starts.">
+            <i class="fas fa-file-excel me-1"></i>Download Excel
+        </a>
+        <a href="{% url 'core:admin_sif_students_extra_information_excel' %}{% if sif_excel_query %}?{{ sif_excel_query }}{% endif %}"
+           class="btn btn-outline-light btn-sm fw-semibold report-export-busy"
+           title="Live pages 1–4 fields + Page 6 from linked admission draft when available."
+           data-report-export-title="Building extra information Excel…"
+           data-report-export-detail="Preparing extra information for mentored students. Please keep this tab open until the download starts.">
+            <i class="fas fa-table me-1"></i>Extra information Excel
+        </a>
+        <a href="{% url 'core:admin_sif_students_erp_excel' %}{% if sif_excel_query %}?{{ sif_excel_query }}{% endif %}"
+           class="btn btn-outline-light btn-sm fw-semibold report-export-busy"
+           title="ERP format from live R-SIF (pages 1–4) + E-SIF (extra information)."
+           data-report-export-title="Building ERP Excel…"
+           data-report-export-detail="Preparing ERP export for mentored students. Please keep this tab open until the download starts.">
+            <i class="fas fa-file-excel me-1"></i>ERP Excel
+        </a>
         <a href="{% url 'core:admin_sif_bulk_import' %}" class="btn btn-outline-light btn-sm fw-semibold">Bulk import</a>
         <a href="{% url 'core:admin_dashboard' %}" class="btn btn-light btn-sm fw-semibold">Dashboard</a>
     </div>
@@ -158,5 +179,6 @@
     </div>
 </div>
 {% include 'core/admin/includes/sif_long_operation_overlay.html' with sif_long_op_wrapper_id='sif-students-admin-root' %}
+{% include 'core/admin/includes/report_export_busy_overlay.html' %}
 </div>
 {% endblock %}

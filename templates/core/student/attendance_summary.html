@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}My Attendance - LJIET_Attendance{% endblock %}
+{% block body_class %}student-portal-page{% endblock %}
 {% block content %}
 <style>
 .my-att-hero { background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%); border-radius: 16px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; color: #fff; box-shadow: 0 10px 40px rgba(15, 23, 42, 0.25); }
@@ -24,6 +25,26 @@
 .my-att-pct.warn { background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%); color: #b45309; }
 .my-att-pct.low { background: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%); color: #dc2626; }
 .my-att-pct .tip { font-size: 0.8rem; margin-top: 0.5rem; margin-bottom: 0; opacity: 0.95; }
+
+@media (max-width: 575.98px) {
+    .my-att-hero {
+        padding: 1rem 1.1rem;
+        border-radius: 14px;
+        flex-direction: column;
+        align-items: stretch !important;
+    }
+    .my-att-hero .hero-logo { height: 36px; }
+    .my-att-hero .page-title { font-size: 1.2rem !important; word-break: break-word; }
+    .my-att-hero .btn {
+        width: 100%;
+        min-height: 2.75rem;
+        justify-content: center;
+    }
+    .my-att-card { max-width: 100%; }
+    .my-att-card .card-body { padding: 1.1rem; }
+    .my-att-stat .stat-value { font-size: 1.5rem; }
+    .my-att-pct .stat-value { font-size: 1.75rem; }
+}
 </style>
 
 <div class="my-att-hero d-flex flex-wrap justify-content-between align-items-center gap-3">

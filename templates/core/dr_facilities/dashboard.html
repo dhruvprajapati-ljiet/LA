@@ -1,130 +1,129 @@
 {% extends 'core/exam_portal_base.html' %}
 {% block title %}DR facilities — supervision{% endblock %}
 {% block content %}
-<div class="exam-portal-hero mb-4 d-flex flex-wrap justify-content-between align-items-start gap-3">
-    <div>
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1" style="min-width: min(100%, 240px);">
+        <p class="mb-2"><span class="ea-badge-dept">{{ scope_label }}</span></p>
         <h1 class="page-title">DR facilities</h1>
-        <p class="page-subtitle mb-2">
-            <span class="badge badge-scope rounded-pill">Scope: {{ scope_label }}</span>
-        </p>
-        <p class="page-subtitle small mb-0" style="color:#cbd5e1 !important;">
-            Phase-wise and department-wise supervision. Exports use the same Excel layout as other supervision DR downloads.
-            {% if not show_institute_filters %}Only your department’s faculty appear in filters and exports.{% endif %}
+        <p class="page-subtitle mb-0">
+            Filter by phase and department (SY_1, SY_2…). Excel uses the same supervision DR layout.
         </p>
     </div>
-    {% if is_exam_section_view %}
-    <a href="{% url 'core:exam_section_dashboard' %}" class="btn btn-outline-light btn-sm rounded-pill border-secondary">Exam section home</a>
-    {% else %}
-    <a href="{% url 'core:dept_exam_dashboard' %}" class="btn btn-outline-light btn-sm rounded-pill border-secondary">Supervision hub</a>
-    {% endif %}
 </div>
 
 <div class="card exam-section-card mb-4">
-    <div class="card-header">
-        <h5 class="mb-0 fw-semibold"><i class="fas fa-filter me-2"></i>Filters</h5>
-    </div>
+    <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fas fa-filter me-2"></i>Filter</h5></div>
     <div class="card-body">
         <form method="get" class="row g-3 align-items-end">
-            <div class="col-md-3">
-                <label class="form-label">Phase</label>
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label class="form-label fw-semibold">Phase</label>
                 <select name="phase_id" class="form-select form-select-app">
                     <option value="">All phases</option>
                     {% for p in phases %}
-                    <option value="{{ p.pk }}" {% if phase_id == p.pk %}selected{% endif %}>{{ p.name }}{% if p.hub_coordinator_id %} (institute){% elif p.department %} — {{ p.department.name }}{% endif %}</option>
+                    <option value="{{ p.pk }}" {% if phase_id == p.pk %}selected{% endif %}>{{ p.name }}</option>
                     {% endfor %}
                 </select>
             </div>
-            {% if departments|length > 1 %}
-            <div class="col-md-3">
-                <label class="form-label">Department</label>
-                <select name="department_id" class="form-select form-select-app">
-                    <option value="">All (in scope)</option>
+            {% if departments %}
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label class="form-label fw-semibold">Department</label>
+                <select name="department_id" class="form-select form-select-app" onchange="this.form.submit()">
+                    {% if departments|length > 1 %}
+                    <option value="">All departments</option>
+                    {% endif %}
                     {% for d in departments %}
                     <option value="{{ d.pk }}" {% if department_id == d.pk %}selected{% endif %}>{{ d.name }}</option>
                     {% endfor %}
                 </select>
             </div>
-            {% elif departments %}
-            <input type="hidden" name="department_id" value="{{ departments.0.pk }}">
-            <div class="col-md-3">
-                <label class="form-label">Department</label>
-                <p class="form-control-plaintext mb-0 fw-semibold">{{ departments.0.name }}</p>
-            </div>
             {% endif %}
-            <div class="col-md-3">
-                <label class="form-label">Faculty</label>
+            <div class="col-12 col-sm-6 col-lg-3">
+                <label class="form-label fw-semibold">Faculty</label>
                 <select name="faculty_id" class="form-select form-select-app">
-                    <option value="">All</option>
+                    <option value="">All faculty</option>
                     {% for f in faculties %}
-                    <option value="{{ f.pk }}" {% if faculty_id == f.pk %}selected{% endif %}>{{ f.full_name }} ({{ f.short_name }}) — {{ f.department.name }}</option>
+                    <option value="{{ f.pk }}" {% if faculty_id == f.pk %}selected{% endif %}>{{ f.short_name }}{% if f.department %} — {{ f.department.name }}{% endif %}</option>
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-md-auto">
-                <button type="submit" class="btn btn-primary-app">Apply</button>
+            <div class="col-12 col-lg-auto d-grid d-sm-flex gap-2">
+                <button type="submit" class="btn btn-primary-app">Show</button>
                 <a href="{% url 'core:dr_facilities_dashboard' %}" class="btn btn-outline-secondary">Reset</a>
             </div>
         </form>
     </div>
 </div>
 
-<div class="row g-4 mb-4">
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="card duty-stat-card"><div class="card-body py-3">
+            <div class="stat-label">Matching rows</div>
+            <div class="stat-value">{{ total_count }}</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card duty-stat-card" style="border-left:4px solid #2563eb;"><div class="card-body py-3">
+            <div class="stat-label">Phases</div>
+            <div class="stat-value" style="color:#1d4ed8;">{{ by_phase|length }}</div>
+        </div></div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
     <div class="col-md-6">
-        <div class="card card-app h-100">
-            <div class="card-header bg-white border-0 py-3">
-                <h6 class="mb-0 fw-semibold">Summary — by phase</h6>
-            </div>
-            <div class="card-body p-0 table-responsive">
-                <table class="table table-app table-sm mb-0">
-                    <thead><tr><th>Phase</th><th class="text-end">Duties</th></tr></thead>
-                    <tbody>
-                        {% for row in by_phase %}
-                        <tr>
-                            <td>{{ row.phase__name }}</td>
-                            <td class="text-end">{{ row.n }}</td>
-                        </tr>
-                        {% empty %}
-                        <tr><td colspan="2" class="text-muted text-center py-3">No rows match.</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+        <div class="card exam-section-card accent-supervision mb-0 h-100">
+            <div class="card-header"><h5 class="mb-0 fw-semibold">By phase</h5></div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-sm mb-0 exam-table-theme">
+                        <thead><tr><th>Phase</th><th class="text-end">Duties</th></tr></thead>
+                        <tbody>
+                            {% for row in by_phase %}
+                            <tr>
+                                <td class="fw-bold">{{ row.phase__name }}</td>
+                                <td class="text-end">{{ row.n }}</td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="2" class="text-center text-secondary py-3">No rows match.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>
     <div class="col-md-6">
-        <div class="card card-app h-100">
-            <div class="card-header bg-white border-0 py-3">
-                <h6 class="mb-0 fw-semibold">Summary — by department</h6>
-            </div>
-            <div class="card-body p-0 table-responsive">
-                <table class="table table-app table-sm mb-0">
-                    <thead><tr><th>Department</th><th class="text-end">Duties</th></tr></thead>
-                    <tbody>
-                        {% for row in by_dept %}
-                        <tr>
-                            <td>{{ row.faculty__department__name }}</td>
-                            <td class="text-end">{{ row.n }}</td>
-                        </tr>
-                        {% empty %}
-                        <tr><td colspan="2" class="text-muted text-center py-3">No rows match.</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+        <div class="card exam-section-card mb-0 h-100">
+            <div class="card-header"><h5 class="mb-0 fw-semibold">By department</h5></div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-sm mb-0 exam-table-theme">
+                        <thead><tr><th>Department</th><th class="text-end">Duties</th></tr></thead>
+                        <tbody>
+                            {% for row in by_dept %}
+                            <tr>
+                                <td class="fw-bold">{{ row.faculty__department__name }}</td>
+                                <td class="text-end">{{ row.n }}</td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="2" class="text-center text-secondary py-3">No rows match.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>
 </div>
 
-<div class="row g-4 mb-4">
+<div class="row g-3 mb-4">
     <div class="col-lg-6">
-        <div class="card card-app">
-            <div class="card-header bg-white border-0 py-3">
-                <h6 class="mb-0 fw-semibold"><i class="fa-solid fa-building me-2 text-primary"></i>Download — by department</h6>
-            </div>
+        <div class="card exam-section-card accent-success mb-0 h-100">
+            <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fa-solid fa-building me-2"></i>Excel — by department</h5></div>
             <div class="card-body">
                 <form method="get" action="{% url 'core:dr_facilities_export_department' %}" class="row g-2 align-items-end">
                     <div class="col-12">
-                        <label class="form-label small">Department</label>
+                        <label class="form-label fw-semibold">Department</label>
                         <select name="department_id" class="form-select form-select-app" required>
                             {% for d in departments %}
                             <option value="{{ d.pk }}" {% if department_id == d.pk %}selected{% endif %}>{{ d.name }}</option>
@@ -132,7 +131,7 @@
                         </select>
                     </div>
                     <div class="col-12">
-                        <label class="form-label small">Phase <span class="text-muted">(optional)</span></label>
+                        <label class="form-label fw-semibold">Phase <span class="fw-normal text-muted">(optional)</span></label>
                         <select name="phase_id" class="form-select form-select-app">
                             <option value="">All phases</option>
                             {% for p in phases %}
@@ -141,30 +140,28 @@
                         </select>
                     </div>
                     <div class="col-12">
-                        <button type="submit" class="btn btn-success"><i class="fa-solid fa-file-excel me-1"></i>Department Excel</button>
+                        <button type="submit" class="btn btn-success w-100 w-md-auto"><i class="fa-solid fa-file-excel me-1"></i>Department Excel</button>
                     </div>
                 </form>
             </div>
         </div>
     </div>
     <div class="col-lg-6">
-        <div class="card card-app">
-            <div class="card-header bg-white border-0 py-3">
-                <h6 class="mb-0 fw-semibold"><i class="fa-solid fa-user-tie me-2 text-primary"></i>Download — by faculty</h6>
-            </div>
+        <div class="card exam-section-card accent-warning mb-0 h-100">
+            <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fa-solid fa-user-tie me-2"></i>Excel — by faculty</h5></div>
             <div class="card-body">
                 <form method="get" action="{% url 'core:dr_facilities_export_faculty' %}" class="row g-2 align-items-end">
                     <div class="col-12">
-                        <label class="form-label small">Faculty</label>
+                        <label class="form-label fw-semibold">Faculty</label>
                         <select name="faculty_id" class="form-select form-select-app" required>
                             <option value="">— Select —</option>
                             {% for f in faculties %}
-                            <option value="{{ f.pk }}" {% if faculty_id == f.pk %}selected{% endif %}>{{ f.full_name }} ({{ f.short_name }})</option>
+                            <option value="{{ f.pk }}" {% if faculty_id == f.pk %}selected{% endif %}>{{ f.short_name }}{% if f.department %} — {{ f.department.name }}{% endif %}</option>
                             {% endfor %}
                         </select>
                     </div>
                     <div class="col-12">
-                        <label class="form-label small">Phase <span class="text-muted">(optional)</span></label>
+                        <label class="form-label fw-semibold">Phase <span class="fw-normal text-muted">(optional)</span></label>
                         <select name="phase_id" class="form-select form-select-app">
                             <option value="">All phases</option>
                             {% for p in phases %}
@@ -173,7 +170,7 @@
                         </select>
                     </div>
                     <div class="col-12">
-                        <button type="submit" class="btn btn-success"><i class="fa-solid fa-file-excel me-1"></i>Faculty Excel</button>
+                        <button type="submit" class="btn btn-success w-100 w-md-auto"><i class="fa-solid fa-file-excel me-1"></i>Faculty Excel</button>
                     </div>
                 </form>
             </div>
@@ -181,14 +178,14 @@
     </div>
 </div>
 
-<div class="card card-app">
-    <div class="card-header bg-white border-0 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+<div class="card exam-section-card mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h5 class="mb-0 fw-semibold">Detailed records</h5>
-        <span class="badge text-bg-secondary">{{ total_count }} row{{ total_count|pluralize }}{% if truncated %} (showing first {{ duties|length }}){% endif %}</span>
+        <span class="small" style="opacity:.85;">{{ total_count }} row{{ total_count|pluralize }}{% if truncated %} (first {{ duties|length }}){% endif %}</span>
     </div>
     <div class="card-body p-0">
         <div class="table-responsive">
-            <table class="table table-app table-sm mb-0">
+            <table class="table table-sm mb-0 exam-table-theme">
                 <thead>
                     <tr>
                         <th>Phase</th>
@@ -207,12 +204,12 @@
                 <tbody>
                     {% for d in duties %}
                     <tr>
-                        <td>{{ d.phase.name }}</td>
-                        <td>{% if d.faculty %}{{ d.faculty.full_name }}{% else %}{{ d.faculty_name_raw }}{% endif %}</td>
+                        <td class="fw-bold">{{ d.phase.name }}</td>
+                        <td>{% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>{% else %}{{ d.faculty_short_raw|default:d.faculty_name_raw }}{% endif %}</td>
                         <td>{% if d.faculty %}{{ d.faculty.department.name }}{% else %}—{% endif %}</td>
-                        <td><code>{{ d.division_code }}</code></td>
-                        <td>{{ d.supervision_date }}</td>
-                        <td>{{ d.time_slot }}</td>
+                        <td>{{ d.division_code }}</td>
+                        <td>{{ d.supervision_date|date:"d M Y" }}</td>
+                        <td class="small">{{ d.time_slot }}</td>
                         <td>{{ d.subject_name }}</td>
                         <td>{{ d.get_completion_status_display }}</td>
                         <td>{{ d.block_no }}</td>
@@ -220,7 +217,7 @@
                         <td>{% if d.is_proxy %}Yes{% else %}—{% endif %}</td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="11" class="text-muted text-center py-4">No supervision duties match the current filters.</td></tr>
+                    <tr><td colspan="11" class="text-center text-secondary py-4">No supervision duties match the current filters.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

@@ -20,6 +20,7 @@ from core.exam_coordination_views import (
 from core.paper_checking_credits import credit_for_completion_request, is_t4_see_paper_check_bucket
 from core.paper_duty_scope import (
     checking_phases_institute_for_request,
+    checking_phases_for_child_prof,
     history_paper_check_completion_requests_for_child,
     history_paper_setting_completion_requests_for_child,
     hub_managed_department_ids,
@@ -28,6 +29,7 @@ from core.paper_duty_scope import (
     pending_paper_check_completion_requests_for_child,
     pending_paper_setting_completion_requests_for_child,
     setting_phases_institute_for_request,
+    setting_phases_for_child_prof,
 )
 from core.paper_setting_credits import credit_for_paper_setting_request
 from core.models import (
@@ -234,8 +236,8 @@ def paper_checking_dashboard(request):
         if prof.department_id:
             dept_name = prof.department.name
         base = paper_checking_duties_for_child_prof(prof)
-        phase_id_set = set(base.values_list('phase_id', flat=True))
-        phases = PaperCheckingPhase.objects.filter(id__in=phase_id_set).order_by('name')
+        phases = list(checking_phases_for_child_prof(prof))
+        phase_id_set = {p.pk for p in phases}
         raw_phase = (request.GET.get('phase_id') or '').strip()
         raw_subject = (request.GET.get('subject') or '').strip()
         selected_phase_id = None
@@ -321,8 +323,8 @@ def paper_setting_dashboard(request):
             messages.error(request, 'No profile.')
             return redirect('accounts:role_redirect')
         base = paper_setting_duties_for_child_prof(prof)
-        phase_id_set = set(base.values_list('phase_id', flat=True))
-        phases = PaperSettingPhase.objects.filter(id__in=phase_id_set).order_by('name')
+        phases = list(setting_phases_for_child_prof(prof))
+        phase_id_set = {p.pk for p in phases}
         raw_phase = (request.GET.get('phase_id') or '').strip()
         selected_phase_id = None
         if raw_phase:
@@ -1258,6 +1260,13 @@ def exam_credit_settings(request):
                 )
             messages.success(request, 'Paper setting credit rules saved.')
             return redirect(redir)
+        if task_ps == DepartmentExamCreditRule.TASK_PAPER_SOLUTION:
+            with transaction.atomic():
+                save_bucket_task(
+                    DepartmentExamCreditRule.TASK_PAPER_SOLUTION, 'pso', with_overrides=True
+                )
+            messages.success(request, 'Paper solution credit rules saved.')
+            return redirect(redir)
         if task_ps == DepartmentExamCreditRule.TASK_SUPERVISION:
             with transaction.atomic():
                 save_bucket_task(
@@ -1281,6 +1290,11 @@ def exam_credit_settings(request):
     rules_ps = list(
         DepartmentExamCreditRule.objects.filter(
             task=DepartmentExamCreditRule.TASK_PAPER_SETTING, **rule_filter
+        ).order_by('phase_bucket', 'subject_name')
+    )
+    rules_pso = list(
+        DepartmentExamCreditRule.objects.filter(
+            task=DepartmentExamCreditRule.TASK_PAPER_SOLUTION, **rule_filter
         ).order_by('phase_bucket', 'subject_name')
     )
     rules_sv = list(
@@ -1307,6 +1321,7 @@ def exam_credit_settings(request):
         return defaults, rem_defaults, overrides
 
     ps_defaults, ps_rem_defaults, ps_overrides = split_defaults(rules_ps)
+    pso_defaults, pso_rem_defaults, pso_overrides = split_defaults(rules_pso)
     sv_defaults = {b: '' for b in buckets}
     sv_rem_defaults = {b: '' for b in buckets}
     for r in rules_sv:
@@ -1319,6 +1334,7 @@ def exam_credit_settings(request):
     bl = dict(DepartmentExamCreditRule.BUCKET_CHOICES)
     bucket_key_labels = [(b, bl[b]) for b in buckets]
     ps_default_rows = [(b, bl[b], ps_defaults.get(b, ''), ps_rem_defaults.get(b, '')) for b in buckets]
+    pso_default_rows = [(b, bl[b], pso_defaults.get(b, ''), pso_rem_defaults.get(b, '')) for b in buckets]
     sv_default_rows = [(b, bl[b], sv_defaults.get(b, ''), sv_rem_defaults.get(b, '')) for b in buckets]
     pc_default_rows = [(b, bl[b], pc_defaults.get(b, ''), pc_rem_defaults.get(b, '')) for b in buckets]
 
@@ -1337,6 +1353,8 @@ def exam_credit_settings(request):
             'bucket_key_labels': bucket_key_labels,
             'ps_default_rows': ps_default_rows,
             'ps_overrides': ps_overrides,
+            'pso_default_rows': pso_default_rows,
+            'pso_overrides': pso_overrides,
             'sv_default_rows': sv_default_rows,
             'pc_default_rows': pc_default_rows,
             'pc_overrides': pc_overrides,

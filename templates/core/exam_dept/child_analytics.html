@@ -1,0 +1,95 @@
+{% extends 'core/exam_portal_base.html' %}
+{% block title %}Analytics — {{ subunit }}{% endblock %}
+{% block content %}
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1" style="min-width: min(100%, 280px);">
+        <p class="mb-2">
+            <span class="ea-badge-dept text-uppercase">{{ subunit }}</span>
+            <span class="ea-badge-dept ms-1">{{ profile.department.name }}</span>
+        </p>
+        <h1 class="page-title">{{ page_title }}</h1>
+        <p class="page-subtitle mb-0">{{ page_blurb }}</p>
+    </div>
+    <a href="{% url 'core:dept_exam_child_analytics_excel' %}" class="btn btn-success btn-sm rounded-pill px-3"><i class="fas fa-file-excel me-1"></i>Download Excel</a>
+</div>
+{% include 'core/exam_dept/_semester_context_switcher.html' with profiles=coord_child_profiles active_profile=profile post_url='core:dept_exam_child_select_context' %}
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3"><div class="card duty-stat-card"><div class="card-body py-3"><div class="stat-label">Supervision slots</div><div class="stat-value">{{ stats.sup_total }}</div><div class="small text-secondary">{{ stats.sup_done }} done · {{ stats.sup_open }} open</div></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card duty-stat-card" style="border-left:4px solid #10b981;"><div class="card-body py-3"><div class="stat-label">Paper checking</div><div class="stat-value" style="color:#059669;">{{ stats.pc_done }}</div><div class="small text-secondary">of {{ stats.pc_total }} duties approved</div></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card duty-stat-card" style="border-left:4px solid #f59e0b;"><div class="card-body py-3"><div class="stat-label">Paper showing</div><div class="stat-value" style="color:#d97706;">{{ stats.ps_done }}</div><div class="small text-secondary">of {{ stats.ps_total }} duties approved</div></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card duty-stat-card" style="border-left:4px solid #6366f1;"><div class="card-body py-3"><div class="stat-label">Total credits</div><div class="stat-value" style="color:#4f46e5;">{{ stats.credit_total|floatformat:2 }}</div><div class="small text-secondary">{{ stats.faculty_n }} faculty</div></div></div></div>
+</div>
+
+<div class="card exam-section-card mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h5 class="mb-0 fw-semibold"><i class="fas fa-users me-2"></i>Faculty-wise credits</h5>
+        <a href="{% url 'core:dept_exam_child_analytics_excel' %}" class="btn btn-sm btn-success"><i class="fas fa-file-excel me-1"></i>Excel</a>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 exam-table-theme">
+                <thead>
+                    <tr>
+                        <th>Faculty</th>
+                        <th class="text-end">Sup slots</th>
+                        <th class="text-end">Sup done</th>
+                        <th class="text-end">Sup open</th>
+                        <th class="text-end">Sup cr</th>
+                        <th class="text-end">PC done</th>
+                        <th class="text-end">PC cr</th>
+                        <th class="text-end">PS done</th>
+                        <th class="text-end">PS cr</th>
+                        <th class="text-end">Total cr</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in faculty_rows %}
+                    <tr>
+                        <td class="fac-short" title="{{ r.faculty.full_name }}">{{ r.faculty.short_name }}</td>
+                        <td class="text-end">{{ r.sup_total }}</td>
+                        <td class="text-end">{{ r.sup_done }}</td>
+                        <td class="text-end">{{ r.sup_open }}</td>
+                        <td class="text-end">{{ r.sup_credit|floatformat:2 }}</td>
+                        <td class="text-end">{{ r.pc_done }}</td>
+                        <td class="text-end">{{ r.pc_credit|floatformat:2 }}</td>
+                        <td class="text-end">{{ r.ps_done }}</td>
+                        <td class="text-end">{{ r.ps_credit|floatformat:2 }}</td>
+                        <td class="text-end fw-semibold">{{ r.total_credit|floatformat:2 }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="10" class="text-center text-secondary py-4">No faculty duties in this sub-unit yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="card exam-section-card mb-4">
+    <div class="card-header">
+        <h5 class="mb-0 fw-semibold"><i class="fas fa-calendar-days me-2"></i>Supervision by date</h5>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            {% for g in date_groups %}
+            <div class="col-sm-6 col-lg-4 col-xl-3">
+                <div class="duty-date-card" style="cursor:default;">
+                    <div class="date-top">
+                        <div class="dow">{{ g.date|date:"l" }}</div>
+                        <div class="dnum">{{ g.date|date:"d M Y" }}</div>
+                    </div>
+                    <div class="count-row">
+                        <div class="count-cell"><span class="n">{{ g.total }}</span><span class="lbl">Slots</span></div>
+                        <div class="count-cell open"><span class="n">{{ g.open }}</span><span class="lbl">Open</span></div>
+                        <div class="count-cell done"><span class="n">{{ g.done }}</span><span class="lbl">Done</span></div>
+                    </div>
+                </div>
+            </div>
+            {% empty %}
+            <p class="text-secondary mb-0">No supervision dates.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

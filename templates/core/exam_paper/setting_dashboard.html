@@ -1,93 +1,72 @@
 {% extends 'core/exam_portal_base.html' %}
 {% block title %}Paper setting — phases{% endblock %}
 {% block content %}
-
-<div class="exam-portal-hero">
-    <h1 class="page-title">Paper setting duty</h1>
-    <p class="page-subtitle mb-2">Upload Excel with columns such as <strong>Date</strong>, <strong>Subject</strong>, <strong>Faculty</strong> (short name), and optional <strong>Notes</strong> / <strong>Deadline</strong>. Rows are matched to faculty in your scope. Open a phase to see a <strong>demo spreadsheet layout</strong> before uploading.</p>
-    {% if institute_scope_active %}
-    <span class="badge badge-scope rounded-pill mt-2">Institute-wide phases</span>
-    {% else %}
-    <span class="badge badge-scope rounded-pill mt-2">Your coordinator scope</span>
-    {% endif %}
-</div>
-
-{% if phases %}
-<div class="card card-app mb-4" style="border-color: rgba(180,83,9,.35);">
-    <div class="card-body py-3">
-        <label class="form-label small fw-semibold mb-2" style="color:#b45309;"><i class="fas fa-upload me-1"></i>Upload by phase</label>
-        <p class="small text-muted mb-2">Choose a phase to open its upload page and duties list.</p>
-        <div class="d-flex flex-wrap gap-2 align-items-center">
-            <select id="paper-setting-phase-jump" class="form-select form-select-app" style="max-width:22rem;" aria-label="Phase for upload">
-                <option value="">Select phase…</option>
-                {% for ph in phases %}
-                <option value="{% url 'core:paper_setting_phase_detail' ph.id %}">{{ ph.name }}{% if ph.institute_scope %} (institute){% endif %}</option>
-                {% endfor %}
-            </select>
-            <button type="button" class="btn btn-warning text-dark rounded-pill" id="paper-setting-phase-jump-go">Go to upload</button>
-        </div>
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1">
+        <h1 class="page-title">Paper setting</h1>
+        <p class="page-subtitle mb-2">Create a phase, then open the short name (T1, SEE) to upload Excel. Faculty column uses short names.</p>
+        {% if institute_scope_active %}
+        <span class="badge badge-scope">Institute-wide phases</span>
+        {% else %}
+        <span class="badge badge-scope">Your coordinator scope</span>
+        {% endif %}
     </div>
 </div>
-<script>
-(function () {
-  var s = document.getElementById('paper-setting-phase-jump');
-  var b = document.getElementById('paper-setting-phase-jump-go');
-  if (!s || !b) return;
-  b.addEventListener('click', function () {
-    if (s.value) window.location.href = s.value;
-  });
-})();
-</script>
-{% endif %}
 
-<div class="row g-4">
-    <div class="col-lg-5">
-        <div class="card card-app exam-paper-accent setting h-100">
-            <div class="card-header bg-white border-0 py-3">
-                <h5 class="mb-0 fw-semibold" style="color:#b45309;"><i class="fas fa-pen-fancy me-2"></i>New phase</h5>
-            </div>
-            <div class="card-body">
-                <form method="post" action="{% url 'core:paper_setting_phase_add' %}">
-                    {% csrf_token %}
-                    <label class="form-label">Phase name</label>
-                    <input type="text" name="name" class="form-control form-control-app mb-3" placeholder="T1 setting, Internal papers…" required>
-                    <button type="submit" class="btn btn-primary-app w-100">Add paper setting phase</button>
-                </form>
-            </div>
-        </div>
+<div class="card exam-section-card accent-warning mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h5 class="mb-0 fw-semibold"><i class="fas fa-pen-fancy me-2"></i>Setting phases</h5>
+        <span class="small" style="opacity:.85;">Short names first</span>
     </div>
-    <div class="col-lg-7">
-        <div class="card card-app h-100">
-            <div class="card-header bg-white border-0 py-3 d-flex justify-content-between align-items-center">
-                <h5 class="mb-0 fw-semibold">Phases</h5>
-                <a href="{% url 'core:paper_checking_dashboard' %}" class="btn btn-sm btn-outline-success">Paper checking</a>
+    <div class="card-body">
+        <form method="post" action="{% url 'core:paper_setting_phase_add' %}" class="row g-2 g-md-3 align-items-end mb-4">
+            {% csrf_token %}
+            <div class="col-12 col-md-8">
+                <label class="form-label fw-semibold">Add phase</label>
+                <input type="text" name="name" class="form-control form-control-app" placeholder="T1, T2, SEE" required>
             </div>
-            <div class="card-body">
-                <ul class="list-group list-group-flush">
+            <div class="col-12 col-md-4">
+                <button type="submit" class="btn btn-warning text-dark w-100">Add phase</button>
+            </div>
+        </form>
+        {% if phases %}
+        <div class="phase-board mb-4">
+            {% for ph in phases %}
+            <a class="phase-tile is-setting" href="{% url 'core:paper_setting_phase_detail' ph.id %}">
+                <div class="phase-kicker">{% if ph.institute_scope %}Institute{% else %}Setting{% endif %}</div>
+                <div class="phase-name">{{ ph.name }}</div>
+                <div class="phase-action">Open / upload →</div>
+            </a>
+            {% endfor %}
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 exam-table-theme">
+                <thead><tr><th>Phase</th><th>Rename</th><th class="text-end">Delete</th></tr></thead>
+                <tbody>
                     {% for ph in phases %}
-                    <li class="list-group-item px-0 py-3">
-                        <div class="d-flex flex-wrap align-items-center gap-2 justify-content-between mb-2">
-                            <span class="fw-medium">{{ ph.name }}{% if ph.institute_scope %} <span class="badge text-bg-secondary small">institute</span>{% endif %}</span>
-                            <a href="{% url 'core:paper_setting_phase_detail' ph.id %}" class="btn btn-sm btn-outline-warning text-dark">Open / upload</a>
-                        </div>
-                        <div class="d-flex flex-wrap gap-2 align-items-center">
-                            <form method="post" action="{% url 'core:paper_setting_phase_rename' ph.id %}" class="d-flex flex-wrap gap-1 align-items-center flex-grow-1" style="min-width:220px;">
+                    <tr>
+                        <td class="fw-bold">{{ ph.name }}{% if ph.institute_scope %} <span class="badge text-bg-secondary">institute</span>{% endif %}</td>
+                        <td>
+                            <form method="post" action="{% url 'core:paper_setting_phase_rename' ph.id %}" class="d-flex flex-wrap gap-1 align-items-center">
                                 {% csrf_token %}
-                                <input type="text" name="name" class="form-control form-control-sm" value="{{ ph.name }}" aria-label="Rename phase">
-                                <button type="submit" class="btn btn-sm btn-outline-primary">Rename</button>
+                                <input type="text" name="name" class="form-control form-control-sm" value="{{ ph.name }}" aria-label="Rename phase" style="max-width:10rem;">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Rename</button>
                             </form>
+                        </td>
+                        <td class="text-end">
                             <form method="post" action="{% url 'core:paper_setting_phase_delete' ph.id %}" onsubmit="return confirm('Delete empty phase {{ ph.name }}?');">
                                 {% csrf_token %}
                                 <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
                             </form>
-                        </div>
-                    </li>
-                    {% empty %}
-                    <li class="list-group-item text-muted px-0">No phases yet.</li>
+                        </td>
+                    </tr>
                     {% endfor %}
-                </ul>
-            </div>
+                </tbody>
+            </table>
         </div>
+        {% else %}
+        <div class="phase-empty">No setting phases yet. Add T1, T2, or SEE above.</div>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

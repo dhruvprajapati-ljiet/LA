@@ -1,0 +1,53 @@
+{% extends 'core/exam_portal_base.html' %}
+{% block title %}{{ page_title }} — {{ subunit }}{% endblock %}
+{% block content %}
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1" style="min-width: min(100%, 280px);">
+        <p class="mb-2">
+            <span class="ea-badge-dept text-uppercase">{{ subunit }}</span>
+            {% if dept_label %}<span class="ea-badge-dept ms-1">{{ dept_label }}</span>{% endif %}
+        </p>
+        <h1 class="page-title">{{ page_title }}</h1>
+        <p class="page-subtitle mb-0">{{ page_blurb }}</p>
+    </div>
+</div>
+{% include 'core/exam_dept/_semester_context_switcher.html' with profiles=coord_child_profiles active_profile=profile post_url=context_post_url %}
+<div class="row g-3">
+    <div class="col-md-4">
+        <a class="proxy-hub-card" href="{% url 'core:dept_exam_completion_supervision' %}">
+            <div class="icon-band"><i class="fas fa-user-check"></i><span>Supervision duty</span></div>
+            <div class="body-band">
+                <h3>Supervision duty</h3>
+                <p>Date-wise table. Bulk-complete selected or all open slots, or enter block/room on one row.</p>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-4">
+        <a class="proxy-hub-card checking" href="{% url 'core:dept_exam_completion_checking' %}">
+            <div class="icon-band"><i class="fas fa-clipboard-check"></i><span>Paper checking</span></div>
+            <div class="body-band">
+                <h3>Paper checking</h3>
+                <p>Date-wise evaluation list. Bulk-complete or mark one duty to approve the allocated faculty.</p>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-4">
+        <a class="proxy-hub-card showing" href="{% url 'core:dept_exam_completion_showing' %}">
+            <div class="icon-band"><i class="fas fa-eye"></i><span>Paper showing</span></div>
+            <div class="body-band">
+                <h3>Paper showing duty</h3>
+                <p>Date-wise paper-showing list. Bulk-complete or mark one duty to approve the allocated faculty.</p>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-4">
+        <a class="proxy-hub-card" style="border-left-color:#0891b2;" href="{% url 'core:dept_exam_completion_solution' %}">
+            <div class="icon-band"><i class="fas fa-lightbulb"></i><span>Paper solution</span></div>
+            <div class="body-band">
+                <h3>Paper solution duty</h3>
+                <p>Subject-wise list. Bulk-complete or mark one duty to approve the allocated faculty.</p>
+            </div>
+        </a>
+    </div>
+</div>
+{% endblock %}

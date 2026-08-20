@@ -299,23 +299,13 @@ def build_cocurricular_semester_patch(sem_num: int, cocurr: dict[str, Any]) -> d
 
 def build_manishbhai_friends_semester_patch(sem_num: int, friends: dict[str, Any]) -> dict[str, str]:
     """
-    One semester band on page 40: two template rows; friend name on primary row (C2/C5),
-    enrollment on continuation row (same columns), mob and CPI on primary row (C3–C4, C6–C7).
+    One semester band on page 40 (workbook layout):
+    Friend #01 name/photo/mob/CPI on primary row C2–C5, enrollment on continuation C2;
+    Friend #02 on C6–C9 / continuation C6.
     """
-    if not (1 <= sem_num <= 8):
-        return {}
-    pr = 3 + 2 * (sem_num - 1)
-    f = friends or {}
-    return {
-        f'R{pr}C2': _fmt_cell(f.get('name1')),
-        f'R{pr + 1}C2': _fmt_cell(f.get('enroll1')),
-        f'R{pr}C3': _fmt_cell(f.get('mob1')),
-        f'R{pr}C4': _fmt_cell(f.get('cpi1')),
-        f'R{pr}C5': _fmt_cell(f.get('name2')),
-        f'R{pr + 1}C5': _fmt_cell(f.get('enroll2')),
-        f'R{pr}C6': _fmt_cell(f.get('mob2')),
-        f'R{pr}C7': _fmt_cell(f.get('cpi2')),
-    }
+    from core.student_friends_details import build_manishbhai_friends_semester_patch as _build
+
+    return _build(sem_num, friends)
 
 
 def build_scholarship_semester_patch(sem_num: int, sch: dict[str, Any]) -> dict[str, str]:

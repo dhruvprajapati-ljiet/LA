@@ -529,6 +529,10 @@ def build_sif_view_rows_for_section(section: dict, payload: dict | None) -> list
     cap = sif_fixed_grid_max_cols(section['key'])
     if cap is not None:
         apply_fixed_grid_ui_row_clamp(selected_rows, cap)
+    if (section.get('key') or '') == '45_40_manishbhai_l':
+        from core.student_friends_details import enrich_manishbhai_rows_with_friend_photos
+
+        enrich_manishbhai_rows_with_friend_photos(selected_rows, payload)
     return selected_rows
 
 

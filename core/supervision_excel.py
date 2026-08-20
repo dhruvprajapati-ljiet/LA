@@ -1,5 +1,5 @@
 """
-Parse LJIET-style combined supervision Excel (faculty × subject columns with dates/times).
+Parse LJIET-style combined supervision Excel (faculty x subject columns with dates/times).
 """
 from __future__ import annotations
 
@@ -19,6 +19,34 @@ def _norm(s) -> str:
     if s is None:
         return ''
     return re.sub(r'\s+', ' ', str(s).strip()).upper()
+
+
+def is_standby_supervision_entry(faculty_name, faculty_initial) -> bool:
+    """True when the sheet marks this faculty as standby (SB) — not a supervision duty."""
+    si = re.sub(r'[\s.]', '', _norm(faculty_initial))
+    if si == 'SB':
+        return True
+    fn = _norm(faculty_name)
+    compact = re.sub(r'[\s.]', '', fn)
+    if compact == 'SB':
+        return True
+    # SB in front of the name: "SB Name", "SB. Name", "(SB) Name", "SB- Name"
+    if re.match(r'^[\(\[]?\s*SB(\s|[.\)\]\-]|$)', fn):
+        return True
+    return False
+
+
+def supervision_duty_is_standby(duty) -> bool:
+    """True when an existing SupervisionDuty row is a standby (SB) assignment."""
+    if is_standby_supervision_entry(duty.faculty_name_raw, duty.faculty_short_raw):
+        return True
+    fac = getattr(duty, 'faculty', None)
+    if fac and is_standby_supervision_entry(fac.full_name, fac.short_name):
+        return True
+    orig = getattr(duty, 'original_faculty', None)
+    if orig and is_standby_supervision_entry(orig.full_name, orig.short_name):
+        return True
+    return False
 
 
 def match_faculty_for_department(department, full_name: str, short_initial: str) -> Faculty | None:
@@ -164,10 +192,12 @@ def _cell_date(val):
         return None
 
 
-def parse_combined_supervision_workbook(file_obj) -> list[dict]:
+def parse_combined_supervision_workbook(file_obj) -> tuple[list[dict], int]:
     """
-    Returns list of dicts:
+    Returns (assignments, n_standby_skipped).
+    Each assignment dict:
       faculty_name, faculty_initial, subject_name, supervision_date, time_slot, division_code
+    Faculty marked SB (standby) in the name or initial column are discarded.
     """
     wb = openpyxl.load_workbook(file_obj, data_only=True)
     ws = wb.active
@@ -209,6 +239,7 @@ def parse_combined_supervision_workbook(file_obj) -> list[dict]:
         raise ValueError('No subject columns found above the date row.')
 
     assignments: list[dict] = []
+    n_standby_skipped = 0
 
     for r in range(hdr_idx + 1, len(rows)):
         row = rows[r]
@@ -222,6 +253,9 @@ def parse_combined_supervision_workbook(file_obj) -> list[dict]:
             continue
 
         initial = row[2] if len(row) > 2 else ''
+        if is_standby_supervision_entry(name, initial):
+            n_standby_skipped += 1
+            continue
 
         for c in duty_cols:
             if c >= len(row):
@@ -251,6 +285,13 @@ def parse_combined_supervision_workbook(file_obj) -> list[dict]:
             })
 
     if not assignments:
-        raise ValueError('No supervision assignments found in the sheet (check dates and duty cells).')
+        extra = (
+            f' {n_standby_skipped} standby (SB) faculty row(s) were discarded.'
+            if n_standby_skipped
+            else ''
+        )
+        raise ValueError(
+            'No supervision assignments found in the sheet (check dates and duty cells).' + extra
+        )
 
-    return assignments
+    return assignments, n_standby_skipped

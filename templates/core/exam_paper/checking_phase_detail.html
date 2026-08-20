@@ -136,7 +136,7 @@
                         <td>{% if d.exam_date %}{{ d.exam_date|date:"M j, Y" }}{% else %}—{% endif %}</td>
                         <td>{{ d.subject_name }}</td>
                         <td>
-                            {% if d.faculty %}{{ d.faculty.full_name }} ({{ d.faculty.short_name }})
+                            {% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>
                             {% else %}<span class="text-warning">{{ d.evaluator_initial }} — not linked</span>{% endif %}
                         </td>
                         <td>{{ d.total_students }}</td>
@@ -178,7 +178,7 @@
                         <td>{{ d.exam_date|date:"M j, Y" }}</td>
                         <td>{{ d.subject_name }}</td>
                         <td>
-                            {% if d.faculty %}{{ d.faculty.full_name }} ({{ d.faculty.short_name }})
+                            {% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>
                             {% else %}<span class="text-warning">{{ d.evaluator_short_raw }} — not linked</span>{% endif %}
                         </td>
                         <td>{{ d.total_students }}</td>

@@ -40,6 +40,10 @@ def paper_setting_duty_in_faculty_exam_history(duty, faculty: Faculty | None) ->
     return is_semester_faculty_portal_closed(semester_for_paper_phase(duty.phase, faculty))
 
 
+def paper_solution_duty_in_faculty_exam_history(duty, faculty: Faculty | None) -> bool:
+    return is_semester_faculty_portal_closed(semester_for_paper_phase(duty.phase, faculty))
+
+
 def paper_checking_completion_in_faculty_exam_history(req, faculty: Faculty | None) -> bool:
     return paper_checking_duty_in_faculty_exam_history(req.duty, faculty)
 
@@ -48,11 +52,15 @@ def paper_setting_completion_in_faculty_exam_history(req, faculty: Faculty | Non
     return paper_setting_duty_in_faculty_exam_history(req.duty, faculty)
 
 
+def paper_solution_completion_in_faculty_exam_history(req, faculty: Faculty | None) -> bool:
+    return paper_solution_duty_in_faculty_exam_history(req.duty, faculty)
+
+
 def faculty_has_exam_portal_history_rows(faculty: Faculty | None) -> bool:
     """True if faculty has any exam row tied to a closed (faculty-portal-off) academic semester (sidebar History link)."""
     from django.db.models import Q
 
-    from core.models import PaperCheckingDuty, PaperSettingDuty, SupervisionDuty
+    from core.models import PaperCheckingDuty, PaperSettingDuty, PaperSolutionDuty, SupervisionDuty
 
     if not faculty:
         return False
@@ -66,5 +74,7 @@ def faculty_has_exam_portal_history_rows(faculty: Faculty | None) -> bool:
     ):
         return True
     if PaperSettingDuty.objects.filter(faculty=faculty).filter(closed).exists():
+        return True
+    if PaperSolutionDuty.objects.filter(faculty=faculty).filter(closed).exists():
         return True
     return False

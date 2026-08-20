@@ -1,75 +1,246 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}Student Dashboard - LJIET_Attendance{% endblock %}
+{% block body_class %}student-portal-page{% endblock %}
 {% block content %}
 <style>
-.student-dash-hero { background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%); border-radius: 16px; padding: 1.5rem 1.75rem; margin-bottom: 1.5rem; color: #fff; box-shadow: 0 10px 40px rgba(15, 23, 42, 0.25); display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
-.student-dash-hero .hero-logo { height: 44px; width: auto; max-width: 90px; object-fit: contain; filter: drop-shadow(0 2px 8px rgba(0,0,0,0.4)); }
-.student-dash-hero .page-title { color: #fff !important; font-size: 1.5rem; margin-bottom: 0.35rem !important; }
+.student-dash-hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
+    border-radius: 16px;
+    padding: 1.5rem 1.75rem;
+    margin-bottom: 1.25rem;
+    color: #fff;
+    box-shadow: 0 10px 40px rgba(15, 23, 42, 0.25);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+    max-width: 100%;
+}
+.student-dash-hero .hero-logo {
+    height: 44px; width: auto; max-width: 90px; object-fit: contain;
+    filter: drop-shadow(0 2px 8px rgba(0,0,0,0.4));
+    flex-shrink: 0;
+}
+.student-dash-hero .hero-copy { min-width: 0; flex: 1 1 12rem; }
+.student-dash-hero .page-title {
+    color: #fff !important;
+    font-size: clamp(1.15rem, 4.5vw, 1.5rem);
+    margin-bottom: 0.35rem !important;
+    line-height: 1.25;
+    word-break: break-word;
+}
 .student-dash-hero .page-subtitle { color: #94a3b8 !important; font-size: 0.95rem; }
-.student-dash-hero .student-badges .badge { font-weight: 500; padding: 0.4rem 0.75rem; border-radius: 8px; }
+.student-dash-hero .student-badges .badge {
+    font-weight: 500; padding: 0.4rem 0.75rem; border-radius: 8px;
+    max-width: 100%; white-space: normal; text-align: left; line-height: 1.3;
+}
 
-.student-dash-card { border: none; border-radius: 14px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); text-decoration: none !important; height: 100%; overflow: hidden; transition: transform 0.25s ease, box-shadow 0.25s ease; }
+.student-dash-card {
+    border: none; border-radius: 14px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+    text-decoration: none !important; height: 100%; overflow: hidden;
+    transition: transform 0.25s ease, box-shadow 0.25s ease;
+    color: inherit;
+}
 .student-dash-card:hover { transform: translateY(-4px); box-shadow: 0 12px 32px rgba(0,0,0,0.12); }
-.student-dash-card .card-body { padding: 1.5rem 1.5rem; display: flex; align-items: center; gap: 1.25rem; }
-.student-dash-card .card-icon { width: 56px; height: 56px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; flex-shrink: 0; }
-.student-dash-card .card-title { font-weight: 700; font-size: 1.1rem; margin-bottom: 0.25rem; }
-.student-dash-card .card-desc { font-size: 0.875rem; color: #64748b; margin-bottom: 0; }
-.student-dash-card-analytics { color: #1e293b; }
-.student-dash-card-analytics .card-icon { background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); color: #fff; }
-.student-dash-card-analytics:hover .card-icon { box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4); }
-.student-dash-card-summary { color: #1e293b; }
-.student-dash-card-summary .card-icon { background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #fff; }
-.student-dash-card-summary:hover .card-icon { box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4); }
+.student-dash-card .card-body {
+    padding: 1.25rem 1.35rem; display: flex; align-items: center; gap: 1rem;
+}
+.student-dash-card .card-icon {
+    width: 52px; height: 52px; border-radius: 14px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.35rem; flex-shrink: 0; color: #fff;
+}
+.student-dash-card .card-copy { min-width: 0; }
+.student-dash-card .card-title { font-weight: 700; font-size: 1.05rem; margin-bottom: 0.2rem; color: #0f172a; }
+.student-dash-card .card-desc { font-size: 0.85rem; color: #64748b; margin-bottom: 0; line-height: 1.35; }
+.student-dash-card-analytics .card-icon { background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); }
+.student-dash-card-sif .card-icon { background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%); }
+.student-dash-card-mentor .card-icon { background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%); }
 
-.student-dash-table .card-header { background: linear-gradient(90deg, #1e293b 0%, #334155 100%); color: #fff; font-weight: 600; padding: 0.9rem 1.25rem; border: none; border-radius: 14px 14px 0 0; }
-.student-dash-table .table thead th { background: linear-gradient(180deg, #334155 0%, #475569 100%); color: #fff !important; font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; padding: 0.9rem 1rem; border: none; }
+.student-dash-table {
+    border: none; border-radius: 14px; overflow: hidden;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+}
+.student-dash-table .card-header {
+    background: linear-gradient(90deg, #1e293b 0%, #334155 100%);
+    color: #fff; font-weight: 600; padding: 0.9rem 1.25rem; border: none;
+}
+.student-dash-table .table thead th {
+    background: linear-gradient(180deg, #334155 0%, #475569 100%);
+    color: #fff !important; font-weight: 600; font-size: 0.75rem;
+    text-transform: uppercase; letter-spacing: 0.5px; padding: 0.9rem 1rem; border: none;
+}
 .student-dash-table .table tbody td { padding: 0.85rem 1rem; vertical-align: middle; }
 .student-dash-table .table tbody tr:nth-child(even) { background: #f8fafc; }
-.student-dash-table .table tbody tr:hover { background: #eff6ff !important; }
+
+.student-dash-schedule-mobile { display: none; }
+.student-dash-slot {
+    padding: 0.9rem 1rem;
+    border-bottom: 1px solid #e2e8f0;
+}
+.student-dash-slot:last-child { border-bottom: none; }
+.student-dash-slot .slot-time {
+    font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em;
+    text-transform: uppercase; color: #2563eb; margin-bottom: 0.25rem;
+}
+.student-dash-slot .slot-subject {
+    font-weight: 700; color: #0f172a; font-size: 0.95rem;
+    line-height: 1.3; word-break: break-word;
+}
+.student-dash-slot .slot-faculty {
+    font-size: 0.82rem; color: #64748b; margin-top: 0.15rem;
+    word-break: break-word;
+}
 
 @media (max-width: 767.98px) {
-    .student-dash-hero { padding: 1.15rem 1.25rem; }
-    .student-dash-hero .page-title { font-size: 1.25rem !important; }
-    .student-dash-hero .d-flex.align-items-center { flex-direction: column; align-items: flex-start !important; }
-    .student-dash-card .card-body { flex-direction: column; align-items: flex-start; text-align: left; }
-    .student-dash-table .table thead th,
-    .student-dash-table .table tbody td { padding: 0.65rem 0.7rem; font-size: 0.8rem; }
+    .student-dash-hero {
+        padding: 1rem 1.1rem;
+        border-radius: 14px;
+        margin-bottom: 1rem;
+    }
+    .student-dash-hero .hero-logo { height: 36px; }
+    .student-dash-hero .d-flex.align-items-center {
+        width: 100%;
+        flex-direction: row;
+        align-items: flex-start !important;
+        gap: 0.75rem !important;
+    }
+    .student-dash-card .card-body {
+        min-height: 4.5rem;
+        padding: 1rem 1.1rem;
+    }
+    .student-dash-card:hover { transform: none; }
+    .student-dash-card .card-icon { width: 46px; height: 46px; font-size: 1.2rem; }
+    .student-dash-card .card-title { font-size: 1rem; }
+    .student-dash-card .card-desc { font-size: 0.8rem; }
+    .student-dash-links .col-12 { margin-bottom: 0; }
+    .student-dash-table .card-header {
+        font-size: 0.9rem;
+        padding: 0.75rem 1rem;
+        line-height: 1.35;
+    }
+    .student-dash-table-desktop { display: none !important; }
+    .student-dash-schedule-mobile { display: block; }
+}
+@media (hover: none) {
+    .student-dash-card:hover { transform: none; }
 }
 </style>
 
 <div class="student-dash-hero">
-    <div class="d-flex align-items-center gap-3">
+    <div class="d-flex align-items-center gap-3 w-100">
         <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="hero-logo">
-        <div>
+        <div class="hero-copy">
             <h1 class="page-title">Welcome, {{ student.name }}</h1>
             <p class="page-subtitle mb-2">Your attendance portal</p>
             <div class="student-badges d-flex flex-wrap gap-2">
-        <span class="badge bg-primary bg-opacity-25 text-white">Roll No {{ student.roll_no }}</span>
-        <span class="badge bg-info bg-opacity-25 text-white">{{ student.batch.name }}</span>
+                <span class="badge bg-primary bg-opacity-25 text-white">Roll No {{ student.roll_no }}</span>
+                <span class="badge bg-info bg-opacity-25 text-white">{{ student.batch.name }}</span>
             </div>
         </div>
     </div>
 </div>
 
-<div class="row g-4 mb-4">
-    <div class="col-md-6">
+<div class="row g-3 g-md-4 mb-4 student-dash-links">
+    {% if show_student_attendance %}
+    <div class="col-12 col-sm-6 col-lg-4">
         <a href="{% url 'core:student_attendance_analytics' %}" class="card student-dash-card student-dash-card-analytics">
             <div class="card-body">
                 <div class="card-icon"><i class="fas fa-chart-line"></i></div>
-                <div>
+                <div class="card-copy">
                     <p class="card-title">Attendance Analytics</p>
                     <p class="card-desc">Date, week, phase and subject-wise attendance</p>
                 </div>
             </div>
         </a>
     </div>
+    {% endif %}
+    {% if show_student_sif %}
+    <div class="col-12 col-sm-6 col-lg-4">
+        <a href="{% url 'core:student_sif_view' %}" class="card student-dash-card student-dash-card-sif">
+            <div class="card-body">
+                <div class="card-icon"><i class="fas fa-id-card"></i></div>
+                <div class="card-copy">
+                    <p class="card-title">Student Information Form</p>
+                    <p class="card-desc">View your SIF pages on phone or tablet</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+    {% if show_student_friends %}
+    <div class="col-12 col-sm-6 col-lg-4">
+        <a href="{% url 'core:student_friends_details' %}" class="card student-dash-card student-dash-card-sif">
+            <div class="card-body">
+                <div class="card-icon" style="background:linear-gradient(135deg,#db2777,#7c3aed);"><i class="fas fa-user-friends"></i></div>
+                <div class="card-copy">
+                    <p class="card-title">Friends Details</p>
+                    <p class="card-desc">Semester-wise friends circle for SIF page 40</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+    {% if show_student_hostel %}
+    <div class="col-12 col-sm-6 col-lg-4">
+        <a href="{% url 'core:student_hostel_details' %}" class="card student-dash-card student-dash-card-sif">
+            <div class="card-body">
+                <div class="card-icon" style="background:linear-gradient(135deg,#0284c7,#0d9488);"><i class="fas fa-home"></i></div>
+                <div class="card-copy">
+                    <p class="card-title">Hostel Details</p>
+                    <p class="card-desc">Semester-wise PG / hostel for SIF page 34</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+    {% if show_student_scholarship %}
+    <div class="col-12 col-sm-6 col-lg-4">
+        <a href="{% url 'core:student_scholarship_details' %}" class="card student-dash-card student-dash-card-sif">
+            <div class="card-body">
+                <div class="card-icon" style="background:linear-gradient(135deg,#7c3aed,#db2777);"><i class="fas fa-hand-holding-usd"></i></div>
+                <div class="card-copy">
+                    <p class="card-title">Scholarship Details</p>
+                    <p class="card-desc">Sem 1–4 → SIF 36 · Sem 5–8 → SIF 37</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+    {% if show_student_cocurricular %}
+    <div class="col-12 col-sm-6 col-lg-4">
+        <a href="{% url 'core:student_cocurricular_details' %}" class="card student-dash-card student-dash-card-sif">
+            <div class="card-body">
+                <div class="card-icon" style="background:linear-gradient(135deg,#7c3aed,#db2777);"><i class="fas fa-trophy"></i></div>
+                <div class="card-copy">
+                    <p class="card-title">Co-curricular Activities</p>
+                    <p class="card-desc">Technical, sports &amp; cultural events for SIF page 35</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+    {% if show_student_mentorship %}
+    <div class="col-12 col-sm-6 col-lg-4">
+        <a href="{% url 'core:student_mentorship' %}" class="card student-dash-card student-dash-card-mentor">
+            <div class="card-body">
+                <div class="card-icon"><i class="fas fa-user-tie"></i></div>
+                <div class="card-copy">
+                    <p class="card-title">Mentorship</p>
+                    <p class="card-desc">Your faculty mentor contact details</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
 </div>
 
-<div class="card student-dash-table overflow-hidden">
+<div class="card student-dash-table">
     <div class="card-header">Today's schedule (your batch)</div>
     {% if schedule %}
-    <div class="table-responsive">
+    <div class="table-responsive student-dash-table-desktop">
         <table class="table table-hover mb-0">
             <thead>
                 <tr>
@@ -89,8 +260,17 @@
             </tbody>
         </table>
     </div>
+    <div class="student-dash-schedule-mobile">
+        {% for s in schedule %}
+        <div class="student-dash-slot">
+            <div class="slot-time">{{ s.time_slot }}</div>
+            <div class="slot-subject">{{ s.subject }}</div>
+            <div class="slot-faculty">{{ s.faculty }}</div>
+        </div>
+        {% endfor %}
+    </div>
     {% else %}
-    <p class="text-center text-secondary py-5 mb-0">No classes scheduled for today.</p>
+    <p class="text-center text-secondary py-4 py-md-5 mb-0 px-3">No classes scheduled for today.</p>
     {% endif %}
 </div>
 {% endblock %}

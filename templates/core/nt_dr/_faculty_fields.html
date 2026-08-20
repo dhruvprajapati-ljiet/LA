@@ -1,0 +1,185 @@
+    <div class="nt-card sec-load">
+        <div class="nt-head">
+            <span><i class="fas fa-exchange-alt me-2"></i>Load adjustment done</span>
+            <span class="nt-credit-pill">Credit <span data-cr="load">{{ bd.load|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule">0.1 credit for every 1 hour of load adjustment.</p>
+            <div class="row g-3">
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">Hours of load adjustment</label>
+                    <input type="number" step="0.25" min="0" name="load_adj_hours" class="form-control nt-in" value="{{ entry.load_adj_hours|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">Credit = hours × 0.1</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-parent">
+        <div class="nt-head">
+            <span><i class="fas fa-house-user me-2"></i>Parent interaction</span>
+            <span class="nt-credit-pill">Credit <span data-cr="parent">{{ bd.parent|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule">Home visit: Mother = 1.0 · Father = 1.5 · Mother (father expired) = 1.5. Personal discussion in institute = 0.25 per student. Max 2 faculty per home visit.</p>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label nt">Division / Roll No. of student</label>
+                    <textarea name="pi_roll_nos" class="form-control" rows="3" placeholder="One per line">{{ entry.pi_roll_nos|default:'' }}</textarea>
+                    <div class="small text-muted mt-1">One per line for home visit / PTM students.</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label nt">Name of student</label>
+                    <textarea name="pi_student_names" class="form-control" rows="3" placeholder="Full name">{{ entry.pi_student_names|default:'' }}</textarea>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label nt">Contact No.</label>
+                    <textarea name="pi_contacts" class="form-control" rows="3" placeholder="Mobile number">{{ entry.pi_contacts|default:'' }}</textarea>
+                </div>
+                <div class="col-md-12">
+                    <label class="form-label nt">Home visit details</label>
+                    <input type="text" name="home_visit_details" class="form-control" value="{{ entry.home_visit_details|default:'' }}" placeholder="Location, purpose, outcome…">
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Met Mother</label>
+                    <input type="number" min="0" name="home_visit_mother_count" class="form-control nt-in" value="{{ entry.home_visit_mother_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">+1.0 credit each</div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Met Father</label>
+                    <input type="number" min="0" name="home_visit_father_count" class="form-control nt-in" value="{{ entry.home_visit_father_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">+1.5 credit each</div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Mother (Father expired)</label>
+                    <input type="number" min="0" name="home_visit_mother_father_expired_count" class="form-control nt-in" value="{{ entry.home_visit_mother_father_expired_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">+1.5 credit each</div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">PTM / Personal discussion</label>
+                    <input type="number" min="0" name="ptm_count" class="form-control nt-in" value="{{ entry.ptm_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">+0.25 credit per student</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-follow">
+        <div class="nt-head">
+            <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / any other reason</span>
+            <span class="nt-credit-pill">Credit <span data-cr="followup">{{ bd.followup|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule">Received calls ÷ 20 · Not received ÷ 100 · SMS ÷ 60.</p>
+            <div class="row g-3">
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Less attendance · received calls</label>
+                    <input type="number" min="0" name="fu_la_received" class="form-control nt-in" value="{{ entry.fu_la_received|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">÷ 20 for credit</div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Less attendance · not received / switch-off</label>
+                    <input type="number" min="0" name="fu_la_not_received" class="form-control nt-in" value="{{ entry.fu_la_not_received|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">÷ 100 for credit</div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Any other reason · received</label>
+                    <input type="number" min="0" name="fu_other_received" class="form-control nt-in" value="{{ entry.fu_other_received|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">÷ 20 for credit</div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Any other reason · not received</label>
+                    <input type="number" min="0" name="fu_other_not_received" class="form-control nt-in" value="{{ entry.fu_other_not_received|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">÷ 100 for credit</div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">No. of SMS sent</label>
+                    <input type="number" min="0" name="fu_sms_count" class="form-control nt-in" value="{{ entry.fu_sms_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">÷ 60 for credit</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-sif">
+        <div class="nt-head">
+            <span><i class="fas fa-id-card me-2"></i>SIF / SIP credit</span>
+            <span class="nt-credit-pill">Credit <span data-cr="sif">{{ bd.sif|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule">Counseling: 1 cr = 3 · Hardcopy SIF: 1 cr = 4 · Softcopy SIF: 1 cr = 6 · SIP office work: 1 cr = 5 hours.</p>
+            <div class="row g-3">
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Counseling (new admission)</label>
+                    <input type="number" min="0" name="sif_counseling_count" class="form-control nt-in" value="{{ entry.sif_counseling_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">1 cr = 3 sessions</div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Hardcopy SIF filled</label>
+                    <input type="number" min="0" name="sif_hardcopy_count" class="form-control nt-in" value="{{ entry.sif_hardcopy_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">1 cr = 4 fillings</div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Softcopy SIF entries</label>
+                    <input type="number" min="0" name="sif_softcopy_count" class="form-control nt-in" value="{{ entry.sif_softcopy_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">1 cr = 6 entries</div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">SIP office work (hours)</label>
+                    <input type="number" step="0.25" min="0" name="sip_office_hours" class="form-control nt-in" value="{{ entry.sip_office_hours|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">1 cr = 5 hours</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-ewh">
+        <div class="nt-head">
+            <span><i class="fas fa-clock me-2"></i>Extra working hours</span>
+            <span class="nt-credit-pill">Credit <span data-cr="ewh">{{ bd.ewh|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule">Stayback / working on holiday / leave: 1 credit = 5 hours.</p>
+            <div class="row g-3">
+                <div class="col-md-8">
+                    <label class="form-label nt">Activity description</label>
+                    <input type="text" name="ewh_description" class="form-control" value="{{ entry.ewh_description|default:'' }}" placeholder="e.g. Stayback for project review, holiday work…">
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">Total hours</label>
+                    <input type="number" step="0.25" min="0" name="ewh_hours" class="form-control nt-in" value="{{ entry.ewh_hours|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">1 cr = 5 hours</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-aoa">
+        <div class="nt-head">
+            <span><i class="fas fa-layer-group me-2"></i>Any other activity</span>
+            <span class="nt-credit-pill">Credit <span data-cr="aoa">{{ bd.aoa|floatformat:2 }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule">Defined as per LJU rules: enter credit directly. Not defined: enter hours (1 credit = 5 hours).</p>
+            <div class="row g-3">
+                <div class="col-md-7">
+                    <label class="form-label nt">Defined activity description</label>
+                    <input type="text" name="aoa_defined_desc" class="form-control" value="{{ entry.aoa_defined_desc|default:'' }}" placeholder="Activity name as per LJU rules">
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Defined credit</label>
+                    <input type="number" step="0.01" min="0" name="aoa_defined_credit" class="form-control nt-in" value="{{ entry.aoa_defined_credit|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">Direct credit value</div>
+                </div>
+                <div class="col-md-7">
+                    <label class="form-label nt">Not-defined activity description</label>
+                    <input type="text" name="aoa_undefined_desc" class="form-control" value="{{ entry.aoa_undefined_desc|default:'' }}" placeholder="Activity not listed in LJU rules">
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label nt">Not-defined hours</label>
+                    <input type="number" step="0.25" min="0" name="aoa_undefined_hours" class="form-control nt-in" value="{{ entry.aoa_undefined_hours|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">1 cr = 5 hours</div>
+                </div>
+            </div>
+        </div>
+    </div>

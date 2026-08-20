@@ -3,10 +3,37 @@ from . import admission_views
 from . import student_portal_views
 from . import dr_facilities_views
 from . import exam_coordination_views
+from .exam_proxy_adjustment import (
+    dept_exam_proxy_checking,
+    dept_exam_proxy_hub,
+    dept_exam_proxy_showing,
+    dept_exam_proxy_supervision_page,
+)
+from .exam_child_reports import (
+    dept_exam_child_analytics,
+    dept_exam_child_analytics_excel,
+    dept_exam_completion_checking,
+    dept_exam_completion_checking_bulk,
+    dept_exam_completion_checking_save,
+    dept_exam_completion_hub,
+    dept_exam_completion_showing,
+    dept_exam_completion_showing_bulk,
+    dept_exam_completion_showing_save,
+    dept_exam_completion_solution,
+    dept_exam_completion_solution_bulk,
+    dept_exam_completion_solution_save,
+    dept_exam_completion_supervision,
+    dept_exam_completion_supervision_bulk,
+    dept_exam_completion_supervision_save,
+)
+from .exam_hub_analytics import dept_exam_hub_analytics, dept_exam_hub_analytics_excel
 from . import paper_duty_views
+from . import paper_solution_views
+from . import nt_dr_views
 from . import section_credit_views
 from . import faculty_feedback_views
 from . import faculty_profile_views
+from . import student_credential_views
 from . import views
 
 app_name = 'core'
@@ -131,6 +158,21 @@ urlpatterns = [
         name='admin_sif_import_poor_result',
     ),
     path('admin/sif-students/', views.admin_sif_students, name='admin_sif_students'),
+    path(
+        'admin/sif-students/export-excel/',
+        views.admin_sif_students_excel,
+        name='admin_sif_students_excel',
+    ),
+    path(
+        'admin/sif-students/export-extra-information-excel/',
+        views.admin_sif_students_extra_information_excel,
+        name='admin_sif_students_extra_information_excel',
+    ),
+    path(
+        'admin/sif-students/export-erp-excel/',
+        views.admin_sif_students_erp_excel,
+        name='admin_sif_students_erp_excel',
+    ),
     path('admin/sif-lock-settings/', views.admin_sif_lock_settings, name='admin_sif_lock_settings'),
     path('admin/sif-students/<int:student_id>/', views.admin_sif_student_detail, name='admin_sif_student_detail'),
     path(
@@ -238,7 +280,26 @@ urlpatterns = [
     ),
     path('admin/generate-credentials/', views.generate_credentials_choice, name='generate_credentials_choice'),
     path('admin/faculties/generate-credentials/', views.faculty_generate_credentials, name='faculty_generate_credentials'),
-    path('admin/students/generate-credentials/', views.student_generate_credentials, name='student_generate_credentials'),
+    path(
+        'admin/students/generate-credentials/',
+        student_credential_views.student_generate_credentials,
+        name='student_generate_credentials',
+    ),
+    path(
+        'admin/students/credentials/',
+        student_credential_views.admin_student_credentials,
+        name='admin_student_credentials',
+    ),
+    path(
+        'admin/students/credentials/change-password/',
+        student_credential_views.student_credentials_change_password,
+        name='admin_student_credentials_change',
+    ),
+    path(
+        'admin/students/credentials/generate-one/',
+        student_credential_views.student_credentials_generate_one,
+        name='admin_student_credentials_generate_one',
+    ),
     path('admin/credentials-result/', views.credentials_result, name='credentials_result'),
     path('admin/faculties/credentials-result/', views.faculty_credentials_result, name='faculty_credentials_result'),
     path('admin/credentials/download/<str:filename>/', views.download_credentials_file, name='download_credentials_file'),
@@ -566,6 +627,48 @@ urlpatterns = [
         paper_duty_views.paper_setting_completion_dismiss,
         name='paper_setting_completion_dismiss',
     ),
+    path('exam-dr/paper-solution/', paper_solution_views.paper_solution_dashboard, name='paper_solution_dashboard'),
+    path('exam-dr/paper-solution/phases/add/', paper_solution_views.paper_solution_phase_add, name='paper_solution_phase_add'),
+    path(
+        'exam-dr/paper-solution/phases/<int:phase_id>/rename/',
+        paper_solution_views.paper_solution_phase_rename,
+        name='paper_solution_phase_rename',
+    ),
+    path(
+        'exam-dr/paper-solution/phases/<int:phase_id>/delete/',
+        paper_solution_views.paper_solution_phase_delete,
+        name='paper_solution_phase_delete',
+    ),
+    path(
+        'exam-dr/paper-solution/phases/<int:phase_id>/',
+        paper_solution_views.paper_solution_phase_detail,
+        name='paper_solution_phase_detail',
+    ),
+    path(
+        'exam-dr/paper-solution/phases/<int:phase_id>/duty/add/',
+        paper_solution_views.paper_solution_duty_add,
+        name='paper_solution_duty_add',
+    ),
+    path(
+        'exam-dr/paper-solution/phases/<int:phase_id>/duty/<int:duty_id>/delete/',
+        paper_solution_views.paper_solution_duty_delete,
+        name='paper_solution_duty_delete',
+    ),
+    path(
+        'exam-dr/paper-solution/phases/<int:phase_id>/clear/',
+        paper_solution_views.paper_solution_phase_clear,
+        name='paper_solution_phase_clear',
+    ),
+    path(
+        'exam-dr/paper-solution/completion/<int:pk>/approve/',
+        paper_solution_views.paper_solution_completion_approve,
+        name='paper_solution_completion_approve',
+    ),
+    path(
+        'exam-dr/paper-solution/completion/<int:pk>/dismiss/',
+        paper_solution_views.paper_solution_completion_dismiss,
+        name='paper_solution_completion_dismiss',
+    ),
     path(
         'exam-dr/credit-settings/',
         paper_duty_views.exam_credit_settings,
@@ -602,6 +705,105 @@ urlpatterns = [
         name='dept_exam_child_select_context',
     ),
     path('exam-dept/', exam_coordination_views.dept_exam_dashboard, name='dept_exam_dashboard'),
+    path('exam-dept/duties/', exam_coordination_views.dept_exam_child_duties, name='dept_exam_child_duties'),
+    path('exam-dept/proxy/', dept_exam_proxy_hub, name='dept_exam_proxy_hub'),
+    path(
+        'exam-dept/proxy/supervision/',
+        dept_exam_proxy_supervision_page,
+        name='dept_exam_proxy_supervision_page',
+    ),
+    path(
+        'exam-dept/proxy/paper-checking/',
+        dept_exam_proxy_checking,
+        name='dept_exam_proxy_checking',
+    ),
+    path(
+        'exam-dept/proxy/paper-showing/',
+        dept_exam_proxy_showing,
+        name='dept_exam_proxy_showing',
+    ),
+    path('exam-dept/completion/', dept_exam_completion_hub, name='dept_exam_completion_hub'),
+    path(
+        'exam-dept/completion/supervision/',
+        dept_exam_completion_supervision,
+        name='dept_exam_completion_supervision',
+    ),
+    path(
+        'exam-dept/completion/supervision/save/',
+        dept_exam_completion_supervision_save,
+        name='dept_exam_completion_supervision_save',
+    ),
+    path(
+        'exam-dept/completion/supervision/bulk/',
+        dept_exam_completion_supervision_bulk,
+        name='dept_exam_completion_supervision_bulk',
+    ),
+    path(
+        'exam-dept/completion/paper-checking/',
+        dept_exam_completion_checking,
+        name='dept_exam_completion_checking',
+    ),
+    path(
+        'exam-dept/completion/paper-checking/save/',
+        dept_exam_completion_checking_save,
+        name='dept_exam_completion_checking_save',
+    ),
+    path(
+        'exam-dept/completion/paper-checking/bulk/',
+        dept_exam_completion_checking_bulk,
+        name='dept_exam_completion_checking_bulk',
+    ),
+    path(
+        'exam-dept/completion/paper-showing/',
+        dept_exam_completion_showing,
+        name='dept_exam_completion_showing',
+    ),
+    path(
+        'exam-dept/completion/paper-showing/save/',
+        dept_exam_completion_showing_save,
+        name='dept_exam_completion_showing_save',
+    ),
+    path(
+        'exam-dept/completion/paper-showing/bulk/',
+        dept_exam_completion_showing_bulk,
+        name='dept_exam_completion_showing_bulk',
+    ),
+    path(
+        'exam-dept/completion/paper-solution/',
+        dept_exam_completion_solution,
+        name='dept_exam_completion_solution',
+    ),
+    path(
+        'exam-dept/completion/paper-solution/save/',
+        dept_exam_completion_solution_save,
+        name='dept_exam_completion_solution_save',
+    ),
+    path(
+        'exam-dept/completion/paper-solution/bulk/',
+        dept_exam_completion_solution_bulk,
+        name='dept_exam_completion_solution_bulk',
+    ),
+    path('exam-dept/analytics/', dept_exam_child_analytics, name='dept_exam_child_analytics'),
+    path(
+        'exam-dept/analytics.xlsx',
+        dept_exam_child_analytics_excel,
+        name='dept_exam_child_analytics_excel',
+    ),
+    path(
+        'exam-dept/hub-analytics/',
+        dept_exam_hub_analytics,
+        name='dept_exam_hub_analytics',
+    ),
+    path(
+        'exam-dept/hub-analytics.xlsx',
+        dept_exam_hub_analytics_excel,
+        name='dept_exam_hub_analytics_excel',
+    ),
+    path(
+        'exam-dept/user-management/',
+        exam_coordination_views.dept_exam_user_management,
+        name='dept_exam_user_management',
+    ),
     path('exam-dept/link-department/', exam_coordination_views.dept_exam_link_department, name='dept_exam_link_department'),
     path('exam-dept/phases/add/', exam_coordination_views.dept_exam_phase_add, name='dept_exam_phase_add'),
     path(
@@ -700,11 +902,41 @@ urlpatterns = [
     path('faculty/doubt-solving/students.json', views.faculty_doubt_students_data, name='faculty_doubt_students_data'),
     path('faculty/project-solving/students.json', views.faculty_project_students_data, name='faculty_project_students_data'),
     path('faculty/mentorship/', views.faculty_mentorship, name='faculty_mentorship'),
+    path(
+        'faculty/student-credentials/',
+        student_credential_views.faculty_student_credentials,
+        name='faculty_student_credentials',
+    ),
+    path(
+        'faculty/student-credentials/change-password/',
+        student_credential_views.student_credentials_change_password,
+        name='faculty_student_credentials_change',
+    ),
+    path(
+        'faculty/student-credentials/generate-one/',
+        student_credential_views.student_credentials_generate_one,
+        name='faculty_student_credentials_generate_one',
+    ),
     path('faculty/mentorship/sif/', views.faculty_sif_students, name='faculty_sif_students'),
     path(
         'faculty/mentorship/sif/export-list.csv',
         views.faculty_sif_students_export_csv,
         name='faculty_sif_students_export_csv',
+    ),
+    path(
+        'faculty/mentorship/sif/export-excel/',
+        views.faculty_sif_students_excel,
+        name='faculty_sif_students_excel',
+    ),
+    path(
+        'faculty/mentorship/sif/export-extra-information-excel/',
+        views.faculty_sif_students_extra_information_excel,
+        name='faculty_sif_students_extra_information_excel',
+    ),
+    path(
+        'faculty/mentorship/sif/export-erp-excel/',
+        views.faculty_sif_students_erp_excel,
+        name='faculty_sif_students_erp_excel',
     ),
     path(
         'faculty/mentorship/sif/import-personal/',
@@ -835,6 +1067,11 @@ urlpatterns = [
         exam_coordination_views.faculty_paper_setting_completion_request,
         name='faculty_paper_setting_completion_request',
     ),
+    path(
+        'faculty/paper-solution/completion-request/',
+        exam_coordination_views.faculty_paper_solution_completion_request,
+        name='faculty_paper_solution_completion_request',
+    ),
 
     # Student
     path('student-dashboard/', views.student_dashboard, name='student_dashboard'),
@@ -844,4 +1081,41 @@ urlpatterns = [
     path('student/sif/view/', student_portal_views.student_sif_full_view, name='student_sif_full_view'),
     path('student/sif/pdf/', student_portal_views.student_sif_pdf, name='student_sif_pdf'),
     path('student/mentorship/', student_portal_views.student_mentorship, name='student_mentorship'),
+    path(
+        'student/friends-details/',
+        student_portal_views.student_friends_details,
+        name='student_friends_details',
+    ),
+    path(
+        'student/friends-details/lookup/',
+        student_portal_views.student_friends_lookup,
+        name='student_friends_lookup',
+    ),
+    path(
+        'student/hostel-details/',
+        student_portal_views.student_hostel_details,
+        name='student_hostel_details',
+    ),
+    path(
+        'student/scholarship-details/',
+        student_portal_views.student_scholarship_details,
+        name='student_scholarship_details',
+    ),
+    path(
+        'student/cocurricular-details/',
+        student_portal_views.student_cocurricular_details,
+        name='student_cocurricular_details',
+    ),
+    path('faculty/nt-dr/', nt_dr_views.faculty_nt_dr_entry, name='faculty_nt_dr_entry'),
+    path('faculty/nt-dr/department/', nt_dr_views.faculty_nt_dr_department, name='faculty_nt_dr_department'),
+    path('faculty/nt-dr/analytics/', nt_dr_views.faculty_nt_dr_analytics, name='faculty_nt_dr_analytics'),
+    path('admin/nt-dr/', nt_dr_views.hod_nt_dr_hub, name='hod_nt_dr_hub'),
+    path('admin/nt-dr/management/', nt_dr_views.hod_nt_dr_management, name='hod_nt_dr_management'),
+    path('admin/nt-dr/details/', nt_dr_views.hod_nt_dr_details, name='hod_nt_dr_details'),
+    path('admin/nt-dr/hod-section/', nt_dr_views.hod_nt_dr_hod_section, name='hod_nt_dr_hod_section'),
+    path('admin/nt-dr/edit-faculty/', nt_dr_views.hod_nt_dr_edit_faculty, name='hod_nt_dr_edit_faculty'),
+    path('admin/nt-dr/delete-entry/', nt_dr_views.hod_nt_dr_delete_entry, name='hod_nt_dr_delete_entry'),
+    path('admin/nt-dr/reports/', nt_dr_views.hod_nt_dr_reports, name='hod_nt_dr_reports'),
+    path('admin/nt-dr/analytics/', nt_dr_views.hod_nt_dr_analytics, name='hod_nt_dr_analytics'),
+    path('admin/nt-dr/excel/', nt_dr_views.hod_nt_dr_excel, name='hod_nt_dr_excel'),
 ]

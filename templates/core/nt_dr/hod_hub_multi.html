@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block title %}Non-teaching DR — all departments{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/nt_dr/_styles.html' %}
+{% endblock %}
+{% block content %}
+<div class="nt-hero">
+    <div>
+        <h1>Non-teaching DR</h1>
+        <p>All departments in scope · pick one to manage or download combined reports</p>
+    </div>
+</div>
+
+{% include 'core/nt_dr/_scope_bar.html' %}
+
+<div class="row g-3">
+    {% for d in departments %}
+    <div class="col-md-4">
+        <div class="nt-card h-100">
+            <div class="nt-head"><span>{{ d.name }}</span></div>
+            <div class="nt-body">
+                <div class="d-flex flex-wrap gap-2">
+                    <a class="btn btn-sm btn-outline-primary" href="{% url 'core:hod_nt_dr_management' %}?department_id={{ d.pk }}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">Management</a>
+                    <a class="btn btn-sm btn-primary" href="{% url 'core:hod_nt_dr_details' %}?department_id={{ d.pk }}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">Details</a>
+                    <a class="btn btn-sm btn-warning text-dark fw-bold" href="{% url 'core:hod_nt_dr_analytics' %}?department_id={{ d.pk }}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">Analytics</a>
+                    <a class="btn btn-sm btn-success" href="{% url 'core:hod_nt_dr_reports' %}?department_id={{ d.pk }}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">Reports</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% empty %}
+    <div class="col-12"><div class="alert alert-warning">No departments in this scope.</div></div>
+    {% endfor %}
+</div>
+
+{% if departments %}
+<div class="nt-card mt-2">
+    <div class="nt-head"><span><i class="fas fa-file-archive me-2"></i>Bulk download</span></div>
+    <div class="nt-body">
+        <p class="small text-muted">Download Excel for every department (one file per department in a ZIP). Set week on the reports page first, or use default first week per department.</p>
+        <a class="btn btn-success fw-semibold" href="{% url 'core:hod_nt_dr_reports' %}?department_id=all{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">
+            <i class="fas fa-file-excel me-2"></i>Go to reports (all departments)
+        </a>
+        <a class="btn btn-warning text-dark fw-semibold" href="{% url 'core:hod_nt_dr_analytics' %}?department_id=all{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">
+            <i class="fas fa-chart-line me-2"></i>Analytics (all departments)
+        </a>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

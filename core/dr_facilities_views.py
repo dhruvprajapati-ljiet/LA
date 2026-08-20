@@ -22,6 +22,7 @@ from core.exam_coordination_views import (
 from core.semester_scope import exam_section_working_semester_ids
 from core.exam_subunit_scope import phases_for_subunit_prof, subunit_supervision_duty_filter_q
 from core.models import Department, Faculty, SupervisionDuty, SupervisionExamPhase
+from core.paper_duty_scope import hub_managed_department_ids
 from core.supervision_dr_export import build_supervision_dr_excel
 
 LIST_LIMIT = 2500
@@ -65,9 +66,10 @@ def _scope(request) -> dict | None:
             return None
         if _is_hub_coordinator(prof):
             sid = prof.institute_semester_id
+            dept_ids = list(hub_managed_department_ids(prof))
             return {
                 'label': f'Hub ({request.user.username}) — {prof.institute_semester.label}',
-                'department_ids_allowed': None,
+                'department_ids_allowed': dept_ids,
                 'faculty_department_filter': None,
                 'phase_qs': SupervisionExamPhase.objects.filter(
                     hub_coordinator=request.user,
@@ -202,6 +204,8 @@ def dr_facilities_dashboard(request):
 
     dept_choices = list(_department_choices(scope))
     fac_choices = list(_faculty_choices(scope))
+    if department_id:
+        fac_choices = [f for f in fac_choices if f.department_id == department_id]
 
     duties_qs = _filtered_duties(
         request,
@@ -225,8 +229,11 @@ def dr_facilities_dashboard(request):
 
     context = {
         'scope_label': scope['label'],
-        'show_institute_filters': scope['department_ids_allowed'] is None
-        or _exam_section_only(request),
+        'show_institute_filters': (
+            scope['department_ids_allowed'] is None
+            or len(dept_choices) > 1
+            or _exam_section_only(request)
+        ),
         'phases': phases,
         'departments': dept_choices,
         'faculties': fac_choices,

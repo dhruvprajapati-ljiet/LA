@@ -23,6 +23,7 @@
             <button type="submit" class="btn btn-outline-light btn-sm"><i class="fas fa-search"></i></button>
         </form>
         <a href="{% url 'core:generate_credentials_choice' %}" class="btn btn-success btn-sm"><i class="fas fa-key me-1"></i> Generate credentials</a>
+        <a href="{% url 'core:admin_student_credentials' %}" class="btn btn-outline-success btn-sm"><i class="fas fa-list me-1"></i> Student passwords</a>
         <a href="{% url 'core:student_add' %}" class="btn btn-success btn-sm"><i class="fas fa-plus me-1"></i> Add Student</a>
         <a href="{% url 'core:student_upload' %}" class="btn btn-primary-app btn-sm"><i class="fas fa-upload me-1"></i> Upload CSV</a>
         <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#csvFormatModal" title="CSV format"><i class="fas fa-info-circle"></i></button>

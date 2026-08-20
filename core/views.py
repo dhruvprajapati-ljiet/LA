@@ -820,11 +820,17 @@ def faculty_portal_feature_allowed(request, url_name):
         'faculty_extra_lecture_requests': d.faculty_show_mark_attendance
         and getattr(d, 'faculty_show_extra_lecture_requests', True),
         'faculty_mentorship': d.faculty_show_mentorship,
+        'faculty_student_credentials': getattr(d, 'faculty_show_student_credentials', False),
+        'faculty_student_credentials_change': getattr(d, 'faculty_show_student_credentials', False),
+        'faculty_student_credentials_generate_one': getattr(d, 'faculty_show_student_credentials', False),
         'faculty_doubt_solving': d.faculty_show_doubt_solving,
         'faculty_doubt_students_data': d.faculty_show_doubt_solving,
         'faculty_project_solving': d.faculty_show_project_solving,
         'faculty_project_students_data': d.faculty_show_project_solving,
         'faculty_dr_load': d.faculty_show_dr_weekly_load,
+        'faculty_nt_dr_entry': getattr(d, 'faculty_show_nt_dr', True),
+        'faculty_nt_dr_department': getattr(d, 'faculty_show_nt_dr', True),
+        'faculty_nt_dr_analytics': getattr(d, 'faculty_show_nt_dr', True),
         'faculty_mark_analytics': d.faculty_show_mark_analytics,
         'faculty_mark_analytics_risk_excel': d.faculty_show_mark_analytics,
         'faculty_mark_analytics_risk_all_excel': d.faculty_show_mark_analytics,
@@ -1787,9 +1793,11 @@ def admin_faculty_portal_management(request):
         'faculty_show_mark_attendance',
         'faculty_show_extra_lecture_requests',
         'faculty_show_mentorship',
+        'faculty_show_student_credentials',
         'faculty_show_doubt_solving',
         'faculty_show_project_solving',
         'faculty_show_dr_weekly_load',
+        'faculty_show_nt_dr',
         'faculty_show_mark_analytics',
         'faculty_show_marks_report',
         'faculty_show_student_marksheet',
@@ -1800,6 +1808,13 @@ def admin_faculty_portal_management(request):
         'faculty_show_daily_risky_student',
         'faculty_show_risk_student_info_dual',
         'faculty_show_suggestion_feedback',
+        'student_show_attendance_analytics',
+        'student_show_sif',
+        'student_show_mentorship',
+        'student_show_friends_details',
+        'student_show_hostel_details',
+        'student_show_scholarship_details',
+        'student_show_cocurricular_details',
     )
     if request.method == 'POST':
         if dept.pk not in allowed_management_ids:
@@ -1820,7 +1835,7 @@ def admin_faculty_portal_management(request):
             sem.save(update_fields=['faculty_sif_enabled'])
         messages.success(
             request,
-            f'Faculty portal options for "{dept.name}" saved.',
+            f'Portal options for "{dept.name}" saved.',
         )
         return redirect(f'{reverse("core:admin_faculty_portal_management")}?department_id={dept.pk}')
     sem = dept.institute_semester
@@ -2271,7 +2286,20 @@ def student_dashboard(request):
             'subject': subj.name if subj else (slot.subject.name if slot.subject else 'N/A'),
             'faculty': fac.short_name if fac else (slot.faculty.short_name if slot.faculty else '—'),
         })
-    ctx = {'student': student, 'schedule': schedule}
+    from core.student_portal_views import student_portal_nav_flags
+
+    flags = student_portal_nav_flags(student)
+    ctx = {
+        'student': student,
+        'schedule': schedule,
+        'show_student_attendance': flags['show_attendance_analytics'],
+        'show_student_sif': flags['show_sif'],
+        'show_student_mentorship': flags['show_mentorship'],
+        'show_student_friends': flags['show_friends'],
+        'show_student_hostel': flags['show_hostel'],
+        'show_student_scholarship': flags['show_scholarship'],
+        'show_student_cocurricular': flags['show_cocurricular'],
+    }
     return render(request, 'core/student/dashboard.html', ctx)
 
 
@@ -4317,7 +4345,7 @@ def download_student_credentials_excel(request):
     thin_border = Border(left=Side(style='thin'), right=Side(style='thin'), top=Side(style='thin'), bottom=Side(style='thin'))
     header_fill = PatternFill(start_color='4F81BD', end_color='4F81BD', fill_type='solid')
     header_font = Font(bold=True, color='FFFFFF')
-    headers = ['Department', 'Batch', 'Roll No', 'Enrollment No', 'Name', 'Username', 'Note']
+    headers = ['Department', 'Batch', 'Roll No', 'Enrollment No', 'Name', 'Username', 'Password', 'Note']
     for c, h in enumerate(headers, 1):
         cell = ws.cell(1, c, h)
         cell.font = header_font
@@ -4329,15 +4357,17 @@ def download_student_credentials_excel(request):
         ws.cell(row_idx, 3, s.roll_no).border = thin_border
         ws.cell(row_idx, 4, s.enrollment_no or '').border = thin_border
         ws.cell(row_idx, 5, s.name).border = thin_border
-        ws.cell(row_idx, 6, s.user.username).border = thin_border
-        ws.cell(row_idx, 7, 'Password set at creation. Use Change Password to reset.').border = thin_border
+        ws.cell(row_idx, 6, s.user.username if s.user_id else '').border = thin_border
+        ws.cell(row_idx, 7, (s.login_password or '').strip() or '—').border = thin_border
+        ws.cell(row_idx, 8, 'Change password from Student credentials if PIN is missing.').border = thin_border
     ws.column_dimensions['A'].width = 18
     ws.column_dimensions['B'].width = 12
     ws.column_dimensions['C'].width = 12
     ws.column_dimensions['D'].width = 18
     ws.column_dimensions['E'].width = 28
     ws.column_dimensions['F'].width = 20
-    ws.column_dimensions['G'].width = 42
+    ws.column_dimensions['G'].width = 12
+    ws.column_dimensions['H'].width = 48
     bio = BytesIO()
     wb.save(bio)
     bio.seek(0)
@@ -4494,27 +4524,37 @@ def student_upload(request):
             from core.sif_enrollment_transfer import migrate_sif_by_enrollment_to_new_student
 
             stats = upsert_students_for_batch(dept, batch, rows)
+            created_pks = set(stats.get('created_pks') or [])
             n_prefill = 0
             n_sif_carry = 0
+            # Admission SIF prefill: new students only (never wipe existing SIF on re-upload).
+            # Cross-semester SIF carry: enrollment (preferred) or application/merit number;
+            # only from an earlier semester → this one (safe on Sem-1 re-upload).
             for r in rows:
                 st = Student.objects.filter(
                     department=dept, batch=batch, roll_no=r['roll_no']
                 ).first()
                 if not st:
                     continue
-                draft = find_admission_draft(dept, r.get('merit_number', ''))
-                if draft and copy_admission_draft_to_student(st, draft):
-                    n_prefill += 1
+                if st.pk in created_pks:
+                    draft = find_admission_draft(dept, r.get('merit_number', ''))
+                    if draft and copy_admission_draft_to_student(st, draft):
+                        n_prefill += 1
                 moved, _donor = migrate_sif_by_enrollment_to_new_student(st)
                 if moved:
                     n_sif_carry += 1
-            extra = f' · {n_prefill} student(s) pre-filled from admission SIF (merit match).' if n_prefill else ''
+            extra = f' · {n_prefill} new student(s) pre-filled from admission SIF (merit match).' if n_prefill else ''
             extra += (
-                f' · {n_sif_carry} student(s): SIF copied from another department by same enrollment '
-                f'(removed from old student rows).'
+                f' · {n_sif_carry} student(s): SIF + mentor-call history carried from a prior semester '
+                f'(matched by enrollment or application/merit number).'
                 if n_sif_carry
                 else ''
             )
+            if stats['updated'] or stats['roll_changed']:
+                extra += (
+                    ' · Existing students kept their SIF / mentor-call / attendance-risk history '
+                    '(only profile fields from CSV were updated; blank mentor cells did not clear mentors).'
+                )
             if stats['kept_not_in_csv']:
                 extra += (
                     f' · {stats["kept_not_in_csv"]} student(s) not in this file were kept '
@@ -19062,6 +19102,138 @@ def faculty_sif_students_export_csv(request):
     return resp
 
 
+def _faculty_sif_excel_context(request):
+    """
+    Shared guard for mentor SIF Excel downloads.
+    Returns (faculty, dept, students) or an HttpResponse redirect on failure.
+    """
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context.')
+        return redirect('core:faculty_dashboard')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_mentorship')
+    if blocked:
+        return blocked
+    if not faculty_sif_enabled_for_department(dept):
+        messages.error(request, 'SIF is not available for this period.')
+        return redirect('core:faculty_dashboard')
+    students = list(
+        _faculty_sif_students_queryset(faculty, dept, request.GET).select_related('mentor')
+    )
+    if not students:
+        messages.error(request, 'No mentorship students match current filters.')
+        return redirect('core:faculty_sif_students')
+    return faculty, dept, students
+
+
+def _faculty_sif_excel_filter_suffix(request) -> str:
+    parts = []
+    for key in ('q', 'batch', 'sort'):
+        val = (request.GET.get(key) or '').strip()
+        if val:
+            parts.append(f'{key}:{slugify(val)[:40]}')
+    return '|'.join(parts) or 'all'
+
+
+@login_required
+def faculty_sif_students_excel(request):
+    """Download Excel: live SIF pages 1–4 for this mentor's filtered mentees."""
+    ctx = _faculty_sif_excel_context(request)
+    if not isinstance(ctx, tuple):
+        return ctx
+    faculty, dept, students = ctx
+
+    from core.admission_sif_excel_export import admission_drafts_to_excel_bytes
+    from core.student_sif_excel_export import (
+        build_student_sif_export_rows,
+        student_sif_export_cache_stamp,
+    )
+
+    student_ids = [s.id for s in students]
+    stamp = student_sif_export_cache_stamp(student_ids)
+    filter_suffix = _faculty_sif_excel_filter_suffix(request)
+    cache_key = (
+        f'fac_sif_excel:v1:f:{faculty.id}:d:{dept.id}:{filter_suffix}:n:{len(student_ids)}:ts:{stamp}'
+    )
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        data = admission_drafts_to_excel_bytes(build_student_sif_export_rows(students))
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
+    filename = f'SIF_Mentorship_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    return _admin_sif_excel_http_response(data, filename)
+
+
+@login_required
+def faculty_sif_students_extra_information_excel(request):
+    """Extra information Excel for this mentor's filtered mentees."""
+    ctx = _faculty_sif_excel_context(request)
+    if not isinstance(ctx, tuple):
+        return ctx
+    faculty, dept, students = ctx
+
+    from core.admission_extra_info_excel_export import admission_extra_information_excel_bytes
+    from core.student_sif_excel_export import (
+        build_student_sif_export_rows,
+        student_sif_export_cache_stamp,
+    )
+
+    student_ids = [s.id for s in students]
+    stamp = student_sif_export_cache_stamp(student_ids)
+    filter_suffix = _faculty_sif_excel_filter_suffix(request)
+    cache_key = (
+        f'fac_sif_extra:v1:f:{faculty.id}:d:{dept.id}:{filter_suffix}:n:{len(student_ids)}:ts:{stamp}'
+    )
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        data = admission_extra_information_excel_bytes(build_student_sif_export_rows(students))
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
+    filename = f'SIF_Mentorship_Extra_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    return _admin_sif_excel_http_response(data, filename)
+
+
+@login_required
+def faculty_sif_students_erp_excel(request):
+    """ERP Excel for this mentor's filtered mentees."""
+    ctx = _faculty_sif_excel_context(request)
+    if not isinstance(ctx, tuple):
+        return ctx
+    faculty, dept, students = ctx
+
+    from core.admission_erp_excel_export import admission_erp_excel_bytes
+    from core.student_sif_excel_export import (
+        build_student_sif_export_rows,
+        student_sif_export_cache_stamp,
+    )
+
+    student_ids = [s.id for s in students]
+    stamp = student_sif_export_cache_stamp(student_ids)
+    filter_suffix = _faculty_sif_excel_filter_suffix(request)
+    cache_key = (
+        f'fac_sif_erp:v1:f:{faculty.id}:d:{dept.id}:{filter_suffix}:n:{len(student_ids)}:ts:{stamp}'
+    )
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        try:
+            data = admission_erp_excel_bytes(build_student_sif_export_rows(students))
+        except FileNotFoundError:
+            messages.error(request, 'ERP format file is missing on the server.')
+            return redirect('core:faculty_sif_students')
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
+    filename = f'SIF_Mentorship_ERP_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    return _admin_sif_excel_http_response(data, filename)
+
+
 @login_required
 def faculty_sif_import_personal_excel(request):
     """
@@ -22484,6 +22656,7 @@ def _sif_student_detail_workspace(
             'sif_show_pdf_download': not read_only,
             'sif_back_label': routes.get('back_label', 'All students'),
             'sif_list_url': list_url,
+            'is_student_portal_sif': routes.get('list') == 'core:student_dashboard',
             'sif_pdf_url': pdf_url,
             'sif_pdf_print_url': pdf_print_url,
             'sif_view_url': sif_view_url,
@@ -22748,6 +22921,90 @@ def admin_sif_lock_settings(request):
 
 
 @login_required
+def _admin_sif_students_apply_list_filters(request, base_qs, *, params=None):
+    """
+    Apply dept / batch / mentor / search filters used by the admin SIF students list.
+    ``params`` defaults to request.GET (also used with request.POST for bulk actions).
+    Returns (filtered_qs, selected_dept_or_None, filter_batch, filter_mentor, filter_q).
+    """
+    from core.semester_scope import departments_for_admin_request
+
+    getp = params if params is not None else request.GET
+    depts = list(departments_for_admin_request(request).order_by('name'))
+    dept_ids_scope = [d.id for d in depts]
+
+    sel_dept_raw = (getp.get('dept') or '').strip()
+    batch_id = (getp.get('batch') or '').strip()
+    mentor_id = (getp.get('mentor') or '').strip()
+    q = (getp.get('q') or '').strip()
+
+    selected_dept = None
+    if sel_dept_raw:
+        try:
+            did = int(sel_dept_raw)
+            if did in dept_ids_scope:
+                selected_dept = next((x for x in depts if x.id == did), None)
+        except (ValueError, TypeError):
+            pass
+
+    qs = base_qs
+    if selected_dept:
+        qs = qs.filter(department_id=selected_dept.id)
+    if batch_id:
+        try:
+            qs = qs.filter(batch_id=int(batch_id))
+        except (ValueError, TypeError):
+            pass
+    if mentor_id:
+        try:
+            qs = qs.filter(mentor_id=int(mentor_id))
+        except (ValueError, TypeError):
+            pass
+    if q:
+        qs = qs.filter(
+            Q(name__icontains=q) | Q(roll_no__icontains=q) | Q(enrollment_no__icontains=q)
+        )
+    return qs, selected_dept, batch_id, mentor_id, q
+
+
+def _admin_sif_students_mentored_for_excel(request):
+    """
+    Mentored students in admin scope matching current list filters (max 2500).
+    Used by Download Excel / Extra information / ERP exports.
+    """
+    if not user_can_admin(request):
+        return None
+    from core.semester_scope import departments_for_admin_request
+
+    if not departments_for_admin_request(request).exists():
+        return None
+    base_qs = _admin_sif_import_students_queryset(request).exclude(mentor_id__isnull=True)
+    qs, _, _, _, _ = _admin_sif_students_apply_list_filters(request, base_qs)
+    return list(
+        qs.select_related('batch', 'department', 'mentor')
+        .annotate(roll_no_int=Cast('roll_no', IntegerField()))
+        .order_by('department__name', 'batch__name', 'roll_no_int', 'roll_no')[:2500]
+    )
+
+
+def _admin_sif_excel_filter_suffix(request) -> str:
+    parts = []
+    for key in ('dept', 'batch', 'mentor', 'q'):
+        val = (request.GET.get(key) or '').strip()
+        if val:
+            parts.append(f'{key}:{slugify(val)[:40]}')
+    return '|'.join(parts) or 'all'
+
+
+def _admin_sif_excel_http_response(data: bytes, filename: str) -> HttpResponse:
+    response = HttpResponse(
+        data,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
 def admin_sif_students(request):
     """HOD / super admin / semester super admin: list students in scope; filter by dept, batch, mentor; open SIF."""
     if not user_can_admin(request):
@@ -22781,35 +23038,10 @@ def admin_sif_students(request):
             messages.error(request, 'Choose a valid SIF page for bulk action.')
             return redirect(f'{reverse("core:admin_sif_students")}?{next_qs}' if next_qs else reverse('core:admin_sif_students'))
 
-        sel_dept_raw_post = (request.POST.get('dept') or '').strip()
-        batch_id_post = (request.POST.get('batch') or '').strip()
-        mentor_id_post = (request.POST.get('mentor') or '').strip()
-        q_post = (request.POST.get('q') or '').strip()
-        selected_dept_post = None
-        if sel_dept_raw_post:
-            try:
-                did = int(sel_dept_raw_post)
-                if did in dept_ids_scope:
-                    selected_dept_post = next((x for x in depts if x.id == did), None)
-            except (ValueError, TypeError):
-                selected_dept_post = None
         scope_qs = _admin_sif_import_students_queryset(request)
-        if selected_dept_post:
-            scope_qs = scope_qs.filter(department_id=selected_dept_post.id)
-        if batch_id_post:
-            try:
-                scope_qs = scope_qs.filter(batch_id=int(batch_id_post))
-            except (ValueError, TypeError):
-                pass
-        if mentor_id_post:
-            try:
-                scope_qs = scope_qs.filter(mentor_id=int(mentor_id_post))
-            except (ValueError, TypeError):
-                pass
-        if q_post:
-            scope_qs = scope_qs.filter(
-                Q(name__icontains=q_post) | Q(roll_no__icontains=q_post) | Q(enrollment_no__icontains=q_post)
-            )
+        scope_qs, _, _, _, _ = _admin_sif_students_apply_list_filters(
+            request, scope_qs, params=request.POST
+        )
         students_scope = list(scope_qs.select_related('department', 'mentor')[:2500])
         if not students_scope:
             messages.error(request, 'No students match current filters for bulk action.')
@@ -22860,37 +23092,11 @@ def admin_sif_students(request):
         else:
             messages.error(request, 'Unknown bulk SIF operation.')
         return redirect(f'{reverse("core:admin_sif_students")}?{next_qs}' if next_qs else reverse('core:admin_sif_students'))
-    sel_dept_raw = (getp.get('dept') or '').strip()
-    batch_id = (getp.get('batch') or '').strip()
-    mentor_id = (getp.get('mentor') or '').strip()
-    q = (getp.get('q') or '').strip()
-
-    selected_dept = None
-    if sel_dept_raw:
-        try:
-            did = int(sel_dept_raw)
-            if did in dept_ids_scope:
-                selected_dept = next((x for x in depts if x.id == did), None)
-        except (ValueError, TypeError):
-            pass
 
     base_qs = _admin_sif_import_students_queryset(request)
-    if selected_dept:
-        base_qs = base_qs.filter(department_id=selected_dept.id)
-    if batch_id:
-        try:
-            base_qs = base_qs.filter(batch_id=int(batch_id))
-        except (ValueError, TypeError):
-            pass
-    if mentor_id:
-        try:
-            base_qs = base_qs.filter(mentor_id=int(mentor_id))
-        except (ValueError, TypeError):
-            pass
-    if q:
-        base_qs = base_qs.filter(
-            Q(name__icontains=q) | Q(roll_no__icontains=q) | Q(enrollment_no__icontains=q)
-        )
+    base_qs, selected_dept, batch_id, mentor_id, q = _admin_sif_students_apply_list_filters(
+        request, base_qs, params=getp
+    )
 
     students = list(
         base_qs.select_related('batch', 'department', 'mentor')
@@ -22926,8 +23132,127 @@ def admin_sif_students(request):
         'active_institute_semester': active_sem,
         'show_semester_banner': show_semester_banner,
         'sif_section_choices': _sif_portal_section_choices(),
+        'sif_excel_query': request.GET.urlencode(),
     }
     return render(request, 'core/admin/sif_students.html', ctx)
+
+
+@login_required
+def admin_sif_students_excel(request):
+    """Download Excel: live SIF pages 1–4 for mentored students (same filters as list)."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    students = _admin_sif_students_mentored_for_excel(request)
+    if students is None:
+        messages.error(request, 'No department in your admin scope.')
+        return redirect('core:admin_dashboard')
+    if not students:
+        messages.error(
+            request,
+            'No mentored students match current filters. Assign mentors or adjust filters.',
+        )
+        return redirect('core:admin_sif_students')
+
+    from core.admission_sif_excel_export import admission_drafts_to_excel_bytes
+    from core.student_sif_excel_export import (
+        build_student_sif_export_rows,
+        student_sif_export_cache_stamp,
+    )
+
+    student_ids = [s.id for s in students]
+    stamp = student_sif_export_cache_stamp(student_ids)
+    filter_suffix = _admin_sif_excel_filter_suffix(request)
+    cache_key = f'admin_sif_excel:v1:{request.user.id}:{filter_suffix}:n:{len(student_ids)}:ts:{stamp}'
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        rows = build_student_sif_export_rows(students)
+        data = admission_drafts_to_excel_bytes(rows)
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
+    filename = f'SIF_Students_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    return _admin_sif_excel_http_response(data, filename)
+
+
+@login_required
+def admin_sif_students_extra_information_excel(request):
+    """Extra information Excel: live pages 1–4 fields + admission page 6 when linked."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    students = _admin_sif_students_mentored_for_excel(request)
+    if students is None:
+        messages.error(request, 'No department in your admin scope.')
+        return redirect('core:admin_dashboard')
+    if not students:
+        messages.error(
+            request,
+            'No mentored students match current filters. Assign mentors or adjust filters.',
+        )
+        return redirect('core:admin_sif_students')
+
+    from core.admission_extra_info_excel_export import admission_extra_information_excel_bytes
+    from core.student_sif_excel_export import (
+        build_student_sif_export_rows,
+        student_sif_export_cache_stamp,
+    )
+
+    student_ids = [s.id for s in students]
+    stamp = student_sif_export_cache_stamp(student_ids)
+    filter_suffix = _admin_sif_excel_filter_suffix(request)
+    cache_key = f'admin_sif_extra:v1:{request.user.id}:{filter_suffix}:n:{len(student_ids)}:ts:{stamp}'
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        rows = build_student_sif_export_rows(students)
+        data = admission_extra_information_excel_bytes(rows)
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
+    filename = f'SIF_Extra_Information_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    return _admin_sif_excel_http_response(data, filename)
+
+
+@login_required
+def admin_sif_students_erp_excel(request):
+    """ERP Excel: R-SIF from live pages 1–4 + E-SIF from linked admission page 6."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    students = _admin_sif_students_mentored_for_excel(request)
+    if students is None:
+        messages.error(request, 'No department in your admin scope.')
+        return redirect('core:admin_dashboard')
+    if not students:
+        messages.error(
+            request,
+            'No mentored students match current filters. Assign mentors or adjust filters.',
+        )
+        return redirect('core:admin_sif_students')
+
+    from core.admission_erp_excel_export import admission_erp_excel_bytes
+    from core.student_sif_excel_export import (
+        build_student_sif_export_rows,
+        student_sif_export_cache_stamp,
+    )
+
+    student_ids = [s.id for s in students]
+    stamp = student_sif_export_cache_stamp(student_ids)
+    filter_suffix = _admin_sif_excel_filter_suffix(request)
+    cache_key = f'admin_sif_erp:v1:{request.user.id}:{filter_suffix}:n:{len(student_ids)}:ts:{stamp}'
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        rows = build_student_sif_export_rows(students)
+        try:
+            data = admission_erp_excel_bytes(rows)
+        except FileNotFoundError:
+            messages.error(request, 'ERP format file is missing on the server.')
+            return redirect('core:admin_sif_students')
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
+    filename = f'SIF_ERP_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    return _admin_sif_excel_http_response(data, filename)
 
 
 def _student_sif_signature_json(request, student):
@@ -25857,6 +26182,9 @@ def student_attendance_analytics(request):
     student = get_student_user(request)
     if not student:
         return redirect('accounts:logout')
+    if not getattr(getattr(student, 'department', None), 'student_show_attendance_analytics', False):
+        messages.info(request, 'Attendance Analytics is not enabled for your department.')
+        return redirect('core:student_dashboard')
     dept = student.department
     batch = student.batch
     tp = TermPhase.objects.filter(department=dept).first()

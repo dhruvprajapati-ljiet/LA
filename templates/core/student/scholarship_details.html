@@ -1,0 +1,153 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Scholarship Details · {{ student.name }}{% endblock %}
+{% block body_class %}student-portal-page{% endblock %}
+{% block content %}
+<style>
+.sch-page { max-width: 960px; margin: 0 auto; }
+.sch-hero {
+    background: linear-gradient(135deg, #4c1d95 0%, #6d28d9 45%, #a21caf 120%);
+    border-radius: 16px; padding: 1.25rem 1.5rem; margin-bottom: 1rem;
+    color: #fff; box-shadow: 0 12px 36px rgba(76, 29, 149, 0.28);
+}
+.sch-hero .page-title { color: #fff !important; font-size: clamp(1.1rem, 4.5vw, 1.45rem); line-height: 1.25; }
+.sch-hero .page-subtitle { color: #e9d5ff !important; font-size: 0.85rem; margin-bottom: 0.5rem !important; }
+.sch-hero .hero-logo { height: 40px; max-width: 84px; object-fit: contain; }
+.sch-hero .btn { white-space: nowrap; }
+
+.sch-sem-nav {
+    display: flex; flex-wrap: nowrap; gap: 0.45rem; overflow-x: auto;
+    -webkit-overflow-scrolling: touch; padding: 0.15rem 0 0.85rem;
+    scrollbar-width: thin;
+}
+.sch-sem-nav a {
+    flex: 0 0 auto; text-decoration: none; font-weight: 700; font-size: 0.8rem;
+    padding: 0.45rem 0.75rem; border-radius: 999px; color: #5b21b6;
+    background: #ede9fe; border: 1px solid #ddd6fe; min-height: 2.4rem;
+    display: inline-flex; align-items: center;
+}
+.sch-sem-nav a.has-data { background: #7c3aed; color: #fff; border-color: #6d28d9; }
+.sch-sem-nav a.late { color: #9d174d; background: #fce7f3; border-color: #fbcfe8; }
+.sch-sem-nav a.late.has-data { background: #db2777; color: #fff; border-color: #be185d; }
+
+.sch-sem-card {
+    border: none; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+    margin-bottom: 1rem; scroll-margin-top: 4.5rem;
+}
+.sch-sem-card .card-header {
+    background: linear-gradient(90deg, #5b21b6 0%, #7c3aed 55%, #db2777 100%);
+    color: #fff; border: none; font-weight: 700; font-size: 0.95rem;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem;
+    padding: 0.85rem 1rem;
+}
+.sch-sem-card:nth-child(n+5) .card-header {
+    background: linear-gradient(90deg, #9d174d 0%, #c026d3 55%, #7c3aed 100%);
+}
+.sch-sem-card .card-body { padding: 0.9rem; }
+.sch-pane {
+    border-radius: 14px; padding: 0.85rem;
+    background: linear-gradient(180deg, #faf5ff 0%, #fff 55%);
+    border: 1px solid #e9d5ff;
+}
+.sch-pane--late {
+    background: linear-gradient(180deg, #fdf2f8 0%, #fff 55%);
+    border-color: #fbcfe8;
+}
+.sch-pane .sem-chip {
+    display: inline-block; font-weight: 800; color: #5b21b6;
+    background: #ede9fe; border-radius: 999px; padding: 0.25rem 0.75rem;
+    margin-bottom: 0.65rem; font-size: 0.8rem;
+}
+.sch-pane--late .sem-chip { color: #9d174d; background: #fce7f3; }
+.sch-field label {
+    font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.04em; color: #64748b; margin-bottom: 0.35rem; display: block;
+}
+.sch-field .form-control {
+    border-radius: 12px; border: 2px solid #e2e8f0;
+    min-height: 2.85rem; font-weight: 600; font-size: 16px; width: 100%;
+}
+.sch-field .form-control:focus {
+    border-color: #8b5cf6; box-shadow: 0 0 0 0.2rem rgba(139, 92, 246, 0.18);
+}
+.sch-save-btn {
+    min-height: 3rem; font-weight: 700; border-radius: 12px; width: 100%;
+    background: linear-gradient(135deg, #7c3aed, #db2777); border: none; color: #fff;
+    font-size: 1rem;
+}
+.sch-save-btn:hover { filter: brightness(1.05); color: #fff; }
+.sch-sif-badge {
+    font-size: 0.72rem; font-weight: 700; background: rgba(255,255,255,0.22);
+    border-radius: 999px; padding: 0.25rem 0.65rem;
+}
+.sch-hint { font-size: 0.82rem; line-height: 1.45; }
+
+@media (min-width: 768px) {
+    .sch-save-btn { width: auto; min-width: 12rem; }
+    .sch-sem-card .card-body { padding: 1.15rem; }
+    .sch-pane { padding: 1rem; }
+}
+@media (max-width: 575.98px) {
+    .sch-hero { padding: 0.9rem 1rem; border-radius: 14px; margin-bottom: 0.75rem; }
+    .sch-hero .hero-logo { height: 34px; }
+    .sch-hero .btn { width: 100%; margin-top: 0.35rem; }
+}
+</style>
+
+<div class="sch-page">
+<div class="sch-hero d-flex flex-wrap justify-content-between align-items-start gap-2">
+    <div class="d-flex align-items-start gap-2 min-w-0 flex-grow-1">
+        <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="hero-logo flex-shrink-0">
+        <div class="min-w-0">
+            <h1 class="page-title mb-1"><i class="fas fa-hand-holding-usd me-2"></i>Scholarship Details</h1>
+            <p class="page-subtitle">Sem 1–4 → SIF 36 · Sem 5–8 → SIF 37</p>
+            <div class="d-flex flex-wrap gap-2">
+                <span class="badge bg-primary bg-opacity-25 text-white">Roll {{ student.roll_no }}</span>
+                <span class="badge bg-info bg-opacity-25 text-white">{{ student.batch.name }}</span>
+            </div>
+        </div>
+    </div>
+    <a href="{% url 'core:student_dashboard' %}" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i>Dashboard</a>
+</div>
+
+<p class="sch-hint text-secondary mb-2">
+    Save each semester separately. Semesters 1–4 go to <strong>36 SCHOLARSHIP L</strong>; 5–8 go to <strong>37 SCHOLARSHIP R</strong>.
+</p>
+
+<nav class="sch-sem-nav" aria-label="Jump to semester">
+    {% for sem in semesters %}
+    <a href="#sem-{{ sem.sem }}" class="{% if sem.sem > 4 %}late{% endif %} {% if sem.has_data %}has-data{% endif %}">Sem {{ sem.sem }}{% if sem.has_data %} ✓{% endif %}</a>
+    {% endfor %}
+</nav>
+
+{% for sem in semesters %}
+<div class="card sch-sem-card" id="sem-{{ sem.sem }}">
+    <div class="card-header">
+        <span><i class="fas fa-layer-group me-2"></i>{{ sem.label }}{% if sem.has_data %} · saved{% endif %}</span>
+        <span class="sch-sif-badge">{{ sem.sif_page }}</span>
+    </div>
+    <div class="card-body">
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="semester" value="{{ sem.sem }}">
+            <div class="sch-pane{% if sem.sem > 4 %} sch-pane--late{% endif %} mb-3">
+                <span class="sem-chip">Sem-{{ sem.sem }}</span>
+                <p class="small text-uppercase fw-bold text-secondary mb-3" style="letter-spacing:0.06em;">Scholarship details</p>
+                <div class="row g-3">
+                    {% for f in sem.fields %}
+                    <div class="col-12{% if f.key == 'sanctioned' or f.key == 'received' %} col-md-6{% elif f.key == 'ifsc' %} col-md-6{% endif %} sch-field">
+                        <label for="sch-{{ sem.sem }}-{{ f.key }}">{{ f.label }}</label>
+                        <input type="text" class="form-control" id="sch-{{ sem.sem }}-{{ f.key }}" name="{{ f.key }}" value="{{ f.value }}"
+                            {% if f.key == 'account' %}inputmode="numeric"{% elif f.key == 'sanctioned' or f.key == 'received' %}inputmode="decimal"{% endif %} autocomplete="off">
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary sch-save-btn"><i class="fas fa-save me-1"></i>Save Semester {{ sem.sem }}</button>
+        </form>
+    </div>
+</div>
+{% endfor %}
+</div>
+{% endblock %}

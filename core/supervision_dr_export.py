@@ -49,6 +49,7 @@ def build_supervision_dr_excel(
         'Phase',
         'Division',
         'Assigned faculty',
+        'Short name',
         'Original from sheet',
         'Proxy?',
         'Status',
@@ -71,11 +72,13 @@ def build_supervision_dr_excel(
     for d in sorted(duties, key=lambda x: (x.supervision_date, x.phase.name, x.time_slot or '')):
         orig = d.original_faculty.full_name if d.original_faculty_id else (d.faculty_name_raw or '—')
         cur = d.faculty.full_name if d.faculty_id else (d.faculty_name_raw or '—')
+        short = d.faculty.short_name if d.faculty_id else (d.faculty_short_raw or '')
         ws1.append(
             [
                 d.phase.name,
                 d.division_code,
                 cur,
+                short,
                 orig,
                 'Yes' if d.is_proxy else 'No',
                 d.get_completion_status_display(),

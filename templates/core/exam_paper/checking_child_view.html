@@ -11,13 +11,36 @@
 .pc-adjust-summary { font-size: 0.78rem; color: #475569; line-height: 1.35; }
 </style>
 
-<div class="exam-portal-hero">
-    <h1 class="page-title">Paper checking — {{ department_name|default:subunit }}</h1>
-    <p class="page-subtitle mb-0">
-        Evaluators assigned to <strong>your department’s blocks</strong> only (sub-unit <strong>{{ subunit }}</strong>).
-        Choose a phase, then optionally a subject, to see duties.         Approve faculty “completion” requests below. <strong>History</strong> lists every Accept or Dismiss you have already processed.
-    </p>
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1">
+        <h1 class="page-title">Paper checking — {{ department_name|default:subunit }}</h1>
+        <p class="page-subtitle mb-0">
+            Sub-unit <strong>{{ subunit }}</strong>. Open a short name (T1, SEE) to filter, then Accept faculty completion requests.
+        </p>
+    </div>
 </div>
+
+{% if phases %}
+<div class="card exam-section-card accent-success mb-4">
+    <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fas fa-check-double me-2"></i>Checking phases</h5></div>
+    <div class="card-body">
+        <div class="phase-board">
+            <a class="phase-tile{% if not selected_phase_id %} is-checking{% endif %}" href="{% url 'core:paper_checking_dashboard' %}">
+                <div class="phase-kicker">Filter</div>
+                <div class="phase-name" style="font-size:1.35rem;">All</div>
+                <div class="phase-action">Show every phase</div>
+            </a>
+            {% for p in phases %}
+            <a class="phase-tile is-checking" href="?phase_id={{ p.pk }}">
+                <div class="phase-kicker">Checking</div>
+                <div class="phase-name">{{ p.name }}</div>
+                <div class="phase-action">{% if selected_phase_id == p.pk %}Selected{% else %}Filter →{% endif %}</div>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
 
 {% if pending_completions_enriched %}
 <div class="pc-pending-card mb-4">
@@ -33,7 +56,7 @@
                 {% for item in pending_completions_enriched %}
                 {% with r=item.r %}
                 <tr>
-                    <td>{{ r.faculty.full_name }} <span class="text-muted small">({{ r.faculty.short_name }})</span></td>
+                    <td title="{{ r.faculty.full_name }}">{{ r.faculty.short_name }}</td>
                     <td><span class="badge text-bg-success">{{ r.duty.phase.name }}</span></td>
                     <td>{{ r.duty.exam_date|date:"M j, Y" }}</td>
                     <td class="fw-semibold">{{ r.duty.subject_name }}</td>
@@ -127,7 +150,7 @@
                             </div>
                             <div class="text-muted small mt-1">Sheet evaluator: {% if d.faculty %}{{ d.faculty.short_name }}{% else %}{{ d.evaluator_short_raw }}{% endif %}</div>
                             {% else %}
-                            {% if d.faculty %}{{ d.faculty.full_name }}{% else %}<span class="text-warning">{{ d.evaluator_short_raw }}</span>{% endif %}
+                            {% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>{% else %}<span class="text-warning">{{ d.evaluator_short_raw }}</span>{% endif %}
                             {% endif %}
                         </td>
                         <td>{{ d.total_students }}</td>
@@ -192,7 +215,7 @@
                         <span class="badge text-bg-secondary">Dismissed</span>
                         {% endif %}
                     </td>
-                    <td>{{ r.faculty.full_name }} <span class="text-muted small">({{ r.faculty.short_name }})</span></td>
+                    <td title="{{ r.faculty.full_name }}">{{ r.faculty.short_name }}</td>
                     <td><span class="badge text-bg-light text-dark border">{{ r.duty.phase.name }}</span></td>
                     <td>{{ r.duty.exam_date|date:"M j, Y" }}</td>
                     <td class="fw-semibold">{{ r.duty.subject_name }}</td>

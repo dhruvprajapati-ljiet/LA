@@ -177,6 +177,21 @@
         }
         .sidebar-link i { width: 20px; text-align: center; font-size: 1rem; }
         .sidebar-link { cursor: pointer; }
+        .sidebar-heading {
+            color: #64748b;
+            font-size: 0.68rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            padding: 0.85rem 1rem 0.35rem;
+            margin-top: 0.25rem;
+        }
+        .sidebar-link.sidebar-link-indent {
+            padding-left: 1.35rem;
+            font-size: 0.82rem;
+            margin-bottom: 0.1rem;
+        }
+        .sidebar-link.sidebar-link-indent i { font-size: 0.8rem; }
         .app-sidebar { z-index: 10; }
         .app-sidebar .faculty-dept-switcher label { color: #94a3b8; font-size: 0.75rem; }
         .app-sidebar .faculty-dept-switcher .form-select {
@@ -483,6 +498,31 @@
             color: #fff !important;
             background: var(--sidebar-hover);
         }
+
+        /* Student portal: denser, phone-friendly shell */
+        body.student-portal-page .main-content {
+            padding-bottom: max(1.25rem, env(safe-area-inset-bottom)) !important;
+        }
+        @media (max-width: 575.98px) {
+            body.student-portal-page .app-navbar .navbar-brand {
+                max-width: min(160px, 38vw);
+                font-size: 0.95rem;
+            }
+            body.student-portal-page .main-content {
+                padding-top: 0.85rem !important;
+                padding-left: 0.75rem !important;
+                padding-right: 0.75rem !important;
+            }
+            body.student-portal-page .form-control,
+            body.student-portal-page textarea.form-control {
+                font-size: 16px !important; /* avoid iOS zoom on focus */
+            }
+            #sidebarOffcanvas .offcanvas-nav-link {
+                font-size: 0.95rem;
+                padding-top: 0.85rem;
+                padding-bottom: 0.85rem;
+            }
+        }
     </style>
     {% block extra_head %}{% endblock %}
 </head>
@@ -581,10 +621,14 @@
             </form>
             {% endif %}
             {% for item in sidebar_links %}
-            <a href="{{ item.url }}" class="sidebar-link offcanvas-nav-link d-flex align-items-center gap-3 text-decoration-none rounded-3 py-2 px-3 mb-1 {% if request.resolver_match.url_name == item.active_name %}active{% elif item.active_name_extra and request.resolver_match.url_name in item.active_name_extra %}active{% endif %}" data-bs-dismiss="offcanvas"{% if item.target %} target="{{ item.target }}"{% endif %}{% if item.rel %} rel="{{ item.rel }}"{% endif %}>
+            {% if item.is_heading %}
+            <div class="sidebar-heading text-white-50 px-3 pt-3 pb-1">{{ item.label }}</div>
+            {% else %}
+            <a href="{{ item.url }}" class="sidebar-link offcanvas-nav-link d-flex align-items-center gap-3 text-decoration-none rounded-3 py-2 px-3 mb-1 {% if item.indent %}sidebar-link-indent{% endif %} {% if request.resolver_match.url_name == item.active_name %}active{% elif item.active_name_extra and request.resolver_match.url_name in item.active_name_extra %}active{% endif %}" data-bs-dismiss="offcanvas"{% if item.target %} target="{{ item.target }}"{% endif %}{% if item.rel %} rel="{{ item.rel }}"{% endif %}{% if item.date_iso %} data-date-iso="{{ item.date_iso }}"{% endif %}>
                 <i class="fas {{ item.icon }} fa-fw"></i>
                 <span>{{ item.label }}</span>
             </a>
+            {% endif %}
             {% endfor %}
         </div>
     </div>
@@ -607,10 +651,14 @@
             {% endif %}
             <nav class="d-flex flex-column gap-0">
                 {% for item in sidebar_links %}
-                <a href="{{ item.url }}" class="sidebar-link {% if request.resolver_match.url_name == item.active_name %}active{% elif item.active_name_extra and request.resolver_match.url_name in item.active_name_extra %}active{% endif %}"{% if item.target %} target="{{ item.target }}"{% endif %}{% if item.rel %} rel="{{ item.rel }}"{% endif %}>
+                {% if item.is_heading %}
+                <div class="sidebar-heading">{{ item.label }}</div>
+                {% else %}
+                <a href="{{ item.url }}" class="sidebar-link {% if item.indent %}sidebar-link-indent{% endif %} {% if request.resolver_match.url_name == item.active_name %}active{% elif item.active_name_extra and request.resolver_match.url_name in item.active_name_extra %}active{% endif %}"{% if item.target %} target="{{ item.target }}"{% endif %}{% if item.rel %} rel="{{ item.rel }}"{% endif %}{% if item.date_iso %} data-date-iso="{{ item.date_iso }}"{% endif %}>
                     <i class="fas {{ item.icon }}"></i>
                     <span>{{ item.label }}</span>
                 </a>
+                {% endif %}
                 {% endfor %}
             </nav>
         </aside>

@@ -20,7 +20,7 @@ DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
 # PC's LAN IP in ALLOWED_HOSTS or set DEV_ALLOW_ALL_HOSTS=1 (DEBUG=True only; never in production).
 # Default includes localhost; LAN IP below is merged in DEBUG so phone access works even if .env lists only localhost.
 _DEFAULT_ALLOWED_HOSTS = 'localhost,127.0.0.1'
-_EXTRA_DEBUG_ALLOWED_HOSTS = ('10.13.196.17', '10.155.52.17')
+_EXTRA_DEBUG_ALLOWED_HOSTS = ('10.13.196.17', '10.155.52.17','10.66.152.17')
 _allowed_raw = (os.environ.get('ALLOWED_HOSTS', _DEFAULT_ALLOWED_HOSTS) or _DEFAULT_ALLOWED_HOSTS).strip()
 # Default on when DEBUG=True so phone/hotspot works without editing .env each time.
 _dev_allow_default = '1' if DEBUG else '0'

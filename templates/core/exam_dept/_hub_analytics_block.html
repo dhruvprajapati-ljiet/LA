@@ -1,0 +1,290 @@
+{% with s=hub_stats %}
+<div class="hub-ax mb-4">
+    {% if not hub_analytics_embedded %}
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#ax-faculty">Faculty</a>
+        <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#ax-dept">Department</a>
+        <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#ax-phase">Phase</a>
+        <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#ax-div">Division</a>
+        <a class="btn btn-sm btn-outline-secondary rounded-pill" href="#ax-dates">Dates</a>
+    </div>
+    {% endif %}
+
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="card duty-stat-card" style="border-left:4px solid #2563eb;">
+                <div class="card-body py-3">
+                    <div class="stat-label">Supervision slots</div>
+                    <div class="stat-value">{{ s.sup_total }}</div>
+                    <div class="small text-secondary">{{ s.sup_done }} done · {{ s.sup_open }} open · {{ s.sup_pct }}%</div>
+                    <div class="ax-bar mt-2"><span style="width:{{ s.sup_pct }}%;background:#2563eb;"></span></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card duty-stat-card" style="border-left:4px solid #10b981;">
+                <div class="card-body py-3">
+                    <div class="stat-label">Paper checking</div>
+                    <div class="stat-value" style="color:#059669;">{{ s.pc_done }}</div>
+                    <div class="small text-secondary">approved of {{ s.pc_total }} duties</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card duty-stat-card" style="border-left:4px solid #f59e0b;">
+                <div class="card-body py-3">
+                    <div class="stat-label">Paper showing</div>
+                    <div class="stat-value" style="color:#d97706;">{{ s.ps_done }}</div>
+                    <div class="small text-secondary">approved of {{ s.ps_total }} duties</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card duty-stat-card" style="border-left:4px solid #6366f1;">
+                <div class="card-body py-3">
+                    <div class="stat-label">Total credits</div>
+                    <div class="stat-value" style="color:#4f46e5;">{{ s.credit_total|floatformat:2 }}</div>
+                    <div class="small text-secondary">{{ s.faculty_with_duty }} / {{ s.faculty_n }} faculty · {{ s.dept_n }} depts</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="card duty-stat-card"><div class="card-body py-3"><div class="stat-label">Dates</div><div class="stat-value">{{ s.sup_dates }}</div></div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card duty-stat-card"><div class="card-body py-3"><div class="stat-label">Divisions</div><div class="stat-value">{{ s.div_n }}</div></div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card duty-stat-card"><div class="card-body py-3"><div class="stat-label">Proxy slots</div><div class="stat-value">{{ s.sup_proxy }}</div></div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card duty-stat-card"><div class="card-body py-3"><div class="stat-label">Unlinked rows</div><div class="stat-value">{{ s.unlinked_sup }}</div><div class="small text-secondary">no faculty match</div></div></div>
+        </div>
+    </div>
+
+    <div class="card exam-section-card mb-4" id="ax-dept">
+        <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fas fa-building me-2"></i>Department-wise</h5></div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-sm mb-0 exam-table-theme">
+                    <thead>
+                        <tr>
+                            <th>Department</th>
+                            <th class="text-end">Faculty</th>
+                            <th class="text-end">Sup slots</th>
+                            <th class="text-end">Done</th>
+                            <th class="text-end">Open</th>
+                            <th style="min-width:7rem;">Completion</th>
+                            <th class="text-end">PC done</th>
+                            <th class="text-end">PS done</th>
+                            <th class="text-end">Credits</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for a in department_rows %}
+                        <tr>
+                            <td class="fw-semibold">{{ a.name }}</td>
+                            <td class="text-end">{{ a.faculty_n }}</td>
+                            <td class="text-end">{{ a.sup_total }}</td>
+                            <td class="text-end">{{ a.sup_done }}</td>
+                            <td class="text-end">{{ a.sup_open }}</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="ax-bar flex-grow-1"><span style="width:{{ a.sup_pct }}%;"></span></div>
+                                    <span class="small text-secondary">{{ a.sup_pct }}%</span>
+                                </div>
+                            </td>
+                            <td class="text-end">{{ a.pc_done }}</td>
+                            <td class="text-end">{{ a.ps_done }}</td>
+                            <td class="text-end fw-semibold">{{ a.credit|floatformat:2 }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="9" class="text-center text-secondary py-4">No departments in this hub scope yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card exam-section-card mb-4" id="ax-phase">
+        <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fas fa-layer-group me-2"></i>Phase-wise</h5></div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-sm mb-0 exam-table-theme">
+                    <thead>
+                        <tr>
+                            <th>Type</th>
+                            <th>Phase</th>
+                            <th class="text-end">Rows</th>
+                            <th class="text-end">Done</th>
+                            <th class="text-end">Open</th>
+                            <th style="min-width:7rem;">Progress</th>
+                            <th class="text-end">Faculty</th>
+                            <th class="text-end">Credits</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in phase_rows %}
+                        <tr>
+                            <td><span class="badge text-bg-light border">{{ p.kind }}</span></td>
+                            <td class="fw-semibold">{{ p.phase.name }}</td>
+                            <td class="text-end">{{ p.total }}</td>
+                            <td class="text-end">{{ p.done }}</td>
+                            <td class="text-end">{{ p.open }}</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="ax-bar flex-grow-1"><span style="width:{{ p.pct }}%;"></span></div>
+                                    <span class="small text-secondary">{{ p.pct }}%</span>
+                                </div>
+                            </td>
+                            <td class="text-end">{{ p.faculty_n }}</td>
+                            <td class="text-end fw-semibold">{{ p.credit|floatformat:2 }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="8" class="text-center text-secondary py-4">No phases with rows yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card exam-section-card mb-4" id="ax-div">
+        <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fas fa-sitemap me-2"></i>Division-wise (SY_1, SY_2, …)</h5></div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-sm mb-0 exam-table-theme">
+                    <thead>
+                        <tr>
+                            <th>Division</th>
+                            <th class="text-end">Slots</th>
+                            <th class="text-end">Done</th>
+                            <th class="text-end">Open</th>
+                            <th style="min-width:7rem;">Progress</th>
+                            <th class="text-end">Proxy</th>
+                            <th class="text-end">Faculty</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for dv in division_rows %}
+                        <tr>
+                            <td><code>{{ dv.code }}</code></td>
+                            <td class="text-end">{{ dv.total }}</td>
+                            <td class="text-end">{{ dv.done }}</td>
+                            <td class="text-end">{{ dv.open }}</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="ax-bar flex-grow-1"><span style="width:{{ dv.pct }}%;"></span></div>
+                                    <span class="small text-secondary">{{ dv.pct }}%</span>
+                                </div>
+                            </td>
+                            <td class="text-end">{{ dv.proxy }}</td>
+                            <td class="text-end">{{ dv.faculty_n }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="7" class="text-center text-secondary py-4">No division codes on hub supervision sheets yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card exam-section-card mb-4" id="ax-faculty">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h5 class="mb-0 fw-semibold"><i class="fas fa-users me-2"></i>Faculty-wise</h5>
+            <input type="search" id="axFacultyFilter" class="form-control form-control-sm" style="max-width:16rem;" placeholder="Filter short name or department…">
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive" style="max-height: 28rem;">
+                <table class="table table-sm mb-0 exam-table-theme" id="axFacultyTable">
+                    <thead class="sticky-top">
+                        <tr>
+                            <th>Faculty</th>
+                            <th>Dept</th>
+                            <th class="text-end">Slots</th>
+                            <th class="text-end">Done</th>
+                            <th class="text-end">Open</th>
+                            <th class="text-end">%</th>
+                            <th class="text-end">T1–T3</th>
+                            <th class="text-end">SEE</th>
+                            <th class="text-end">REM</th>
+                            <th class="text-end">Sup cr</th>
+                            <th class="text-end">PC</th>
+                            <th class="text-end">PC cr</th>
+                            <th class="text-end">PS</th>
+                            <th class="text-end">PS cr</th>
+                            <th class="text-end">Total cr</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in faculty_rows %}
+                        <tr data-ax="{{ r.faculty.short_name }} {{ r.dept_name }}">
+                            <td class="fac-short" title="{{ r.faculty.full_name }}">{{ r.faculty.short_name }}</td>
+                            <td class="small">{{ r.dept_name }}</td>
+                            <td class="text-end">{{ r.sup_total }}</td>
+                            <td class="text-end">{{ r.sup_done }}</td>
+                            <td class="text-end">{{ r.sup_open }}</td>
+                            <td class="text-end">{{ r.sup_pct }}%</td>
+                            <td class="text-end">{{ r.bucket_j }}</td>
+                            <td class="text-end">{{ r.bucket_k }}</td>
+                            <td class="text-end">{{ r.bucket_l }}</td>
+                            <td class="text-end">{{ r.sup_credit|floatformat:2 }}</td>
+                            <td class="text-end">{{ r.pc_done }}</td>
+                            <td class="text-end">{{ r.pc_credit|floatformat:2 }}</td>
+                            <td class="text-end">{{ r.ps_done }}</td>
+                            <td class="text-end">{{ r.ps_credit|floatformat:2 }}</td>
+                            <td class="text-end fw-semibold">{{ r.total_credit|floatformat:2 }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="15" class="text-center text-secondary py-4">No faculty in hub scope yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card exam-section-card mb-4" id="ax-dates">
+        <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fas fa-calendar-days me-2"></i>Supervision by date</h5></div>
+        <div class="card-body">
+            <div class="row g-3">
+                {% for g in date_groups %}
+                <div class="col-sm-6 col-lg-4 col-xl-3">
+                    <div class="duty-date-card" style="cursor:default;">
+                        <div class="date-top">
+                            <div class="dow">{{ g.date|date:"l" }}</div>
+                            <div class="dnum">{{ g.date|date:"d M Y" }}</div>
+                        </div>
+                        <div class="count-row">
+                            <div class="count-cell"><span class="n">{{ g.total }}</span><span class="lbl">Slots</span></div>
+                            <div class="count-cell open"><span class="n">{{ g.open }}</span><span class="lbl">Open</span></div>
+                            <div class="count-cell done"><span class="n">{{ g.done }}</span><span class="lbl">Done</span></div>
+                        </div>
+                    </div>
+                </div>
+                {% empty %}
+                <p class="text-secondary mb-0">No supervision dates on hub phases yet.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    var input = document.getElementById('axFacultyFilter');
+    var table = document.getElementById('axFacultyTable');
+    if (!input || !table) return;
+    input.addEventListener('input', function () {
+        var q = (input.value || '').toLowerCase();
+        table.querySelectorAll('tbody tr').forEach(function (tr) {
+            var hay = (tr.getAttribute('data-ax') || '').toLowerCase();
+            tr.style.display = !q || hay.indexOf(q) !== -1 ? '' : 'none';
+        });
+    });
+})();
+</script>
+{% endwith %}

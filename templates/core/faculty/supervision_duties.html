@@ -26,6 +26,7 @@
                         <th>Division</th>
                         <th>Status</th>
                         <th>Room / Block</th>
+                        <th>Completed at</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -51,6 +52,9 @@
                             {% else %}
                             <span class="text-muted small">—</span>
                             {% endif %}
+                        </td>
+                        <td class="small">
+                            {% if d.completion_status == 'completed' and d.completed_at %}{{ d.completed_at|date:"d M Y, g:i A" }}{% else %}—{% endif %}
                         </td>
                         <td class="text-end">
                             {% if d.completion_status == 'open' %}

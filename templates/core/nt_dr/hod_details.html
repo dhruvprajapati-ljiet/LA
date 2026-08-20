@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Non-teaching DR details{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/nt_dr/_styles.html' %}
+{% endblock %}
+{% block content %}
+<div class="nt-hero">
+    <div>
+        <h1>DR details</h1>
+        <p>{{ department.name }} · date-wise faculty table with NT credit</p>
+    </div>
+    <a href="{% url 'core:hod_nt_dr_hub' %}{{ scope_qs }}" class="btn btn-outline-light btn-sm rounded-pill">All NT DR</a>
+    <a href="{% url 'core:hod_nt_dr_analytics' %}{{ scope_qs }}" class="btn btn-warning btn-sm rounded-pill text-dark fw-bold">Analytics</a>
+</div>
+{% include 'core/nt_dr/_details_table.html' %}
+{% endblock %}

@@ -172,3 +172,52 @@ def supervision_stage_deserialize_rows(blob: dict) -> list[dict]:
             }
         )
     return out
+
+
+# --- Paper solution ---
+
+
+def paper_solution_stage_put(request, phase_id: int, rows: list[dict], n_unmatched: int) -> None:
+    ser = []
+    for r in rows:
+        dd = r.get('duty_date')
+        dl = r.get('deadline_date')
+        ser.append(
+            {
+                'duty_date': dd.isoformat() if dd else None,
+                'deadline_date': dl.isoformat() if dl else None,
+                'subject_name': r.get('subject_name') or '',
+                'faculty_initial': r.get('faculty_initial') or '',
+                'notes': r.get('notes') or '',
+            }
+        )
+    request.session[_key(request.user.pk, 'paper_solution', phase_id)] = {
+        'v': STAGING_VER,
+        'rows': ser,
+        'n_unmatched': n_unmatched,
+    }
+    request.session.modified = True
+
+
+def paper_solution_stage_get(request, phase_id: int) -> dict | None:
+    blob = request.session.get(_key(request.user.pk, 'paper_solution', phase_id))
+    if not blob or blob.get('v') != STAGING_VER:
+        return None
+    return blob
+
+
+def paper_solution_stage_deserialize_rows(blob: dict) -> list[dict]:
+    out: list[dict] = []
+    for r in blob.get('rows') or []:
+        dd = _parse_date(r.get('duty_date'))
+        dl = _parse_date(r.get('deadline_date'))
+        out.append(
+            {
+                'duty_date': dd,
+                'deadline_date': dl,
+                'subject_name': r.get('subject_name') or '',
+                'faculty_initial': r.get('faculty_initial') or '',
+                'notes': r.get('notes') or '',
+            }
+        )
+    return out

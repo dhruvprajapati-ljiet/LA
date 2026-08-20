@@ -12,6 +12,7 @@ from django.db import transaction
 
 from core.models import Batch, Department, Faculty, Student
 from core.sif_d2d_excel_import import normalize_enrollment
+from core.sif_enrollment_transfer import normalize_application_id
 
 
 def _norm_mentor_token(raw: str) -> str:
@@ -66,7 +67,10 @@ def _apply_row_to_student(student: Student, row: dict) -> None:
     student.enrollment_no = row.get('enrollment_no', '') or ''
     student.merit_number = row.get('merit_number') or ''
     student.branch = row.get('branch', '') or ''
-    student.mentor = row.get('mentor')
+    # Only change mentor when CSV provided a matched faculty. Blank mentor column
+    # must not clear an existing assignment (preserves mentorship + related SIF work).
+    if row.get('mentor') is not None:
+        student.mentor = row.get('mentor')
     student.student_phone_number = row.get('student_phone_number', '') or ''
     student.parents_contact_number = row.get('parents_contact_number', '') or ''
 
@@ -76,21 +80,22 @@ def upsert_students_for_batch(
     department: Department,
     batch: Batch,
     rows: list[dict],
-) -> dict[str, int]:
+) -> dict:
     """
     Upsert students for one batch. Never bulk-deletes the batch.
 
-    - Same ``roll_no`` → update fields (mentor change OK; risk logs unchanged).
+    - Same ``roll_no`` → update fields (mentor only if CSV matched one; risk/SIF keep same PK).
     - New ``roll_no`` but same ``enrollment_no`` as a row not in this CSV → update
       that student’s roll (keeps PK and all history).
     - Students in DB but not in CSV → left unchanged (history preserved).
 
-    Returns counts: created, updated, roll_changed, kept_not_in_csv.
+    Returns counts plus ``created_pks`` for post-upload SIF prefill (new students only).
     """
     existing = list(Student.objects.filter(department=department, batch=batch))
     by_roll = {s.roll_no: s for s in existing}
     csv_rolls: set[str] = set()
     touched_pks: set[int] = set()
+    created_pks: list[int] = []
 
     created = 0
     updated = 0
@@ -109,14 +114,22 @@ def upsert_students_for_batch(
             continue
 
         en_key = normalize_enrollment(row.get('enrollment_no'))
+        app_key = normalize_application_id(row.get('merit_number'))
         merge_target = None
-        if en_key:
+        if en_key or app_key:
             for s in existing:
                 if s.pk in touched_pks:
                     continue
                 if s.roll_no in csv_rolls:
                     continue
-                if normalize_enrollment(s.enrollment_no) == en_key:
+                if en_key and normalize_enrollment(s.enrollment_no) == en_key:
+                    merge_target = s
+                    break
+                # Same person before LJU enrollment: match application / merit number.
+                if app_key and normalize_application_id(s.merit_number) == app_key:
+                    merge_target = s
+                    break
+                if app_key and normalize_enrollment(s.enrollment_no).casefold() == app_key:
                     merge_target = s
                     break
 
@@ -146,6 +159,7 @@ def upsert_students_for_batch(
         by_roll[roll] = st
         existing.append(st)
         touched_pks.add(st.pk)
+        created_pks.append(st.pk)
         created += 1
 
     kept_not_in_csv = sum(1 for s in existing if s.roll_no not in csv_rolls)
@@ -156,4 +170,5 @@ def upsert_students_for_batch(
         'roll_changed': roll_changed,
         'kept_not_in_csv': kept_not_in_csv,
         'total_in_csv': len(rows),
+        'created_pks': created_pks,
     }

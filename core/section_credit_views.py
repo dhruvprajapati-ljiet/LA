@@ -18,7 +18,11 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from core.exam_subunit_scope import division_code_match_q, division_codes_equivalent
+from core.exam_subunit_scope import (
+    department_name_matches_division,
+    division_code_match_q,
+    division_codes_equivalent,
+)
 from core.exam_coordination_views import (
     _child_profile,
     _dept_child_only,
@@ -36,6 +40,8 @@ from core.models import (
     PaperCheckingPhase,
     PaperSettingCompletionRequest,
     PaperSettingPhase,
+    PaperSolutionCompletionRequest,
+    PaperSolutionPhase,
     SupervisionDuty,
     SupervisionExamPhase,
 )
@@ -44,6 +50,7 @@ from core.paper_duty_scope import (
     setting_phases_exam_section_scoped,
 )
 from core.paper_duty_views import _checking_phases_for_user, _setting_phases_for_user
+from core.paper_solution_views import _solution_phases_for_user
 from core.semester_scope import (
     departments_for_exam_coordination_request,
     exam_section_working_semester_ids,
@@ -63,6 +70,10 @@ from core.paper_setting_credits import (
     supervision_credit_for_phase,
     supervision_remuneration_for_phase,
 )
+from core.paper_solution_credits import (
+    credit_for_paper_solution_request,
+    remuneration_for_paper_solution_request,
+)
 
 
 def _institute_paper_access(request):
@@ -75,6 +86,36 @@ def section_credit_report_access(request) -> bool:
         or _dept_child_only(request)
         or _institute_paper_access(request)
     )
+
+
+def _parse_home_department_filter(request) -> int | None:
+    raw = (request.GET.get('department_id') or '').strip()
+    if not raw:
+        return None
+    try:
+        v = int(raw)
+    except (TypeError, ValueError):
+        return None
+    if _institute_paper_access(request):
+        return v
+    if _dept_parent_only(request):
+        prof = _parent_profile(request)
+        if prof and _is_hub_coordinator(prof) and v in hub_managed_department_ids(prof):
+            return v
+    return None
+
+
+def _home_department_choices(request):
+    if _institute_paper_access(request):
+        if is_exam_section_operator(request):
+            return list(departments_for_exam_coordination_request(request).order_by('name'))
+        return list(Department.objects.order_by('name'))
+    if _dept_parent_only(request):
+        prof = _parent_profile(request)
+        if prof and _is_hub_coordinator(prof):
+            ids = hub_managed_department_ids(prof)
+            return list(Department.objects.filter(pk__in=ids).order_by('name'))
+    return []
 
 
 def _child_phase_filters(request):
@@ -242,7 +283,7 @@ def _write_section_credit_workbook(ws, rows: list[dict], line1: str, line2: str)
         ),
     )
 
-    ncols = 13
+    ncols = 17
     thin = Side(style='thin', color='555555')
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
     ctr = Alignment(horizontal='center', vertical='center', wrap_text=True)
@@ -258,6 +299,7 @@ def _write_section_credit_workbook(ws, rows: list[dict], line1: str, line2: str)
     grp_paper_fill = PatternFill(start_color='DDEBF7', end_color='DDEBF7', fill_type='solid')
     grp_sup_fill = PatternFill(start_color='E2F0D9', end_color='E2F0D9', fill_type='solid')
     grp_set_fill = PatternFill(start_color='FCE4D6', end_color='FCE4D6', fill_type='solid')
+    grp_sol_fill = PatternFill(start_color='D1ECF1', end_color='D1ECF1', fill_type='solid')
     grp_total_fill = PatternFill(start_color='C65911', end_color='C65911', fill_type='solid')
     grp_font = Font(name='Calibri', size=10, bold=True, color='000000')
     grp_total_font = Font(name='Calibri', size=10, bold=True, color='FFFFFF')
@@ -297,18 +339,20 @@ def _write_section_credit_workbook(ws, rows: list[dict], line1: str, line2: str)
         ws.cell(row=2, column=c).border = border
 
     gr = 3
-    ws.merge_cells(start_row=gr, start_column=1, end_row=gr, end_column=2)
+    ws.merge_cells(start_row=gr, start_column=1, end_row=gr, end_column=3)
     g1 = ws.cell(row=gr, column=1, value='Department & faculty')
     g1.font = grp_font
     g1.fill = grp_id_fill
     g1.alignment = ctr
-    for c in (1, 2):
+    for c in (1, 2, 3):
         ws.cell(row=gr, column=c).border = border
+        ws.cell(row=gr, column=c).fill = grp_id_fill
 
     for start_c, end_c, label, fill in (
-        (3, 5, 'Paper checking', grp_paper_fill),
-        (6, 8, 'Supervision', grp_sup_fill),
-        (9, 11, 'Paper setting', grp_set_fill),
+        (4, 6, 'Paper checking', grp_paper_fill),
+        (7, 9, 'Supervision', grp_sup_fill),
+        (10, 12, 'Paper setting', grp_set_fill),
+        (13, 15, 'Paper solution', grp_sol_fill),
     ):
         ws.merge_cells(start_row=gr, start_column=start_c, end_row=gr, end_column=end_c)
         gc = ws.cell(row=gr, column=start_c, value=label)
@@ -317,10 +361,11 @@ def _write_section_credit_workbook(ws, rows: list[dict], line1: str, line2: str)
         gc.alignment = ctr
         for c in range(start_c, end_c + 1):
             ws.cell(row=gr, column=c).border = border
+            ws.cell(row=gr, column=c).fill = fill
 
     for col_g, gtitle in (
-        (12, 'Total credit'),
-        (13, 'Total rupees ₹'),
+        (16, 'Total credit'),
+        (17, 'Total rupees ₹'),
     ):
         gt = ws.cell(row=gr, column=col_g, value=gtitle)
         gt.font = grp_total_font
@@ -331,15 +376,19 @@ def _write_section_credit_workbook(ws, rows: list[dict], line1: str, line2: str)
     hdr = [
         'Department',
         'Faculty',
-        'Paper checking count',
-        'Paper checking credit',
-        'Paper checking rupees ₹',
-        'No. of supervision',
-        'Supervision credit',
-        'Supervision rupees ₹',
-        'No. paper setting',
-        'Paper setting credit',
-        'Paper setting rupees ₹',
+        'Short name',
+        'Count',
+        'Credit',
+        'Rupees ₹',
+        'Count',
+        'Credit',
+        'Rupees ₹',
+        'Count',
+        'Credit',
+        'Rupees ₹',
+        'Count',
+        'Credit',
+        'Rupees ₹',
         'Total credit',
         'Total rupees ₹',
     ]
@@ -349,7 +398,7 @@ def _write_section_credit_workbook(ws, rows: list[dict], line1: str, line2: str)
         cell.font = hdr_font
         cell.fill = hdr_fill
         cell.border = border
-        cell.alignment = ctr if c >= 3 else Alignment(horizontal='center', vertical='center', wrap_text=True)
+        cell.alignment = ctr if c >= 4 else Alignment(horizontal='center', vertical='center', wrap_text=True)
 
     rno = hr + 1
     block_start = rno
@@ -375,27 +424,31 @@ def _write_section_credit_workbook(ws, rows: list[dict], line1: str, line2: str)
         c1 = ws.cell(row=rno, column=1, value=dname if is_first_in_block else None)
         c1.font = data_font
         ws.cell(row=rno, column=2, value=f.full_name).font = data_font
-        ws.cell(row=rno, column=3, value=row['paper_n']).font = data_font
-        ws.cell(row=rno, column=4, value=float(row['paper_credits'])).font = data_font
-        ws.cell(row=rno, column=5, value=float(row['paper_rem'])).font = data_font
-        ws.cell(row=rno, column=6, value=row['sup_count']).font = data_font
-        ws.cell(row=rno, column=7, value=float(row['sup_credits'])).font = data_font
-        ws.cell(row=rno, column=8, value=float(row['sup_rem'])).font = data_font
-        ws.cell(row=rno, column=9, value=row['setting_n']).font = data_font
-        ws.cell(row=rno, column=10, value=float(row['setting_credits'])).font = data_font
-        ws.cell(row=rno, column=11, value=float(row['setting_rem'])).font = data_font
-        ws.cell(row=rno, column=12, value=float(row['total_credits'])).font = data_font
-        ws.cell(row=rno, column=13, value=float(row['total_rem'])).font = data_font
-        for c in range(1, 14):
+        ws.cell(row=rno, column=3, value=f.short_name or '').font = data_font
+        ws.cell(row=rno, column=4, value=row['paper_n']).font = data_font
+        ws.cell(row=rno, column=5, value=float(row['paper_credits'])).font = data_font
+        ws.cell(row=rno, column=6, value=float(row['paper_rem'])).font = data_font
+        ws.cell(row=rno, column=7, value=row['sup_count']).font = data_font
+        ws.cell(row=rno, column=8, value=float(row['sup_credits'])).font = data_font
+        ws.cell(row=rno, column=9, value=float(row['sup_rem'])).font = data_font
+        ws.cell(row=rno, column=10, value=row['setting_n']).font = data_font
+        ws.cell(row=rno, column=11, value=float(row['setting_credits'])).font = data_font
+        ws.cell(row=rno, column=12, value=float(row['setting_rem'])).font = data_font
+        ws.cell(row=rno, column=13, value=row['solution_n']).font = data_font
+        ws.cell(row=rno, column=14, value=float(row['solution_credits'])).font = data_font
+        ws.cell(row=rno, column=15, value=float(row['solution_rem'])).font = data_font
+        ws.cell(row=rno, column=16, value=float(row['total_credits'])).font = data_font
+        ws.cell(row=rno, column=17, value=float(row['total_rem'])).font = data_font
+        for c in range(1, ncols + 1):
             cell = ws.cell(row=rno, column=c)
             cell.border = border
             cell.fill = fill
-            if c >= 3:
+            if c >= 4:
                 cell.alignment = num_align
-            elif c == 2:
-                cell.alignment = ctr_left
-            else:
+            elif c == 1:
                 cell.alignment = dept_cell_align
+            else:
+                cell.alignment = ctr_left
         rno += 1
 
     if rows:
@@ -417,6 +470,9 @@ def _write_section_credit_workbook(ws, rows: list[dict], line1: str, line2: str)
     sum_stn = sum(row['setting_n'] for row in rows)
     sum_stc = sum((row['setting_credits'] for row in rows), Decimal('0'))
     sum_str = sum((row['setting_rem'] for row in rows), Decimal('0'))
+    sum_soln = sum(row['solution_n'] for row in rows)
+    sum_solc = sum((row['solution_credits'] for row in rows), Decimal('0'))
+    sum_solr = sum((row['solution_rem'] for row in rows), Decimal('0'))
     sum_tcr = sum((row['total_credits'] for row in rows), Decimal('0'))
     sum_total = sum((row['total_rem'] for row in rows), Decimal('0'))
 
@@ -426,11 +482,13 @@ def _write_section_credit_workbook(ws, rows: list[dict], line1: str, line2: str)
     lbl.font = total_font
     lbl.fill = total_fill
     lbl.border = border
-    ws.merge_cells(start_row=tot_row, start_column=1, end_row=tot_row, end_column=2)
-    ws.cell(row=tot_row, column=2).border = border
-    ws.cell(row=tot_row, column=2).fill = total_fill
+    ws.merge_cells(start_row=tot_row, start_column=1, end_row=tot_row, end_column=3)
+    for c in (2, 3):
+        ws.cell(row=tot_row, column=c).border = border
+        ws.cell(row=tot_row, column=c).fill = total_fill
 
     vals = [
+        None,
         None,
         None,
         sum_papers,
@@ -442,24 +500,27 @@ def _write_section_credit_workbook(ws, rows: list[dict], line1: str, line2: str)
         sum_stn,
         float(sum_stc),
         float(sum_str),
+        sum_soln,
+        float(sum_solc),
+        float(sum_solr),
         float(sum_tcr),
         float(sum_total),
     ]
-    for c in range(3, 14):
+    for c in range(4, ncols + 1):
         cell = ws.cell(row=tot_row, column=c, value=vals[c - 1])
         cell.font = total_font
         cell.fill = total_fill
         cell.border = border
         cell.alignment = num_align
 
-    widths = (16, 22, 10, 12, 12, 10, 12, 12, 10, 12, 12, 12, 14)
+    widths = (16, 28, 12, 10, 10, 12, 10, 10, 12, 10, 10, 12, 10, 10, 12, 12, 14)
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
 
     ws.row_dimensions[1].height = 24
     ws.row_dimensions[2].height = 18
     ws.row_dimensions[3].height = 20
-    ws.row_dimensions[4].height = 28
+    ws.row_dimensions[4].height = 22
 
 
 def _write_overall_line_detail_sheet(ws, rows: list[dict]) -> None:
@@ -474,6 +535,7 @@ def _write_overall_line_detail_sheet(ws, rows: list[dict]) -> None:
 
     hdr = [
         'Faculty',
+        'Short name',
         'Home department',
         'Type',
         'Subject',
@@ -496,62 +558,85 @@ def _write_overall_line_detail_sheet(ws, rows: list[dict]) -> None:
     for block in rows:
         f = block['faculty']
         home = f.department.name if f.department_id else ''
+        short = f.short_name or ''
         for ln in block.get('line_paper') or []:
             ws.cell(row=rno, column=1, value=f.full_name).font = data_font
-            ws.cell(row=rno, column=2, value=home).font = data_font
-            ws.cell(row=rno, column=3, value='Paper checking').font = data_font
-            ws.cell(row=rno, column=4, value=ln.get('subject', '')).font = data_font
-            ws.cell(row=rno, column=5, value=ln.get('phase', '')).font = data_font
+            ws.cell(row=rno, column=2, value=short).font = data_font
+            ws.cell(row=rno, column=3, value=home).font = data_font
+            ws.cell(row=rno, column=4, value='Paper checking').font = data_font
+            ws.cell(row=rno, column=5, value=ln.get('subject', '')).font = data_font
+            ws.cell(row=rno, column=6, value=ln.get('phase', '')).font = data_font
             ddt = ln.get('decided')
-            ws.cell(row=rno, column=6, value=ddt.strftime('%d-%b-%Y') if ddt else '').font = data_font
-            ws.cell(row=rno, column=7, value='').font = data_font
-            ws.cell(row=rno, column=8, value=ln.get('papers', '')).font = data_font
-            ws.cell(row=rno, column=9, value=float(ln.get('credit') or 0)).font = data_font
-            ws.cell(row=rno, column=10, value=float(ln.get('rem') or 0)).font = data_font
-            ws.cell(row=rno, column=11, value=ln.get('work_for', '')).font = data_font
-            for c in range(1, 12):
+            ws.cell(row=rno, column=7, value=ddt.strftime('%d-%b-%Y') if ddt else '').font = data_font
+            ws.cell(row=rno, column=8, value='').font = data_font
+            ws.cell(row=rno, column=9, value=ln.get('papers', '')).font = data_font
+            ws.cell(row=rno, column=10, value=float(ln.get('credit') or 0)).font = data_font
+            ws.cell(row=rno, column=11, value=float(ln.get('rem') or 0)).font = data_font
+            ws.cell(row=rno, column=12, value=ln.get('work_for', '')).font = data_font
+            for c in range(1, 13):
                 cell = ws.cell(row=rno, column=c)
                 cell.border = border
-                cell.alignment = num_align if c >= 8 else left_align
+                cell.alignment = num_align if c >= 9 else left_align
             rno += 1
         for ln in block.get('line_sup') or []:
             ws.cell(row=rno, column=1, value=f.full_name).font = data_font
-            ws.cell(row=rno, column=2, value=home).font = data_font
-            ws.cell(row=rno, column=3, value='Supervision').font = data_font
-            ws.cell(row=rno, column=4, value=ln.get('subject', '')).font = data_font
-            ws.cell(row=rno, column=5, value=ln.get('phase', '')).font = data_font
+            ws.cell(row=rno, column=2, value=short).font = data_font
+            ws.cell(row=rno, column=3, value=home).font = data_font
+            ws.cell(row=rno, column=4, value='Supervision').font = data_font
+            ws.cell(row=rno, column=5, value=ln.get('subject', '')).font = data_font
+            ws.cell(row=rno, column=6, value=ln.get('phase', '')).font = data_font
             sdt = ln.get('date')
-            ws.cell(row=rno, column=6, value=sdt.strftime('%d-%b-%Y') if sdt else '').font = data_font
-            ws.cell(row=rno, column=7, value=str(ln.get('slot') or '')).font = data_font
-            ws.cell(row=rno, column=8, value='').font = data_font
-            ws.cell(row=rno, column=9, value=float(ln.get('credit') or 0)).font = data_font
-            ws.cell(row=rno, column=10, value=float(ln.get('rem') or 0)).font = data_font
-            ws.cell(row=rno, column=11, value=ln.get('work_for', '')).font = data_font
-            for c in range(1, 12):
+            ws.cell(row=rno, column=7, value=sdt.strftime('%d-%b-%Y') if sdt else '').font = data_font
+            ws.cell(row=rno, column=8, value=str(ln.get('slot') or '')).font = data_font
+            ws.cell(row=rno, column=9, value='').font = data_font
+            ws.cell(row=rno, column=10, value=float(ln.get('credit') or 0)).font = data_font
+            ws.cell(row=rno, column=11, value=float(ln.get('rem') or 0)).font = data_font
+            ws.cell(row=rno, column=12, value=ln.get('work_for', '')).font = data_font
+            for c in range(1, 13):
                 cell = ws.cell(row=rno, column=c)
                 cell.border = border
-                cell.alignment = num_align if c >= 8 else left_align
+                cell.alignment = num_align if c >= 9 else left_align
             rno += 1
         for ln in block.get('line_set') or []:
             ws.cell(row=rno, column=1, value=f.full_name).font = data_font
-            ws.cell(row=rno, column=2, value=home).font = data_font
-            ws.cell(row=rno, column=3, value='Paper setting').font = data_font
-            ws.cell(row=rno, column=4, value=ln.get('subject', '')).font = data_font
-            ws.cell(row=rno, column=5, value=ln.get('phase', '')).font = data_font
+            ws.cell(row=rno, column=2, value=short).font = data_font
+            ws.cell(row=rno, column=3, value=home).font = data_font
+            ws.cell(row=rno, column=4, value='Paper setting').font = data_font
+            ws.cell(row=rno, column=5, value=ln.get('subject', '')).font = data_font
+            ws.cell(row=rno, column=6, value=ln.get('phase', '')).font = data_font
             ddt = ln.get('decided')
-            ws.cell(row=rno, column=6, value=ddt.strftime('%d-%b-%Y') if ddt else '').font = data_font
-            ws.cell(row=rno, column=7, value='').font = data_font
+            ws.cell(row=rno, column=7, value=ddt.strftime('%d-%b-%Y') if ddt else '').font = data_font
             ws.cell(row=rno, column=8, value='').font = data_font
-            ws.cell(row=rno, column=9, value=float(ln.get('credit') or 0)).font = data_font
-            ws.cell(row=rno, column=10, value=float(ln.get('rem') or 0)).font = data_font
-            ws.cell(row=rno, column=11, value=ln.get('work_for', '')).font = data_font
-            for c in range(1, 12):
+            ws.cell(row=rno, column=9, value='').font = data_font
+            ws.cell(row=rno, column=10, value=float(ln.get('credit') or 0)).font = data_font
+            ws.cell(row=rno, column=11, value=float(ln.get('rem') or 0)).font = data_font
+            ws.cell(row=rno, column=12, value=ln.get('work_for', '')).font = data_font
+            for c in range(1, 13):
                 cell = ws.cell(row=rno, column=c)
                 cell.border = border
-                cell.alignment = num_align if c >= 8 else left_align
+                cell.alignment = num_align if c >= 9 else left_align
+            rno += 1
+        for ln in block.get('line_sol') or []:
+            ws.cell(row=rno, column=1, value=f.full_name).font = data_font
+            ws.cell(row=rno, column=2, value=short).font = data_font
+            ws.cell(row=rno, column=3, value=home).font = data_font
+            ws.cell(row=rno, column=4, value='Paper solution').font = data_font
+            ws.cell(row=rno, column=5, value=ln.get('subject', '')).font = data_font
+            ws.cell(row=rno, column=6, value=ln.get('phase', '')).font = data_font
+            ddt = ln.get('decided')
+            ws.cell(row=rno, column=7, value=ddt.strftime('%d-%b-%Y') if ddt else '').font = data_font
+            ws.cell(row=rno, column=8, value='').font = data_font
+            ws.cell(row=rno, column=9, value='').font = data_font
+            ws.cell(row=rno, column=10, value=float(ln.get('credit') or 0)).font = data_font
+            ws.cell(row=rno, column=11, value=float(ln.get('rem') or 0)).font = data_font
+            ws.cell(row=rno, column=12, value=ln.get('work_for', '')).font = data_font
+            for c in range(1, 13):
+                cell = ws.cell(row=rno, column=c)
+                cell.border = border
+                cell.alignment = num_align if c >= 9 else left_align
             rno += 1
 
-    widths = (22, 18, 14, 24, 10, 12, 10, 8, 10, 10, 22)
+    widths = (28, 12, 18, 14, 24, 10, 12, 10, 8, 10, 10, 22)
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
 
@@ -586,7 +671,7 @@ def _work_dept_id_sup(d: SupervisionDuty, managed_ids: set[int]) -> int | None:
         return None
     for did in managed_ids:
         dn = Department.objects.filter(pk=did).values_list('name', flat=True).first()
-        if dn and division_codes_equivalent(str(dn), code):
+        if dn and department_name_matches_division(str(dn), code):
             return did
     for p in DepartmentExamProfile.objects.filter(department_id__in=managed_ids).exclude(
         subunit_code=''
@@ -605,7 +690,7 @@ def _work_dept_id_sup_any(d: SupervisionDuty) -> int | None:
     if not code:
         return None
     for did, dn in Department.objects.values_list('id', 'name'):
-        if dn and division_codes_equivalent(str(dn), code):
+        if dn and department_name_matches_division(str(dn), code):
             return int(did)
     for p in DepartmentExamProfile.objects.exclude(subunit_code='').only(
         'department_id', 'subunit_code'
@@ -618,6 +703,50 @@ def _work_dept_id_sup_any(d: SupervisionDuty) -> int | None:
 def _work_dept_id_setting(r: PaperSettingCompletionRequest) -> int | None:
     ph = r.duty.phase
     return ph.department_id if ph and ph.department_id else None
+
+
+def _work_dept_id_solution(r: PaperSolutionCompletionRequest) -> int | None:
+    ph = r.duty.phase
+    return ph.department_id if ph and ph.department_id else None
+
+
+def _paper_completion_in_managed_scope(
+    r,
+    *,
+    managed_ids: set[int],
+    duty_dept_filter: int | None,
+    hub_coordinator_id: int | None,
+    hub_scope_semester_id: int | None,
+) -> bool:
+    ph = r.duty.phase
+    if not ph:
+        return False
+    wid = ph.department_id
+    in_scope = False
+    if wid and wid in managed_ids:
+        in_scope = True
+    elif hub_coordinator_id is not None and ph.hub_coordinator_id == hub_coordinator_id:
+        if hub_scope_semester_id is not None and ph.institute_semester_id != hub_scope_semester_id:
+            in_scope = False
+        else:
+            in_scope = True
+    elif ph.institute_scope and r.faculty.department_id in managed_ids:
+        in_scope = True
+    if not in_scope:
+        return False
+    if duty_dept_filter:
+        if wid:
+            if wid != duty_dept_filter:
+                return False
+        elif hub_coordinator_id and ph.hub_coordinator_id == hub_coordinator_id:
+            if r.faculty.department_id != duty_dept_filter:
+                return False
+        elif ph.institute_scope:
+            if r.faculty.department_id != duty_dept_filter:
+                return False
+        else:
+            return False
+    return True
 
 
 def _dept_name(wid: int | None) -> str:
@@ -639,7 +768,8 @@ def _collect_duty_scoped_buckets(
     setting_hub_coordinator_id: int | None = None,
     hub_scope_user_id: int | None = None,
     hub_scope_semester_id: int | None = None,
-) -> tuple[dict[int, list], dict[int, list], dict[int, list]]:
+    solution_phase_id: int | None = None,
+) -> tuple[dict[int, list], dict[int, list], dict[int, list], dict[int, list]]:
     pc_by_f: dict[int, list] = defaultdict(list)
     pc_q = PaperCheckingCompletionRequest.objects.filter(
         status=PaperCheckingCompletionRequest.APPROVED,
@@ -707,45 +837,38 @@ def _collect_duty_scoped_buckets(
     for r in st_q:
         if not r.faculty_id:
             continue
-        ph = r.duty.phase
-        if not ph:
+        if not _paper_completion_in_managed_scope(
+            r,
+            managed_ids=managed_ids,
+            duty_dept_filter=duty_dept_filter,
+            hub_coordinator_id=setting_hub_coordinator_id,
+            hub_scope_semester_id=hub_scope_semester_id,
+        ):
             continue
-        wid = ph.department_id
-
-        in_scope = False
-        if wid and wid in managed_ids:
-            in_scope = True
-        elif setting_hub_coordinator_id is not None and ph.hub_coordinator_id == setting_hub_coordinator_id:
-            if (
-                hub_scope_semester_id is not None
-                and ph.institute_semester_id != hub_scope_semester_id
-            ):
-                in_scope = False
-            else:
-                in_scope = True
-        elif ph.institute_scope and r.faculty.department_id in managed_ids:
-            # Institute-wide phase: count rows for faculty in managed departments (e.g. sub-units).
-            in_scope = True
-
-        if not in_scope:
-            continue
-
-        if duty_dept_filter:
-            if wid:
-                if wid != duty_dept_filter:
-                    continue
-            elif setting_hub_coordinator_id and ph.hub_coordinator_id == setting_hub_coordinator_id:
-                if r.faculty.department_id != duty_dept_filter:
-                    continue
-            elif ph.institute_scope:
-                if r.faculty.department_id != duty_dept_filter:
-                    continue
-            else:
-                continue
-
         st_by_f[r.faculty_id].append(r)
 
-    return pc_by_f, sup_by_f, st_by_f
+    sol_by_f: dict[int, list] = defaultdict(list)
+    sol_q = PaperSolutionCompletionRequest.objects.filter(
+        status=PaperSolutionCompletionRequest.APPROVED,
+        decided_at__date__gte=d0,
+        decided_at__date__lte=d1,
+    ).select_related('duty', 'duty__phase', 'faculty', 'faculty__department')
+    if solution_phase_id:
+        sol_q = sol_q.filter(duty__phase_id=solution_phase_id)
+    for r in sol_q:
+        if not r.faculty_id:
+            continue
+        if not _paper_completion_in_managed_scope(
+            r,
+            managed_ids=managed_ids,
+            duty_dept_filter=duty_dept_filter,
+            hub_coordinator_id=setting_hub_coordinator_id,
+            hub_scope_semester_id=hub_scope_semester_id,
+        ):
+            continue
+        sol_by_f[r.faculty_id].append(r)
+
+    return pc_by_f, sup_by_f, st_by_f, sol_by_f
 
 
 def _aggregate_from_buckets(
@@ -753,6 +876,7 @@ def _aggregate_from_buckets(
     pc_by_f: dict[int, list],
     sup_by_f: dict[int, list],
     st_by_f: dict[int, list],
+    sol_by_f: dict[int, list],
     *,
     managed_ids: set[int] | None,
     include_work_for: bool,
@@ -776,6 +900,7 @@ def _aggregate_from_buckets(
         pc_rows = pc_by_f.get(fid, [])
         sup_rows = sup_by_f.get(fid, [])
         st_rows = st_by_f.get(fid, [])
+        sol_rows = sol_by_f.get(fid, [])
 
         p_cr = sum((credit_for_completion_request(r) for r in pc_rows), Decimal('0'))
         p_rm = sum((remuneration_for_completion_request(r) for r in pc_rows), Decimal('0'))
@@ -830,6 +955,22 @@ def _aggregate_from_buckets(
                 {'phase': pname, 'count': len(reqs), 'credit_total': cr_sum, 'rem_total': rm_sum}
             )
 
+        sol_by_phase: dict[str, list] = defaultdict(list)
+        for r in sol_rows:
+            pn = r.duty.phase.name if r.duty.phase else ''
+            sol_by_phase[pn or '?'].append(r)
+        u_cr = Decimal('0')
+        u_rm = Decimal('0')
+        sol_phase_detail = []
+        for pname, reqs in sorted(sol_by_phase.items()):
+            cr_sum = sum((credit_for_paper_solution_request(r) for r in reqs), Decimal('0'))
+            rm_sum = sum((remuneration_for_paper_solution_request(r) for r in reqs), Decimal('0'))
+            u_cr += cr_sum
+            u_rm += rm_sum
+            sol_phase_detail.append(
+                {'phase': pname, 'count': len(reqs), 'credit_total': cr_sum, 'rem_total': rm_sum}
+            )
+
         line_paper = []
         for r in pc_rows:
             duty = r.duty
@@ -877,9 +1018,21 @@ def _aggregate_from_buckets(
             if include_work_for:
                 ln['work_for'] = _dept_name(_work_dept_id_setting(r))
             line_set.append(ln)
+        line_sol = []
+        for r in sol_rows:
+            ln = {
+                'subject': r.duty.subject_name,
+                'phase': r.duty.phase.name if r.duty.phase else '',
+                'credit': credit_for_paper_solution_request(r),
+                'rem': remuneration_for_paper_solution_request(r),
+                'decided': r.decided_at,
+            }
+            if include_work_for:
+                ln['work_for'] = _dept_name(_work_dept_id_solution(r))
+            line_sol.append(ln)
 
-        total_rm = p_rm + s_rm + t_rm
-        total_cr = p_cr + s_cr + t_cr
+        total_rm = p_rm + s_rm + t_rm + u_rm
+        total_cr = p_cr + s_cr + t_cr + u_cr
         paper_papers = sum((paper_count_for_completion(r) for r in pc_rows), 0)
         out.append(
             {
@@ -893,13 +1046,18 @@ def _aggregate_from_buckets(
                 'setting_credits': t_cr,
                 'setting_rem': t_rm,
                 'setting_n': len(st_rows),
+                'solution_credits': u_cr,
+                'solution_rem': u_rm,
+                'solution_n': len(sol_rows),
                 'total_credits': total_cr,
                 'total_rem': total_rm,
                 'sup_phase_detail': sup_phase_detail,
                 'set_phase_detail': set_phase_detail,
+                'sol_phase_detail': sol_phase_detail,
                 'line_paper': line_paper,
                 'line_sup': line_sup,
                 'line_set': line_set,
+                'line_sol': line_sol,
             }
         )
 
@@ -916,9 +1074,9 @@ def _fetch_faculty_duty_buckets(
     setting_phase_id: int | None,
     supervision_extra_q: Q | None = None,
     exam_semester_ids: list[int] | None = None,
-) -> tuple[dict[int, list], dict[int, list], dict[int, list]]:
+) -> tuple[dict[int, list], dict[int, list], dict[int, list], dict[int, list]]:
     if not fac_ids:
-        return {}, {}, {}
+        return {}, {}, {}, {}
 
     pc_base = PaperCheckingCompletionRequest.objects.filter(
         faculty_id__in=fac_ids,
@@ -972,7 +1130,19 @@ def _fetch_faculty_duty_buckets(
     for r in st_base:
         st_by_f[r.faculty_id].append(r)
 
-    return pc_by_f, sup_by_f, st_by_f
+    sol_base = PaperSolutionCompletionRequest.objects.filter(
+        faculty_id__in=fac_ids,
+        status=PaperSolutionCompletionRequest.APPROVED,
+        decided_at__date__gte=d0,
+        decided_at__date__lte=d1,
+    ).select_related('duty', 'duty__phase', 'faculty', 'faculty__department')
+    if exam_semester_ids:
+        sol_base = sol_base.filter(q_completion_duty_phase_in_semesters(exam_semester_ids))
+    sol_by_f: dict[int, list] = defaultdict(list)
+    for r in sol_base:
+        sol_by_f[r.faculty_id].append(r)
+
+    return pc_by_f, sup_by_f, st_by_f, sol_by_f
 
 
 def _build_faculty_report(
@@ -989,7 +1159,7 @@ def _build_faculty_report(
     fac_ids = [f.pk for f in faculty_list]
     if not fac_ids:
         return [], [], []
-    pc_by_f, sup_by_f, st_by_f = _fetch_faculty_duty_buckets(
+    pc_by_f, sup_by_f, st_by_f, sol_by_f = _fetch_faculty_duty_buckets(
         fac_ids,
         d0,
         d1,
@@ -1004,6 +1174,7 @@ def _build_faculty_report(
         pc_by_f,
         sup_by_f,
         st_by_f,
+        sol_by_f,
         managed_ids=None,
         include_work_for=False,
     )
@@ -1090,7 +1261,7 @@ def _section_credit_rows(
             hub_uid = request.user.pk
             hub_sem = pr.institute_semester_id
 
-    pc_by_f, sup_by_f, st_by_f = _collect_duty_scoped_buckets(
+    pc_by_f, sup_by_f, st_by_f, sol_by_f = _collect_duty_scoped_buckets(
         managed,
         duty_department_id,
         d0,
@@ -1103,7 +1274,7 @@ def _section_credit_rows(
         hub_scope_user_id=hub_uid,
         hub_scope_semester_id=hub_sem,
     )
-    fac_ids = set(pc_by_f) | set(sup_by_f) | set(st_by_f)
+    fac_ids = set(pc_by_f) | set(sup_by_f) | set(st_by_f) | set(sol_by_f)
     faculty_list = list(
         Faculty.objects.filter(pk__in=fac_ids)
         .select_related('department')
@@ -1114,6 +1285,7 @@ def _section_credit_rows(
         pc_by_f,
         sup_by_f,
         st_by_f,
+        sol_by_f,
         managed_ids=managed,
         include_work_for=False,
     )
@@ -1138,7 +1310,7 @@ def _overall_faculty_rows(
     exam_sids = (
         exam_section_working_semester_ids(request) if is_exam_section_operator(request) else None
     )
-    pc_by_f, sup_by_f, st_by_f = _fetch_faculty_duty_buckets(
+    pc_by_f, sup_by_f, st_by_f, sol_by_f = _fetch_faculty_duty_buckets(
         fac_ids,
         d0,
         d1,
@@ -1153,6 +1325,7 @@ def _overall_faculty_rows(
         pc_by_f,
         sup_by_f,
         st_by_f,
+        sol_by_f,
         managed_ids=None,
         include_work_for=True,
     )
@@ -1170,13 +1343,7 @@ def section_credit_report(request):
     if d0 > d1:
         d0, d1 = d1, d0
 
-    raw_dept = (request.GET.get('department_id') or '').strip()
-    dept_f = None
-    if raw_dept and _institute_paper_access(request):
-        try:
-            dept_f = int(raw_dept)
-        except (TypeError, ValueError):
-            dept_f = None
+    dept_f = _parse_home_department_filter(request)
 
     def _opt_int(name: str) -> int | None:
         raw = (request.GET.get(name) or '').strip()
@@ -1204,12 +1371,7 @@ def section_credit_report(request):
         setting_phase_id,
     )
 
-    dept_choices = []
-    if _institute_paper_access(request):
-        if is_exam_section_operator(request):
-            dept_choices = list(departments_for_exam_coordination_request(request).order_by('name'))
-        else:
-            dept_choices = list(Department.objects.order_by('name'))
+    dept_choices = _home_department_choices(request)
 
     if _institute_paper_access(request):
         if is_exam_section_operator(request):
@@ -1315,13 +1477,7 @@ def section_credit_report_excel(request):
     if d0 > d1:
         d0, d1 = d1, d0
 
-    raw_dept = (request.GET.get('department_id') or '').strip()
-    dept_f = None
-    if raw_dept and _institute_paper_access(request):
-        try:
-            dept_f = int(raw_dept)
-        except (TypeError, ValueError):
-            dept_f = None
+    dept_f = _parse_home_department_filter(request)
 
     def _opt_int(name: str) -> int | None:
         raw = (request.GET.get(name) or '').strip()
@@ -1376,13 +1532,7 @@ def overall_faculty_report(request):
     if d0 > d1:
         d0, d1 = d1, d0
 
-    raw_dept = (request.GET.get('department_id') or '').strip()
-    dept_f = None
-    if raw_dept and _institute_paper_access(request):
-        try:
-            dept_f = int(raw_dept)
-        except (TypeError, ValueError):
-            dept_f = None
+    dept_f = _parse_home_department_filter(request)
 
     def _opt_int(name: str) -> int | None:
         raw = (request.GET.get(name) or '').strip()
@@ -1407,12 +1557,7 @@ def overall_faculty_report(request):
         setting_phase_id,
     )
 
-    dept_choices = []
-    if _institute_paper_access(request):
-        if is_exam_section_operator(request):
-            dept_choices = list(departments_for_exam_coordination_request(request).order_by('name'))
-        else:
-            dept_choices = list(Department.objects.order_by('name'))
+    dept_choices = _home_department_choices(request)
 
     if _institute_paper_access(request):
         if is_exam_section_operator(request):
@@ -1507,13 +1652,7 @@ def overall_faculty_report_excel(request):
     if d0 > d1:
         d0, d1 = d1, d0
 
-    raw_dept = (request.GET.get('department_id') or '').strip()
-    dept_f = None
-    if raw_dept and _institute_paper_access(request):
-        try:
-            dept_f = int(raw_dept)
-        except (TypeError, ValueError):
-            dept_f = None
+    dept_f = _parse_home_department_filter(request)
 
     def _opt_int(name: str) -> int | None:
         raw = (request.GET.get(name) or '').strip()

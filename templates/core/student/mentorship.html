@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}Mentorship · {{ student.name }}{% endblock %}
+{% block body_class %}student-portal-page{% endblock %}
 {% block content %}
 <style>
 .student-mentor-hero {
@@ -71,16 +72,31 @@
     font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em;
     color: #64748b; font-weight: 600; margin-bottom: 0.25rem;
 }
-.student-mentor-field .value { font-size: 1.05rem; font-weight: 600; color: #0f172a; }
-.student-mentor-field .value a { color: #2563eb; }
+.student-mentor-field .value { font-size: 1.05rem; font-weight: 600; color: #0f172a; word-break: break-word; overflow-wrap: anywhere; }
+.student-mentor-field .value a { color: #2563eb; word-break: break-word; }
 .student-mentor-field .value a:hover { color: #1d4ed8; }
 
 @media (max-width: 575.98px) {
-    .student-mentor-hero { padding: 1.15rem 1.25rem; }
-    .student-mentor-hero .page-title { font-size: 1.25rem !important; }
+    .student-mentor-hero { padding: 1rem 1.1rem; border-radius: 14px; }
+    .student-mentor-hero .page-title { font-size: 1.2rem !important; }
+    .student-mentor-hero .hero-logo { height: 36px; }
+    .student-mentor-card { max-width: 100%; border-radius: 14px; }
+    .student-mentor-card .card-body { padding-left: 1rem !important; padding-right: 1rem !important; }
     .student-mentor-profile {
         flex-direction: column; align-items: center; text-align: center;
-        padding-top: 1.25rem;
+        padding: 1.15rem 0 0.35rem;
+        gap: 1rem;
+    }
+    .student-mentor-photo,
+    .student-mentor-avatar { width: 96px; height: 124px; }
+    .student-mentor-intro .mentor-name { font-size: 1.2rem; }
+    .student-mentor-field .value { font-size: 0.98rem; }
+    .student-mentor-field .value a {
+        display: inline-block;
+        max-width: 100%;
+        min-height: 2.5rem;
+        line-height: 1.35;
+        padding: 0.35rem 0;
     }
 }
 </style>

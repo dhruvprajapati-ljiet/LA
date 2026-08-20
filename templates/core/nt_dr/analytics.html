@@ -1,0 +1,286 @@
+{% extends 'base.html' %}
+{% block title %}NT DR analytics{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/nt_dr/_styles.html' %}
+{% endblock %}
+{% block content %}
+<div class="nt-hero">
+    <div>
+        <h1>NT DR analytics</h1>
+        <p>
+            {% if is_faculty %}{{ faculty.full_name }} ({{ faculty.short_name }}) · {{ department.name }}
+            {% elif department %}{{ department.name }}
+            {% else %}{{ departments|length }} departments{% endif %}
+            · {{ start|date:"d M Y" }} – {{ end|date:"d M Y" }}
+        </p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        {% if is_faculty %}
+        <a href="{% url 'core:faculty_nt_dr_entry' %}" class="btn btn-outline-light btn-sm rounded-pill">My entry</a>
+        <a href="{% url 'core:faculty_nt_dr_department' %}" class="btn btn-outline-light btn-sm rounded-pill">Department table</a>
+        {% else %}
+        <a href="{% url 'core:hod_nt_dr_hub' %}{{ scope_qs }}" class="btn btn-outline-light btn-sm rounded-pill">All NT DR</a>
+        <a href="{% url 'core:hod_nt_dr_details' %}{{ scope_qs }}" class="btn btn-outline-light btn-sm rounded-pill">Details</a>
+        {% endif %}
+    </div>
+</div>
+
+{% if not is_faculty and scope %}{% include 'core/nt_dr/_scope_bar.html' %}{% endif %}
+
+<form method="get" class="nt-card nt-an-filters">
+    <div class="nt-head">
+        <span><i class="fas fa-sliders me-2"></i>Date range &amp; faculty</span>
+        <span class="sub">{{ days_span }} days · {{ days_with_data }} with data · {{ entry_count }} row(s)</span>
+    </div>
+    <div class="nt-body">
+        {% if scope.show_semester_dropdown %}
+        <input type="hidden" name="institute_semester_id" value="{{ scope.selected_semester_id }}">
+        {% endif %}
+        {% if scope.show_department_dropdown and scope.selected_department_id %}
+        <input type="hidden" name="department_id" value="{{ scope.selected_department_id }}">
+        {% endif %}
+        <div class="nt-an-presets mb-3">
+            <a class="nt-preset{% if preset == 'upto' %} is-on{% endif %}" href="?range=upto{% if not is_faculty %}&faculty_id={{ selected_faculty_id }}{% endif %}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}{% if scope.selected_department_id %}&department_id={{ scope.selected_department_id }}{% endif %}">Up to today</a>
+            <a class="nt-preset{% if preset == 'week' %} is-on{% endif %}" href="?range=week{% if not is_faculty %}&faculty_id={{ selected_faculty_id }}{% endif %}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}{% if scope.selected_department_id %}&department_id={{ scope.selected_department_id }}{% endif %}">Last 7 days</a>
+            <a class="nt-preset{% if preset == 'month' %} is-on{% endif %}" href="?range=month{% if not is_faculty %}&faculty_id={{ selected_faculty_id }}{% endif %}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}{% if scope.selected_department_id %}&department_id={{ scope.selected_department_id }}{% endif %}">Last 30 days</a>
+            <a class="nt-preset{% if preset == 'period' %} is-on{% endif %}" href="?range=period{% if not is_faculty %}&faculty_id={{ selected_faculty_id }}{% endif %}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}{% if scope.selected_department_id %}&department_id={{ scope.selected_department_id }}{% endif %}">Full period</a>
+        </div>
+        <div class="row g-3 align-items-end">
+            {% if not is_faculty %}
+            <div class="col-lg-4">
+                <label class="form-label nt">Faculty</label>
+                <select name="faculty_id" class="form-select" onchange="this.form.submit()">
+                    <option value="all" {% if selected_faculty_id == 'all' %}selected{% endif %}>All faculty</option>
+                    {% for f in faculty_choices %}
+                    <option value="{{ f.pk }}" {% if selected_faculty_id == f.pk|stringformat:"s" %}selected{% endif %}>{{ f.full_name }} ({{ f.short_name }}){% if not department and f.department %} · {{ f.department.name }}{% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div class="col-md-3">
+                <label class="form-label nt">From</label>
+                <input type="date" name="from" class="form-control" value="{{ start|date:'Y-m-d' }}">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label nt">To</label>
+                <input type="date" name="to" class="form-control" value="{{ end|date:'Y-m-d' }}">
+            </div>
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-primary w-100 fw-bold">Show</button>
+            </div>
+        </div>
+    </div>
+</form>
+
+<div class="nt-an-kpis">
+    <div class="nt-an-kpi kpi-total">
+        <span>Total NT credit</span>
+        <strong>{{ grand_total|floatformat:2 }}</strong>
+        <em>{{ start|date:"d M" }} – {{ end|date:"d M Y" }}</em>
+    </div>
+    <div class="nt-an-kpi kpi-fac">
+        <span>Faculty part</span>
+        <strong>{{ faculty_part|floatformat:2 }}</strong>
+    </div>
+    <div class="nt-an-kpi kpi-hod">
+        <span>HOD net</span>
+        <strong>{{ hod_part|floatformat:2 }}</strong>
+    </div>
+    <div class="nt-an-kpi kpi-plus">
+        <span>HOD name +</span>
+        <strong>{{ grand_attr|floatformat:2 }}</strong>
+    </div>
+    <div class="nt-an-kpi kpi-days">
+        <span>Days with data</span>
+        <strong>{{ days_with_data }}</strong>
+        <em>of {{ days_span }}</em>
+    </div>
+</div>
+
+<div class="nt-card">
+    <div class="nt-head"><span><i class="fas fa-chart-pie me-2"></i>Credit mix</span></div>
+    <div class="nt-body">
+        <div class="nt-an-cats">
+            {% for c in cat_items %}
+            <div class="nt-an-cat theme-{{ c.theme }}">
+                <div class="nt-an-cat-top">
+                    <span>{{ c.label }}</span>
+                    <b>{{ c.value|floatformat:2 }}</b>
+                </div>
+                <div class="nt-an-track"><i style="width: {{ c.pct }}%;"></i></div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+{% if not is_faculty and ranking %}
+<div class="nt-card">
+    <div class="nt-head">
+        <span><i class="fas fa-ranking-star me-2"></i>Faculty totals</span>
+        <span class="sub">{% if selected_faculty_id == 'all' %}All faculty{% else %}Selected faculty{% endif %}</span>
+    </div>
+    <div class="nt-body p-0">
+        <div class="table-responsive nt-an-table-wrap">
+            <table class="table mb-0 nt-an-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Faculty</th>
+                        {% if not department %}<th>Department</th>{% endif %}
+                        <th>Days</th>
+                        <th>Faculty cr</th>
+                        <th>HOD net</th>
+                        <th>HOD name +</th>
+                        <th>Total NT</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in ranking %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td>
+                            <strong>{{ r.faculty.full_name }}</strong>
+                            <span class="nt-ini ms-1">{{ r.faculty.short_name }}</span>
+                        </td>
+                        {% if not department %}<td>{% if r.department %}{{ r.department.name }}{% endif %}</td>{% endif %}
+                        <td>{{ r.days }}</td>
+                        <td>{{ r.faculty_credit|floatformat:2 }}</td>
+                        <td>{{ r.hod_credit|floatformat:2 }}</td>
+                        <td class="text-success fw-bold">{% if r.hod_attributed_plus %}{{ r.hod_attributed_plus|floatformat:2 }}{% else %}0.00{% endif %}</td>
+                        <td>
+                            <div class="nt-an-mini">
+                                <b>{{ r.total|floatformat:2 }}</b>
+                                <div class="nt-an-track"><i style="width: {{ r.pct }}%;"></i></div>
+                            </div>
+                        </td>
+                        <td><a class="btn btn-sm btn-outline-primary" href="?faculty_id={{ r.faculty.pk }}&from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}{% if scope.selected_department_id %}&department_id={{ scope.selected_department_id }}{% endif %}">Open</a></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="nt-an-rank-mobile">
+            {% for r in ranking %}
+            <article class="nt-an-rank-card">
+                <div class="nt-an-rank-top">
+                    <span class="nt-fac-sr">{{ forloop.counter }}</span>
+                    <div>
+                        <strong>{{ r.faculty.full_name }}</strong>
+                        <div class="nt-fac-meta">
+                            <span class="nt-ini">{{ r.faculty.short_name }}</span>
+                            {% if not department and r.department %}<span class="text-muted small">{{ r.department.name }}</span>{% endif %}
+                        </div>
+                    </div>
+                    <div class="nt-fac-total">
+                        <span class="nt-fac-total-lbl">Total NT</span>
+                        <span class="nt-fac-total-val">{{ r.total|floatformat:2 }}</span>
+                    </div>
+                </div>
+                <div class="nt-an-track mb-2"><i style="width: {{ r.pct }}%;"></i></div>
+                <div class="nt-credit-grid">
+                    <span class="nt-chip">Days <b>{{ r.days }}</b></span>
+                    <span class="nt-chip">Faculty <b>{{ r.faculty_credit|floatformat:2 }}</b></span>
+                    <span class="nt-chip">HOD <b>{{ r.hod_credit|floatformat:2 }}</b></span>
+                    {% if r.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ r.hod_attributed_plus|floatformat:2 }}</span>{% endif %}
+                </div>
+                <a class="btn btn-outline-primary w-100 mt-2 fw-bold" href="?faculty_id={{ r.faculty.pk }}&from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}{% if scope.selected_department_id %}&department_id={{ scope.selected_department_id }}{% endif %}">Open this faculty</a>
+            </article>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="nt-card">
+    <div class="nt-head">
+        <span><i class="fas fa-calendar-alt me-2"></i>Date-wise details</span>
+        <span class="sub">Newest first · click a day for entered columns</span>
+    </div>
+    <div class="nt-body">
+        {% for r in day_rows %}
+        <article class="nt-an-day">
+            <button type="button" class="nt-an-day-btn" aria-expanded="false">
+                <span class="nt-an-day-date">
+                    <b>{{ r.date|date:"d M" }}</b>
+                    <em>{{ r.date|date:"D" }}</em>
+                </span>
+                {% if not is_faculty %}
+                <span class="nt-an-day-who">
+                    <strong>{{ r.faculty.full_name }}</strong>
+                    <span class="nt-ini">{{ r.faculty.short_name }}</span>
+                    {% if not department and r.department %}<span class="text-muted">{{ r.department.name }}</span>{% endif %}
+                </span>
+                {% endif %}
+                <span class="nt-credit-grid">
+                    <span class="nt-chip nt-chip-load{% if r.bd.load %} is-on{% endif %}">Load <b>{{ r.bd.load|floatformat:2 }}</b></span>
+                    <span class="nt-chip nt-chip-parent{% if r.bd.parent %} is-on{% endif %}">Parent <b>{{ r.bd.parent|floatformat:2 }}</b></span>
+                    <span class="nt-chip nt-chip-follow{% if r.bd.followup %} is-on{% endif %}">Follow <b>{{ r.bd.followup|floatformat:2 }}</b></span>
+                    <span class="nt-chip nt-chip-sif{% if r.bd.sif %} is-on{% endif %}">SIF <b>{{ r.bd.sif|floatformat:2 }}</b></span>
+                    <span class="nt-chip nt-chip-ewh{% if r.bd.ewh %} is-on{% endif %}">Extra <b>{{ r.bd.ewh|floatformat:2 }}</b></span>
+                    <span class="nt-chip nt-chip-aoa{% if r.bd.aoa %} is-on{% endif %}">Other <b>{{ r.bd.aoa|floatformat:2 }}</b></span>
+                    <span class="nt-chip nt-chip-hod{% if r.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ r.bd.hod_credit|floatformat:2 }}</b></span>
+                    {% if r.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ r.hod_attributed_plus|floatformat:2 }}</span>{% endif %}
+                </span>
+                <span class="nt-fac-total">
+                    <span class="nt-fac-total-lbl">Total</span>
+                    <span class="nt-fac-total-val">{{ r.total_with_hod|floatformat:2 }}</span>
+                </span>
+                <span class="nt-fac-arrow"><i class="fas fa-chevron-down"></i></span>
+            </button>
+            <div class="nt-expand-panel d-none">
+                {% if r.detail_sections %}
+                <div class="nt-sec-grid">
+                    {% for sec in r.detail_sections %}
+                    <section class="nt-sec-card theme-{{ sec.theme|default:'parent' }}">
+                        <header>
+                            <h3>{{ sec.title }}</h3>
+                            {% if sec.credit %}<span>{{ sec.credit|floatformat:2 }} cr</span>{% endif %}
+                        </header>
+                        {% if sec.rows %}
+                        <div class="nt-kv">
+                            {% for label, val, cr in sec.rows %}
+                            <div class="nt-kv-row">
+                                <div class="nt-kv-label">{{ label }}</div>
+                                <div class="nt-kv-val">{{ val|default:"—" }}</div>
+                                <div class="nt-kv-cr">{% if cr %}{{ cr }}{% endif %}</div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </section>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="nt-empty-detail">No section details for this date (HOD name credit only, or empty row).</p>
+                {% endif %}
+            </div>
+        </article>
+        {% empty %}
+        <p class="nt-empty-detail mb-0">No Non-teaching DR rows in this date range.</p>
+        {% endfor %}
+    </div>
+</div>
+
+<script>
+(function () {
+    document.querySelectorAll('.nt-an-day-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var panel = btn.parentElement.querySelector('.nt-expand-panel');
+            if (!panel) return;
+            var opening = panel.classList.contains('d-none');
+            panel.classList.toggle('d-none', !opening);
+            btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+            btn.parentElement.classList.toggle('is-open', opening);
+            var icon = btn.querySelector('.nt-fac-arrow i');
+            if (icon) {
+                icon.classList.toggle('fa-chevron-down', !opening);
+                icon.classList.toggle('fa-chevron-up', opening);
+            }
+        });
+    });
+})();
+</script>
+{% endblock %}

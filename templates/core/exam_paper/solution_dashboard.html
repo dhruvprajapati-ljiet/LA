@@ -1,0 +1,72 @@
+{% extends 'core/exam_portal_base.html' %}
+{% block title %}Paper solution — phases{% endblock %}
+{% block content %}
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1">
+        <h1 class="page-title">Paper solution</h1>
+        <p class="page-subtitle mb-2">Create a phase (T1, T3, SEE, …), then assign faculty to paper solution duties — manually or via Excel.</p>
+        {% if institute_scope_active %}
+        <span class="badge badge-scope">Institute-wide phases</span>
+        {% else %}
+        <span class="badge badge-scope">Your coordinator scope</span>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card exam-section-card accent-solution mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h5 class="mb-0 fw-semibold"><i class="fas fa-lightbulb me-2"></i>Solution phases</h5>
+        <span class="small" style="opacity:.85;">Phase-wise assignments</span>
+    </div>
+    <div class="card-body">
+        <form method="post" action="{% url 'core:paper_solution_phase_add' %}" class="row g-2 g-md-3 align-items-end mb-4">
+            {% csrf_token %}
+            <div class="col-12 col-md-8">
+                <label class="form-label fw-semibold">Add phase</label>
+                <input type="text" name="name" class="form-control form-control-app" placeholder="T1, T3, SEE, Remedial" required>
+            </div>
+            <div class="col-12 col-md-4">
+                <button type="submit" class="btn btn-info text-white w-100">Add phase</button>
+            </div>
+        </form>
+        {% if phases %}
+        <div class="phase-board mb-4">
+            {% for ph in phases %}
+            <a class="phase-tile is-solution" href="{% url 'core:paper_solution_phase_detail' ph.id %}">
+                <div class="phase-kicker">{% if ph.institute_scope %}Institute{% else %}Solution{% endif %}</div>
+                <div class="phase-name">{{ ph.name }}</div>
+                <div class="phase-action">Assign duties →</div>
+            </a>
+            {% endfor %}
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 exam-table-theme">
+                <thead><tr><th>Phase</th><th>Rename</th><th class="text-end">Delete</th></tr></thead>
+                <tbody>
+                    {% for ph in phases %}
+                    <tr>
+                        <td class="fw-bold">{{ ph.name }}{% if ph.institute_scope %} <span class="badge text-bg-secondary">institute</span>{% endif %}</td>
+                        <td>
+                            <form method="post" action="{% url 'core:paper_solution_phase_rename' ph.id %}" class="d-flex flex-wrap gap-1 align-items-center">
+                                {% csrf_token %}
+                                <input type="text" name="name" class="form-control form-control-sm" value="{{ ph.name }}" style="max-width:10rem;">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Rename</button>
+                            </form>
+                        </td>
+                        <td class="text-end">
+                            <form method="post" action="{% url 'core:paper_solution_phase_delete' ph.id %}" onsubmit="return confirm('Delete empty phase {{ ph.name }}?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="phase-empty">No paper solution phases yet. Add T1, T3, or SEE above.</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

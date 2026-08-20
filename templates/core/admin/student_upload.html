@@ -7,7 +7,7 @@
         <img src="{% static 'images/ljiet-logo.png' %}" alt="LJIET" class="admin-logo">
         <div>
             <h1 class="page-title mb-1">Upload Students</h1>
-            <p class="page-subtitle mb-0">Upload CSV — updates students by <strong>roll no.</strong> without deleting mentor / daily risky call history. Include <strong>merit no.</strong> for admission SIF prefill and <strong>enrollment no.</strong> for cross-department SIF carry.</p>
+            <p class="page-subtitle mb-0">Upload CSV — updates by <strong>roll no.</strong>. Existing students keep SIF / mentor-intro / less-attendance data. Blank mentor column does not clear mentors. Across semesters, identity is <strong>application/merit</strong> until enrollment exists, then <strong>enrollment</strong> carries SIF + mentor-call history to the new semester.</p>
         </div>
     </div>
     <div class="d-flex align-items-center gap-2">
@@ -32,8 +32,8 @@
                     <tbody>
                         <tr><td><code>roll_no</code></td><td>Yes</td><td>Student roll number</td></tr>
                         <tr><td><code>name</code></td><td>Yes</td><td>Student full name</td></tr>
-                        <tr><td><code>enrollment_no</code></td><td>No</td><td>LJU / enrollment number. If another <strong>department</strong> already has a student with the same enrollment and saved SIF, all SIF sections are <strong>copied here</strong> and removed from that old student (new mentor on this row).</td></tr>
-                        <tr><td><code>merit_number</code></td><td>No</td><td>ACPC / admission merit (also accepts <code>merit_num</code>). Matching draft for this dept → <strong>first five SIF pages</strong> copy to portal SIF automatically.</td></tr>
+                        <tr><td><code>enrollment_no</code></td><td>No</td><td>LJU enrollment (unique key once issued). When you promote a student to the next semester, put this in the CSV so SIF + mentor-call history from the prior semester move to the new mentor’s student row.</td></tr>
+                        <tr><td><code>merit_number</code></td><td>No</td><td>ACPC / application number (also <code>merit_num</code>). Used before enrollment exists, and to match Sem-1 students who only have application #. Also prefills admission SIF for <strong>new</strong> students.</td></tr>
                         <tr><td><code>branch</code></td><td>No</td><td>Branch code (e.g. CE, IT)</td></tr>
                         <tr><td><code>mentor</code></td><td>No</td><td>Faculty <strong>short name</strong> (preferred) or full name — must match Faculties list for this department (e.g. <code>DVP</code>, <code>MGV</code>)</td></tr>
                         <tr><td><code>student_phone_number</code></td><td>No</td><td>Student's phone number (also accepts <code>student_ph</code>)</td></tr>

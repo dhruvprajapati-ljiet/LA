@@ -1,0 +1,12 @@
+<script>
+(function () {
+    function bindSelectAll(master) {
+        master.addEventListener('change', function () {
+            var scope = master.getAttribute('data-scope') || '';
+            var boxes = document.querySelectorAll('input.duty-check[data-scope="' + scope + '"]');
+            boxes.forEach(function (box) { box.checked = master.checked; });
+        });
+    }
+    document.querySelectorAll('input.duty-select-all').forEach(bindSelectAll);
+})();
+</script>

@@ -145,6 +145,15 @@
                             <td class="text-muted small"></td>
                         </tr>
                         <tr>
+                            <td>Non-teaching DR</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_nt_dr" name="faculty_show_nt_dr" {% if department.faculty_show_nt_dr %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small">Faculty entry, department table, and analytics. HOD / admin NT DR is unchanged.</td>
+                        </tr>
+                        <tr>
                             <td>Mentorship Students</td>
                             <td class="text-center">
                                 <div class="form-check form-switch d-inline-block mb-0">
@@ -152,6 +161,15 @@
                                 </div>
                             </td>
                             <td class="text-muted small"></td>
+                        </tr>
+                        <tr>
+                            <td>Student credentials</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_student_credentials" name="faculty_show_student_credentials" {% if department.faculty_show_student_credentials %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small">Mentor sidebar: mentees’ username (enrollment) and 4-digit password.</td>
                         </tr>
                         <tr>
                             <td>SIF</td>
@@ -241,6 +259,94 @@
                     </div>
                 </div>
             </details>
+
+            <div class="card border-0 bg-light mt-4 mb-3">
+                <div class="card-body py-3">
+                    <h2 class="h6 fw-bold text-dark mb-2"><i class="fas fa-user-graduate me-2 text-primary"></i>Student portal sidebar</h2>
+                    <p class="small text-muted mb-3">Turn each student-login menu item on or off for this department. Dashboard always stays available.</p>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 bg-white rounded border">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Menu item</th>
+                                    <th class="text-center" style="width:5rem;">On</th>
+                                    <th>Notes</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>Dashboard</td>
+                                    <td class="text-center text-muted small">Always</td>
+                                    <td class="text-muted small">Home page for student login.</td>
+                                </tr>
+                                <tr>
+                                    <td>Attendance Analytics</td>
+                                    <td class="text-center">
+                                        <div class="form-check form-switch d-inline-block mb-0">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="student_show_attendance_analytics" name="student_show_attendance_analytics" {% if department.student_show_attendance_analytics %}checked{% endif %}>
+                                        </div>
+                                    </td>
+                                    <td class="text-muted small">Date / week / phase attendance charts.</td>
+                                </tr>
+                                <tr>
+                                    <td>SIF</td>
+                                    <td class="text-center">
+                                        <div class="form-check form-switch d-inline-block mb-0">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="student_show_sif" name="student_show_sif" {% if department.student_show_sif %}checked{% endif %}>
+                                        </div>
+                                    </td>
+                                    <td class="text-muted small">Still requires enrollment + SIF available for the period.</td>
+                                </tr>
+                                <tr>
+                                    <td>Mentorship</td>
+                                    <td class="text-center">
+                                        <div class="form-check form-switch d-inline-block mb-0">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="student_show_mentorship" name="student_show_mentorship" {% if department.student_show_mentorship %}checked{% endif %}>
+                                        </div>
+                                    </td>
+                                    <td class="text-muted small">Only shown when a mentor is assigned.</td>
+                                </tr>
+                                <tr>
+                                    <td>Friends Details</td>
+                                    <td class="text-center">
+                                        <div class="form-check form-switch d-inline-block mb-0">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="student_show_friends_details" name="student_show_friends_details" {% if department.student_show_friends_details %}checked{% endif %}>
+                                        </div>
+                                    </td>
+                                    <td class="text-muted small">Semester-wise friends → SIF page 40.</td>
+                                </tr>
+                                <tr>
+                                    <td>Hostel Details</td>
+                                    <td class="text-center">
+                                        <div class="form-check form-switch d-inline-block mb-0">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="student_show_hostel_details" name="student_show_hostel_details" {% if department.student_show_hostel_details %}checked{% endif %}>
+                                        </div>
+                                    </td>
+                                    <td class="text-muted small">Semester-wise PG/hostel → SIF page 34.</td>
+                                </tr>
+                                <tr>
+                                    <td>Scholarship Details</td>
+                                    <td class="text-center">
+                                        <div class="form-check form-switch d-inline-block mb-0">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="student_show_scholarship_details" name="student_show_scholarship_details" {% if department.student_show_scholarship_details %}checked{% endif %}>
+                                        </div>
+                                    </td>
+                                    <td class="text-muted small">Sem 1–4 → SIF 36; Sem 5–8 → SIF 37.</td>
+                                </tr>
+                                <tr>
+                                    <td>Co-curricular Activities</td>
+                                    <td class="text-center">
+                                        <div class="form-check form-switch d-inline-block mb-0">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="student_show_cocurricular_details" name="student_show_cocurricular_details" {% if department.student_show_cocurricular_details %}checked{% endif %}>
+                                        </div>
+                                    </td>
+                                    <td class="text-muted small">Semester-wise Technical / Sports / Cultural → SIF page 35.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
 
             <div class="mt-4 d-flex gap-2 flex-wrap">
                 <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i>Save sidebar for {{ department.name }}</button>

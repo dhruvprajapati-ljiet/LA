@@ -87,7 +87,7 @@
                         <td>{% if d.deadline_date %}{{ d.deadline_date|date:"M j, Y" }}{% elif d.duty_date %}{{ d.duty_date|date:"M j, Y" }}{% else %}—{% endif %}</td>
                         <td>{{ d.subject_name }}</td>
                         <td>
-                            {% if d.faculty %}{{ d.faculty.full_name }}{% else %}<span class="text-warning fw-semibold">{{ d.faculty_initial }}</span>{% endif %}
+                            {% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>{% else %}<span class="text-warning fw-semibold">{{ d.faculty_initial }}</span>{% endif %}
                         </td>
                         <td class="small">{{ d.notes|default:"—"|truncatechars:80 }}</td>
                     </tr>
@@ -123,7 +123,7 @@
                         <td>{% if d.deadline_date %}{{ d.deadline_date|date:"M j, Y" }}{% else %}—{% endif %}</td>
                         <td>{{ d.subject_name }}</td>
                         <td>
-                            {% if d.faculty %}{{ d.faculty.full_name }}{% else %}<span class="text-warning fw-semibold">{{ d.faculty_short_raw }}</span>{% endif %}
+                            {% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>{% else %}<span class="text-warning fw-semibold">{{ d.faculty_short_raw }}</span>{% endif %}
                         </td>
                         <td class="small">{{ d.notes|default:"—"|truncatechars:80 }}</td>
                     </tr>

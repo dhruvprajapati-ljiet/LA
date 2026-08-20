@@ -1,0 +1,116 @@
+{% extends 'base.html' %}
+{% block title %}HOD section — {{ faculty.short_name }}{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/nt_dr/_styles.html' %}
+{% endblock %}
+{% block content %}
+<div class="nt-hero">
+    <div>
+        <h1>HOD section</h1>
+        <p>{{ faculty.full_name }} ({{ faculty.short_name }}) · {{ selected_date|date:"l, d M Y" }} · {{ department.name }}</p>
+    </div>
+    <a href="{% url 'core:hod_nt_dr_details' %}?date={{ selected_date|date:'Y-m-d' }}{% if scope_qs %}&{{ scope_qs|cut:'?' }}{% endif %}" class="btn btn-outline-light btn-sm rounded-pill">Back to details</a>
+</div>
+
+{% if period.assigned_hod %}
+<div class="alert alert-info py-2 small">Department HOD: <strong>{{ period.assigned_hod.full_name }}</strong> — when you enter <strong>minus</strong> credit (e.g. <strong>-10</strong>) on a faculty row, that amount becomes <strong>plus</strong> credit on the attributed HOD name.</div>
+{% endif %}
+
+<div class="nt-total-banner">
+    <div>
+        <div class="small text-uppercase fw-semibold" style="letter-spacing:.08em;opacity:.8;">Total NT after HOD</div>
+        <div class="val">{{ bd.total|floatformat:2 }} <span style="font-size:1rem;opacity:.85;">cr</span></div>
+    </div>
+    <div class="small">Faculty {{ bd.faculty_credit|floatformat:2 }} · HOD net {{ bd.hod_credit|floatformat:2 }}</div>
+</div>
+
+<div class="nt-card">
+    <div class="nt-head"><span>Faculty work already entered</span></div>
+    <div class="nt-body small">
+        Load {{ bd.load|floatformat:2 }} · Parent {{ bd.parent|floatformat:2 }} · Follow up {{ bd.followup|floatformat:2 }}
+        · SIF {{ bd.sif|floatformat:2 }} · Extra hrs {{ bd.ewh|floatformat:2 }} · Other {{ bd.aoa|floatformat:2 }}
+    </div>
+</div>
+
+<form method="post" class="nt-card sec-hod">
+    {% csrf_token %}
+    <input type="hidden" name="report_date" value="{{ selected_date|date:'Y-m-d' }}">
+    <div class="nt-head"><span><i class="fas fa-user-tie me-2"></i>HOD entries</span>
+        <span class="sub">Use <strong>negative</strong> numbers for minus (e.g. -10). Use <strong>positive</strong> for plus. Zero = none.</span>
+    </div>
+    <div class="nt-body">
+        <div class="row g-3">
+            <div class="col-md-8">
+                <label class="form-label nt">Leave taken</label>
+                <input type="text" name="hod_leave_taken" class="form-control" value="{{ entry.hod_leave_taken|default:'' }}" placeholder="e.g. CL / SL / half day">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label nt">Leave credit</label>
+                <input type="number" step="0.01" name="hod_leave_credit" class="form-control" value="{{ entry.hod_leave_credit|default:0 }}" placeholder="-1">
+                <div class="small text-muted mt-1">e.g. <strong>-1</strong> to deduct, <strong>0</strong> for none.</div>
+            </div>
+            <div class="col-md-8">
+                <label class="form-label nt">Error in work done — description</label>
+                <input type="text" name="hod_error_desc" class="form-control" value="{{ entry.hod_error_desc|default:'' }}">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label nt">Error credit</label>
+                <input type="number" step="0.01" name="hod_error_credit" class="form-control" value="{{ entry.hod_error_credit|default:0 }}" placeholder="-10">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label nt">Delay in work — description</label>
+                <input type="text" name="hod_delay_desc" class="form-control" value="{{ entry.hod_delay_desc|default:'' }}">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label nt">Delay days</label>
+                <input type="number" min="0" name="hod_delay_days" class="form-control" value="{{ entry.hod_delay_days|default:0 }}">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label nt">Delay credit</label>
+                <input type="number" step="0.01" name="hod_delay_credit" class="form-control" value="{{ entry.hod_delay_credit|default:0 }}" placeholder="-10">
+            </div>
+            <div class="col-md-8">
+                <label class="form-label nt">Any other HOD comment</label>
+                <input type="text" name="hod_comment_desc" class="form-control" value="{{ entry.hod_comment_desc|default:'' }}">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label nt">Comment credit</label>
+                <input type="number" step="0.01" name="hod_comment_credit" class="form-control" value="{{ entry.hod_comment_credit|default:0 }}" placeholder="-5">
+            </div>
+            <div class="col-md-8">
+                <label class="form-label nt">Extra work assigned by HOD</label>
+                <input type="text" name="hod_extra_desc" class="form-control" value="{{ entry.hod_extra_desc|default:'' }}">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label nt">Extra credit (plus)</label>
+                <input type="number" step="0.01" name="hod_extra_credit" class="form-control" value="{{ entry.hod_extra_credit|default:0 }}" placeholder="5">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label nt">Attributed HOD (receives plus from minus)</label>
+                <select name="attributed_hod_id" class="form-select">
+                    <option value="">— Default: dept HOD —</option>
+                    {% for h in hod_choices %}
+                    <option value="{{ h.pk }}" {% if entry.attributed_hod_id == h.pk %}selected{% elif not entry and period.assigned_hod_id == h.pk %}selected{% endif %}>{{ h.full_name }} ({{ h.short_name }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label nt">Other HOD note</label>
+                <input type="text" name="hod_other_hod_initials" class="form-control" value="{{ entry.hod_other_hod_initials|default:'' }}" placeholder="Optional note">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label nt">Other HOD credit</label>
+                <input type="number" step="0.01" name="hod_other_minus" class="form-control" value="{{ entry.hod_other_minus|default:0 }}" placeholder="-3">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label nt">Other HOD plus</label>
+                <input type="number" step="0.01" min="0" name="hod_other_plus" class="form-control" value="{{ entry.hod_other_plus|default:0 }}" placeholder="2">
+            </div>
+        </div>
+        <div class="nt-save-bar">
+            <button type="submit" class="btn btn-primary fw-semibold"><i class="fas fa-save me-2"></i>Save HOD section</button>
+        </div>
+    </div>
+</form>
+{% endblock %}

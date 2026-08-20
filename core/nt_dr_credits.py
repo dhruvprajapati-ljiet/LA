@@ -1,0 +1,196 @@
+"""IMP RULES credit calculator for Non-Teaching Daily Report."""
+from __future__ import annotations
+
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
+
+D = Decimal
+Q = Decimal('0.0001')
+
+RULES = [
+    {'n': 1, 'name': 'Load Adjustment Done', 'logic': '0.1 credit for every 1 hour of load adjustment.'},
+    {
+        'n': 2,
+        'name': 'Home Visit',
+        'logic': (
+            'a) 1.0 credit per student if personally met Mother. '
+            'b) 1.5 credits per student if personally met Father. '
+            'c) 1.5 credits per student if personally met Mother and Father has expired. '
+            'Max 2 faculty can go for a home visit.'
+        ),
+    },
+    {'n': 3, 'name': 'PTM / Personal discussion with parents', 'logic': '0.25 credit per student.'},
+    {'n': 4, 'name': 'Received Phone Call', 'logic': '(Number of calls received) / 20'},
+    {'n': 5, 'name': 'Not Received Phone Call', 'logic': '(Number of calls not received) / 100'},
+    {'n': 6, 'name': 'No. of SMS done', 'logic': '(Number of SMS done) / 60'},
+    {'n': 7, 'name': 'Counseling New admission', 'logic': '1 credit = 3 counselings (includes SIF filling).'},
+    {'n': 8, 'name': 'Hardcopy SIF filling New admission', 'logic': '1 credit = 4 SIF hard-copy fillings.'},
+    {'n': 9, 'name': 'Softcopy SIF filling New admission', 'logic': '1 credit = 6 SIF soft-copy entries.'},
+    {'n': 10, 'name': 'Stayback / Extra working hours', 'logic': '1 credit = 5 hours.'},
+]
+
+
+def _d(val) -> Decimal:
+    if val is None or val == '':
+        return D('0')
+    try:
+        return D(str(val))
+    except Exception:
+        return D('0')
+
+
+def _i(val) -> int:
+    try:
+        return max(0, int(val or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _q(val: Decimal) -> Decimal:
+    return val.quantize(Q, rounding=ROUND_HALF_UP)
+
+
+HOD_MINUS_FIELDS = frozenset(
+    {'hod_error_credit', 'hod_delay_credit', 'hod_comment_credit', 'hod_other_minus'}
+)
+HOD_PLUS_FIELDS = frozenset({'hod_extra_credit', 'hod_other_plus'})
+
+
+def hod_field_credit(name: str, val) -> Decimal:
+    """Signed HOD credit for one field. Minus fields: enter -10 or legacy +10 → −10."""
+    v = _d(val)
+    if name in HOD_MINUS_FIELDS:
+        return -abs(v) if v != 0 else D('0')
+    if name in HOD_PLUS_FIELDS:
+        return abs(v) if v != 0 else D('0')
+    return v  # leave — signed as entered
+
+
+def normalize_hod_credits_on_entry(entry) -> None:
+    """Persist minus fields as negative numbers (-10 not 10)."""
+    for name in HOD_MINUS_FIELDS:
+        v = _d(getattr(entry, name, 0))
+        setattr(entry, name, -abs(v) if v != 0 else D('0'))
+    for name in HOD_PLUS_FIELDS:
+        v = _d(getattr(entry, name, 0))
+        setattr(entry, name, abs(v) if v != 0 else D('0'))
+
+
+def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
+    load = _q(_d(data.get('load_adj_hours')) * D('0.1'))
+    home = _q(
+        D(_i(data.get('home_visit_mother_count'))) * D('1')
+        + D(_i(data.get('home_visit_father_count'))) * D('1.5')
+        + D(_i(data.get('home_visit_mother_father_expired_count'))) * D('1.5')
+    )
+    ptm = _q(D(_i(data.get('ptm_count'))) * D('0.25'))
+    recv = _i(data.get('fu_la_received')) + _i(data.get('fu_other_received'))
+    nrecv = _i(data.get('fu_la_not_received')) + _i(data.get('fu_other_not_received'))
+    calls_recv = _q(D(recv) / D('20'))
+    calls_not = _q(D(nrecv) / D('100'))
+    sms = _q(D(_i(data.get('fu_sms_count'))) / D('60'))
+    counsel = _q(D(_i(data.get('sif_counseling_count'))) / D('3'))
+    hard = _q(D(_i(data.get('sif_hardcopy_count'))) / D('4'))
+    soft = _q(D(_i(data.get('sif_softcopy_count'))) / D('6'))
+    sip = _q(_d(data.get('sip_office_hours')) / D('5'))
+    ewh = _q(_d(data.get('ewh_hours')) / D('5'))
+    aoa = _q(_d(data.get('aoa_defined_credit')) + (_d(data.get('aoa_undefined_hours')) / D('5')))
+
+    faculty_credit = _q(
+        load + home + ptm + calls_recv + calls_not + sms + counsel + hard + soft + sip + ewh + aoa
+    )
+
+    hod_credit = _q(
+        hod_field_credit('hod_leave_credit', data.get('hod_leave_credit'))
+        + hod_field_credit('hod_error_credit', data.get('hod_error_credit'))
+        + hod_field_credit('hod_delay_credit', data.get('hod_delay_credit'))
+        + hod_field_credit('hod_comment_credit', data.get('hod_comment_credit'))
+        + hod_field_credit('hod_extra_credit', data.get('hod_extra_credit'))
+        + hod_field_credit('hod_other_minus', data.get('hod_other_minus'))
+        + hod_field_credit('hod_other_plus', data.get('hod_other_plus'))
+    )
+    total = _q(faculty_credit + hod_credit)
+
+    return {
+        'load': load,
+        'home': home,
+        'ptm': ptm,
+        'calls_recv': calls_recv,
+        'calls_not': calls_not,
+        'sms': sms,
+        'counsel': counsel,
+        'hard': hard,
+        'soft': soft,
+        'sip': sip,
+        'ewh': ewh,
+        'aoa': aoa,
+        'followup': _q(calls_recv + calls_not + sms),
+        'sif': _q(counsel + hard + soft + sip),
+        'parent': _q(home + ptm),
+        'faculty_credit': faculty_credit,
+        'hod_credit': hod_credit,
+        'total': total,
+    }
+
+
+def values_from_entry(entry) -> dict[str, Any]:
+    fields = (
+        'load_adj_hours',
+        'home_visit_mother_count',
+        'home_visit_father_count',
+        'home_visit_mother_father_expired_count',
+        'ptm_count',
+        'fu_la_received',
+        'fu_la_not_received',
+        'fu_other_received',
+        'fu_other_not_received',
+        'fu_sms_count',
+        'sif_counseling_count',
+        'sif_hardcopy_count',
+        'sif_softcopy_count',
+        'sip_office_hours',
+        'ewh_hours',
+        'aoa_defined_credit',
+        'aoa_undefined_hours',
+        'hod_leave_credit',
+        'hod_error_credit',
+        'hod_delay_credit',
+        'hod_comment_credit',
+        'hod_extra_credit',
+        'hod_other_minus',
+        'hod_other_plus',
+    )
+    return {f: getattr(entry, f) for f in fields}
+
+
+def apply_credits(entry) -> dict[str, Decimal]:
+    normalize_hod_credits_on_entry(entry)
+    bd = breakdown_from_values(values_from_entry(entry))
+    entry.faculty_credit = bd['faculty_credit']
+    entry.hod_credit = bd['hod_credit']
+    entry.total_nt_credit = bd['total']
+    return bd
+
+
+def hod_faculty_penalty(data: dict[str, Any]) -> Decimal:
+    """Positive total deducted from faculty via HOD section (becomes plus for attributed HOD)."""
+    total = D('0')
+    for name in ('hod_leave_credit', 'hod_error_credit', 'hod_delay_credit', 'hod_comment_credit', 'hod_other_minus'):
+        v = hod_field_credit(name, data.get(name))
+        if v < 0:
+            total += abs(v)
+    return _q(total)
+
+
+def hod_attributed_minus(data: dict[str, Any]) -> Decimal:
+    """Alias — penalty taken from faculty attributed to HOD name as plus."""
+    return hod_faculty_penalty(data)
+
+
+def hod_attributed_plus(data: dict[str, Any]) -> Decimal:
+    """Sum of plus credits from HOD section (extra / other plus / positive leave)."""
+    plus = _d(data.get('hod_extra_credit')) + _d(data.get('hod_other_plus'))
+    leave = _d(data.get('hod_leave_credit'))
+    if leave > 0:
+        plus += leave
+    return _q(plus)

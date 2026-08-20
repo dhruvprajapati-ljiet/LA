@@ -102,7 +102,7 @@
                 <tbody>
                     {% for d in staging_preview %}
                     <tr class="{% if not d.faculty %}table-warning{% elif d.visiting_assigned %}table-info{% endif %}">
-                        <td>{% if d.faculty %}{{ d.faculty.full_name }}{% if d.visiting_assigned %} <span class="badge bg-info text-dark ms-1">Visiting</span>{% endif %}{% else %}<span title="{{ d.faculty_name }}">{{ d.faculty_name }}</span>{% endif %}</td>
+                        <td>{% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>{% if d.visiting_assigned %} <span class="badge bg-info text-dark ms-1">Visiting</span>{% endif %}{% else %}<span title="{{ d.faculty_name }}">{{ d.faculty_name }}</span>{% endif %}</td>
                         <td>{{ d.supervision_date }}</td>
                         <td>{{ d.time_slot }}</td>
                         <td>{{ d.subject_name }}</td>
@@ -140,7 +140,7 @@
                 <tbody>
                     {% for d in duties %}
                     <tr class="{% if not d.faculty %}table-warning{% endif %}">
-                        <td>{% if d.faculty %}{{ d.faculty.full_name }}{% else %}<span title="{{ d.faculty_name_raw }}">{{ d.faculty_name_raw }}</span>{% endif %}</td>
+                        <td>{% if d.faculty %}<span title="{{ d.faculty.full_name }}">{{ d.faculty.short_name }}</span>{% else %}<span title="{{ d.faculty_name_raw }}">{{ d.faculty_short_raw|default:d.faculty_name_raw }}</span>{% endif %}</td>
                         <td>{% if d.original_faculty %}{{ d.original_faculty.short_name }}{% else %}—{% endif %}</td>
                         <td>{% if d.is_proxy %}<span class="badge text-bg-warning text-dark">Yes</span>{% else %}—{% endif %}</td>
                         <td>{% if d.completion_status == 'completed' %}<span class="badge text-bg-success">Done</span>{% else %}<span class="badge text-bg-secondary">Open</span>{% endif %}</td>
