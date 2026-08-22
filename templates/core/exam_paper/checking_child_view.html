@@ -1,4 +1,5 @@
 {% extends 'core/exam_portal_base.html' %}
+{% load credit_tags %}
 {% block title %}Paper checking — {{ subunit }}{% endblock %}
 {% block content %}
 <style>
@@ -49,7 +50,7 @@
         <table class="table table-app mb-0">
             <thead>
                 <tr>
-                    <th>Faculty</th><th>Phase</th><th>Exam</th><th>Subject</th><th>Papers</th><th class="text-end">Credit*</th><th>Submitted</th><th class="text-end">Actions</th>
+                    <th>Faculty</th><th>Phase</th><th>Exam</th><th>Subject</th><th>Papers checked</th><th class="text-end">Credit*</th><th>Submitted</th><th class="text-end">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -61,7 +62,7 @@
                     <td>{{ r.duty.exam_date|date:"M j, Y" }}</td>
                     <td class="fw-semibold">{{ r.duty.subject_name }}</td>
                     <td>{{ r.papers_for_faculty_display }}</td>
-                    <td class="text-end fw-semibold text-success">{{ item.credit|floatformat:2 }}</td>
+                    <td class="text-end fw-semibold text-success">{{ item.credit|creditformat }}</td>
                     <td class="small">{{ r.submitted_at|date:"M j, Y H:i" }}</td>
                     <td class="text-end text-nowrap">
                         <form method="post" action="{% url 'core:paper_checking_child_approve_completion' r.pk %}" class="d-inline">
@@ -79,7 +80,7 @@
             </tbody>
         </table>
     </div>
-    <p class="small text-muted mb-0 py-2 px-3 border-top bg-light">*Credit is calculated from subject rules if the request is accepted as-is.</p>
+    <p class="small text-muted mb-0 py-2 px-3 border-top bg-light">*Credit uses faculty-submitted actual paper counts (theory: one count; practical: offline + online separately).</p>
 </div>
 {% endif %}
 
@@ -220,7 +221,7 @@
                     <td>{{ r.duty.exam_date|date:"M j, Y" }}</td>
                     <td class="fw-semibold">{{ r.duty.subject_name }}</td>
                     <td>{{ r.papers_for_faculty_display }}</td>
-                    <td class="text-end fw-semibold">{% if item.credit is not None %}{{ item.credit|floatformat:2 }}{% else %}—{% endif %}</td>
+                    <td class="text-end fw-semibold">{% if item.credit is not None %}{{ item.credit|creditformat }}{% else %}—{% endif %}</td>
                     <td class="small">{{ r.submitted_at|date:"M j, Y H:i" }}</td>
                     <td class="small">{% if r.decided_at %}{{ r.decided_at|date:"M j, Y H:i" }}{% else %}—{% endif %}</td>
                     <td class="small">{% if r.decided_by %}{{ r.decided_by.username }}{% else %}—{% endif %}</td>

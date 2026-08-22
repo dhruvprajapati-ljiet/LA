@@ -1,0 +1,270 @@
+{% extends 'core/exam_portal_base.html' %}
+{% block title %}Attendance Sheet Generation{% endblock %}
+{% block content %}
+<div class="attendance-sheet-page">
+<div class="exam-portal-hero mb-4 align-items-start">
+    <div class="flex-grow-1">
+        <p class="mb-2">
+            <span class="ea-badge-dept text-uppercase">{{ subunit }}</span>
+            <span class="ea-badge-dept ms-1">{{ profile.department.name }}</span>
+        </p>
+        <h1 class="page-title">Attendance sheet generation</h1>
+        <p class="page-subtitle mb-0">Set blocks, branch priority, subject code, then download block-wise Excel sheets.</p>
+    </div>
+</div>
+
+{% include 'core/exam_dept/_semester_context_switcher.html' with profiles=coord_child_profiles active_profile=profile post_url='core:dept_exam_child_select_context' %}
+
+<div class="card exam-section-card accent-supervision mb-4">
+    <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fa-solid fa-gears me-2"></i>Exam + Block Setup</h5></div>
+    <div class="card-body">
+        <form method="post" enctype="multipart/form-data" class="row g-3">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="save_setup">
+            <div class="col-6 col-md-2">
+                <label class="form-label fw-semibold">Total blocks</label>
+                <input type="number" min="1" max="50" class="form-control form-control-app" name="total_blocks" value="{{ config.total_blocks }}">
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label fw-semibold">Exam name</label>
+                <input type="text" class="form-control form-control-app" name="exam_name" value="{{ config.exam_name }}" placeholder="PYTHON-1">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label fw-semibold">Option</label>
+                <input type="text" class="form-control form-control-app" name="exam_option" value="{{ config.exam_option }}" placeholder="T1 CE-IT1">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label fw-semibold">Semester label</label>
+                <input type="text" class="form-control form-control-app" name="semester_label" value="{{ config.semester_label }}" placeholder="SEM3_2024">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label fw-semibold">Exam date</label>
+                <input type="date" class="form-control form-control-app" name="exam_date" value="{% if config.exam_date %}{{ config.exam_date|date:'Y-m-d' }}{% endif %}">
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label fw-semibold">Exam timing</label>
+                <input type="text" class="form-control form-control-app" name="exam_timing" value="{{ config.exam_timing }}" placeholder="10:30 AM to 01:30 PM">
+            </div>
+            <div class="col-12 col-md-6">
+                <label class="form-label fw-semibold">Template upload (optional)</label>
+                <input type="file" class="form-control form-control-app" name="template_file" accept=".xlsx,.xlsm">
+                {% if config.template_file %}
+                <div class="small mt-2 text-break">Current template: <strong>{{ config.template_file.name }}</strong></div>
+                {% endif %}
+            </div>
+
+            <div class="col-12 d-md-none">
+                <div class="attendance-mobile-list">
+                    {% for b in blocks %}
+                    <div class="attendance-mobile-item">
+                        <div class="attendance-mobile-item-title">Block {{ b.block_no }}</div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">Room no.</label>
+                                <input type="text" class="form-control form-control-sm" name="room_no_{{ b.block_no }}" value="{{ b.room_no }}">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold mb-1">Students count</label>
+                                <input type="number" min="0" class="form-control form-control-sm" name="student_count_{{ b.block_no }}" value="{{ b.student_count }}">
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="col-12 d-none d-md-block">
+                <div class="table-responsive attendance-table-wrap">
+                    <table class="table table-sm exam-table-theme mb-0">
+                        <thead><tr><th>Block</th><th>Room no.</th><th>Students count</th></tr></thead>
+                        <tbody>
+                        {% for b in blocks %}
+                            <tr>
+                                <td class="fw-bold">Block {{ b.block_no }}</td>
+                                <td><input type="text" class="form-control form-control-sm" name="room_no_{{ b.block_no }}" value="{{ b.room_no }}"></td>
+                                <td><input type="number" min="0" class="form-control form-control-sm" name="student_count_{{ b.block_no }}" value="{{ b.student_count }}"></td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="col-12 d-flex flex-column flex-sm-row flex-wrap gap-2">
+                <button class="btn btn-primary-app w-100 w-sm-auto" type="submit"><i class="fa-solid fa-floppy-disk me-1"></i>Save and apply</button>
+            </div>
+        </form>
+        {% if config.template_file %}
+        <form method="post" class="mt-2">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="remove_template">
+            <button class="btn btn-sm btn-outline-danger w-100 w-sm-auto" type="submit">Remove template</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-lg-6">
+        <div class="card exam-section-card mb-0 h-100">
+            <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fa-solid fa-arrow-down-wide-short me-2"></i>Branch rank order</h5></div>
+            <div class="card-body">
+                <p class="small text-secondary">Students are sorted by this rank, then by enrollment number.</p>
+                <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="save_branch_ranks">
+
+                    <div class="d-md-none attendance-mobile-list mb-3">
+                        {% for r in branch_ranks %}
+                        <div class="attendance-mobile-item">
+                            <div class="attendance-mobile-item-title">{{ r.branch_name }}</div>
+                            <label class="form-label small fw-semibold mb-1">Rank</label>
+                            <input type="number" min="1" class="form-control form-control-sm" name="branch_rank_{{ r.pk }}" value="{{ r.sort_rank }}">
+                        </div>
+                        {% empty %}
+                        <div class="text-center text-secondary py-2">No branch data in student rows.</div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="d-none d-md-block table-responsive attendance-table-wrap">
+                        <table class="table table-sm exam-table-theme mb-3">
+                            <thead><tr><th>Branch</th><th style="max-width:140px;">Rank</th></tr></thead>
+                            <tbody>
+                            {% for r in branch_ranks %}
+                                <tr>
+                                    <td>{{ r.branch_name }}</td>
+                                    <td><input type="number" min="1" class="form-control form-control-sm" name="branch_rank_{{ r.pk }}" value="{{ r.sort_rank }}"></td>
+                                </tr>
+                            {% empty %}
+                                <tr><td colspan="2" class="text-center text-secondary">No branch data in student rows.</td></tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <button class="btn btn-outline-primary btn-sm w-100 w-sm-auto" type="submit">Save ranking</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-lg-6">
+        <div class="card exam-section-card mb-0 h-100">
+            <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fa-solid fa-book me-2"></i>Subject master</h5></div>
+            <div class="card-body">
+                <form method="post" class="row g-2 align-items-end mb-3">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="save_subject">
+                    <input type="hidden" name="subject_id" id="subject_id_field">
+                    <div class="col-12 col-sm-4">
+                        <label class="form-label fw-semibold mb-1">Subject code</label>
+                        <input type="text" class="form-control form-control-sm" name="subject_code" id="subject_code_field" placeholder="3130702" required>
+                    </div>
+                    <div class="col-12 col-sm-8">
+                        <label class="form-label fw-semibold mb-1">Subject name</label>
+                        <input type="text" class="form-control form-control-sm" name="subject_name" id="subject_name_field" placeholder="Python Programming">
+                    </div>
+                    <div class="col-12">
+                        <button class="btn btn-sm btn-outline-primary w-100 w-sm-auto" type="submit">Add / update subject</button>
+                    </div>
+                </form>
+
+                <div class="d-md-none attendance-mobile-list">
+                    {% for s in subjects %}
+                    <div class="attendance-mobile-item">
+                        <div class="attendance-mobile-item-title">{{ s.subject_code }}</div>
+                        <div class="small text-secondary mb-2">{{ s.subject_name|default:"-" }}</div>
+                        <div class="d-grid gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="editSubject('{{ s.pk }}','{{ s.subject_code|escapejs }}','{{ s.subject_name|escapejs }}')">Edit</button>
+                            <form method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="delete_subject">
+                                <input type="hidden" name="subject_id" value="{{ s.pk }}">
+                                <button class="btn btn-sm btn-outline-danger w-100" type="submit">Delete</button>
+                            </form>
+                        </div>
+                    </div>
+                    {% empty %}
+                    <div class="text-center text-secondary py-2">No subjects yet.</div>
+                    {% endfor %}
+                </div>
+
+                <div class="d-none d-md-block table-responsive attendance-table-wrap">
+                    <table class="table table-sm exam-table-theme mb-0">
+                        <thead><tr><th>Code</th><th>Name</th><th class="attendance-actions-col">Actions</th></tr></thead>
+                        <tbody>
+                        {% for s in subjects %}
+                            <tr>
+                                <td>{{ s.subject_code }}</td>
+                                <td>{{ s.subject_name|default:"-" }}</td>
+                                <td>
+                                    <div class="d-flex flex-wrap gap-1 attendance-actions">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="editSubject('{{ s.pk }}','{{ s.subject_code|escapejs }}','{{ s.subject_name|escapejs }}')">Edit</button>
+                                        <form method="post" class="m-0">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="action" value="delete_subject">
+                                            <input type="hidden" name="subject_id" value="{{ s.pk }}">
+                                            <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        {% empty %}
+                            <tr><td colspan="3" class="text-center text-secondary">No subjects yet.</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card exam-section-card accent-success mb-4">
+    <div class="card-header"><h5 class="mb-0 fw-semibold"><i class="fa-solid fa-file-excel me-2"></i>Generate block attendance Excel</h5></div>
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-12 col-md-4">
+                <label class="form-label fw-semibold">Choose subject</label>
+                <select class="form-select form-select-app" id="subject_pick">
+                    <option value="">Select subject</option>
+                    {% for s in subjects %}
+                    <option value="{{ s.pk }}">{{ s.subject_code }}{% if s.subject_name %} — {{ s.subject_name }}{% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-8">
+                <div class="small text-secondary mb-2">
+                    Department students: <strong>{{ students_count }}</strong> |
+                    Block capacity: <strong>{{ assigned_capacity }}</strong><br class="d-none d-sm-inline">
+                    Download uses the official LJ attendance format
+                    (<code>BLOCK_1</code> … sheets with Sr No / Div / Roll / Enroll / Branch / Name).
+                </div>
+                <button type="button" class="btn btn-primary-app w-100 w-md-auto" onclick="downloadAttendanceExcel()">
+                    <i class="fa-solid fa-download me-1"></i>Download attendance sheet
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+
+<script>
+function editSubject(id, code, name) {
+    document.getElementById('subject_id_field').value = id;
+    document.getElementById('subject_code_field').value = code || '';
+    document.getElementById('subject_name_field').value = name || '';
+    const codeField = document.getElementById('subject_code_field');
+    if (codeField) {
+        codeField.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        codeField.focus();
+    }
+}
+function downloadAttendanceExcel() {
+    const sid = document.getElementById('subject_pick').value;
+    if (!sid) {
+        alert('Please select subject first.');
+        return;
+    }
+    window.location.href = "{% url 'core:dept_exam_attendance_sheet_excel' %}?subject_id=" + encodeURIComponent(sid);
+}
+</script>
+{% endblock %}

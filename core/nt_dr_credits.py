@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 D = Decimal
-Q = Decimal('0.0001')
+from core.credit_display import CREDIT_QUANT as Q
 
 RULES = [
     {'n': 1, 'name': 'Load Adjustment Done', 'logic': '0.1 credit for every 1 hour of load adjustment.'},

@@ -1,4 +1,5 @@
 {% extends 'core/exam_portal_base.html' %}
+{% load credit_tags %}
 {% block title %}Sub-unit {{ subunit }} — {{ profile.department.name }}{% endblock %}
 {% block content %}
 <div class="exam-portal-hero mb-4 align-items-start">
@@ -113,6 +114,16 @@
     </div>
 </div>
 
+<div class="card exam-section-card accent-solution mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h5 class="mb-0 fw-semibold"><i class="fa-solid fa-file-signature me-2"></i>Attendance sheet generation</h5>
+        <a href="{% url 'core:dept_exam_attendance_sheet_generation' %}" class="btn btn-sm btn-outline-light">Open</a>
+    </div>
+    <div class="card-body">
+        <p class="mb-0">Create block-wise room mapping, set branch rank priority, maintain subject list, and download attendance Excel sheets.</p>
+    </div>
+</div>
+
 {% if duty_date_groups %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
     <div>
@@ -172,7 +183,7 @@
                     {% for r in paper_credit_by_faculty %}
                     <tr>
                         <td title="{{ r.faculty.full_name }}">{{ r.faculty.short_name }}</td>
-                        <td class="text-end fw-semibold">{{ r.credits|floatformat:2 }}</td>
+                        <td class="text-end fw-semibold">{{ r.credits|creditformat }}</td>
                     </tr>
                     {% endfor %}
                 </tbody>

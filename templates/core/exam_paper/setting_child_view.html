@@ -1,4 +1,5 @@
 {% extends 'core/exam_portal_base.html' %}
+{% load credit_tags %}
 {% block title %}Paper setting — {{ subunit }}{% endblock %}
 {% block content %}
 <style>
@@ -78,7 +79,7 @@
                     <td><span class="badge text-bg-warning text-dark">{{ r.duty.phase.name }}</span></td>
                     <td class="fw-semibold">{{ r.duty.subject_name }}</td>
                     <td class="small">{% if r.duty.deadline_date %}{{ r.duty.deadline_date|date:"M j, Y" }}{% else %}—{% endif %}</td>
-                    <td class="text-end fw-semibold text-success">{{ item.credit|floatformat:2 }}</td>
+                    <td class="text-end fw-semibold text-success">{{ item.credit|creditformat }}</td>
                     <td class="small">{{ r.submitted_at|date:"M j, Y H:i" }}</td>
                     <td class="text-end text-nowrap">
                         <form method="post" action="{% url 'core:paper_setting_completion_approve' r.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-success rounded-pill px-3">Accept</button></form>
@@ -110,7 +111,7 @@
                     <td>{{ r.duty.phase.name }}</td>
                     <td>{{ r.duty.subject_name }}</td>
                     <td>{% if r.status == 'approved' %}<span class="badge text-bg-success">Approved</span>{% else %}<span class="badge text-bg-secondary">Dismissed</span>{% endif %}</td>
-                    <td class="text-end">{% if item.credit is not None %}{{ item.credit|floatformat:2 }}{% else %}—{% endif %}</td>
+                    <td class="text-end">{% if item.credit is not None %}{{ item.credit|creditformat }}{% else %}—{% endif %}</td>
                     <td class="small">{{ r.decided_at|date:"M j, Y H:i" }}</td>
                 </tr>
                 {% endwith %}

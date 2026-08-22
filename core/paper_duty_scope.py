@@ -26,7 +26,7 @@ from core.models import (
     PaperSolutionPhase,
 )
 from core.exam_subunit_scope import hub_user_id_for_subunit_parent
-from core.paper_checking_credits import credit_for_completion_request
+from core.paper_checking_credits import credit_for_completion_request, subject_is_practical_for_duty
 from core.paper_setting_credits import credit_for_paper_setting_request
 from core.paper_solution_credits import credit_for_paper_solution_request
 
@@ -298,12 +298,45 @@ def build_faculty_paper_checking_rows(faculty: Faculty) -> list[dict]:
     """Rows for faculty portal: original duties (when duty not split) + adjusted shares with paper_count and badge."""
     duty_ids_split = PaperCheckingAdjustedShare.objects.values_list('duty_id', flat=True).distinct()
     rows: list[dict] = []
+
+    def _row_extras(duty: PaperCheckingDuty) -> dict:
+        latest_req = (
+            PaperCheckingCompletionRequest.objects.filter(
+                duty_id=duty.pk,
+                faculty=faculty,
+            )
+            .order_by('-submitted_at', '-id')
+            .first()
+        )
+        pending = (
+            latest_req
+            if latest_req and latest_req.status == PaperCheckingCompletionRequest.PENDING
+            else None
+        )
+        approved_req = (
+            latest_req
+            if latest_req and latest_req.status == PaperCheckingCompletionRequest.APPROVED
+            else None
+        )
+        is_practical = subject_is_practical_for_duty(duty)
+        submitted_display = ''
+        if pending:
+            submitted_display = pending.papers_for_faculty_display()
+        elif approved_req:
+            submitted_display = approved_req.papers_for_faculty_display()
+        return {
+            'is_practical': is_practical,
+            'pending_submitted': submitted_display if pending else '',
+            'approved_submitted': submitted_display if approved_req else '',
+        }
+
     for share in (
         PaperCheckingAdjustedShare.objects.filter(faculty=faculty)
         .select_related('duty', 'duty__phase')
         .prefetch_related('duty__allocations__department')
         .order_by('duty__exam_date', 'duty__subject_name')
     ):
+        extras = _row_extras(share.duty)
         rows.append(
             {
                 'duty': share.duty,
@@ -311,6 +344,7 @@ def build_faculty_paper_checking_rows(faculty: Faculty) -> list[dict]:
                 'adjusted': True,
                 'status': paper_checking_completion_ui_status(faculty, share.duty_id),
                 'approved_credit': _paper_row_approved_credit(faculty, share.duty),
+                **extras,
             }
         )
     for d in (
@@ -320,6 +354,7 @@ def build_faculty_paper_checking_rows(faculty: Faculty) -> list[dict]:
         .prefetch_related('allocations__department')
         .order_by('exam_date', 'subject_name')
     ):
+        extras = _row_extras(d)
         rows.append(
             {
                 'duty': d,
@@ -327,6 +362,7 @@ def build_faculty_paper_checking_rows(faculty: Faculty) -> list[dict]:
                 'adjusted': False,
                 'status': paper_checking_completion_ui_status(faculty, d.pk),
                 'approved_credit': _paper_row_approved_credit(faculty, d),
+                **extras,
             }
         )
     rows.sort(key=lambda r: (r['duty'].exam_date, (r['duty'].subject_name or '').upper()))

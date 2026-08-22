@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load credit_tags %}
 {# Shared layout + CSS for all exam-related portals (exam section, hub, sub-units, faculty exam, DR facilities, exam admin hub). Matches Student Analytics / Mentorship navy cards. #}
 {% block extra_head %}
 {{ block.super }}
@@ -756,6 +757,73 @@
         .duty-stat-card .stat-value { font-size: 1.35rem; }
         .form-select-app,
         .form-control-app { min-height: 2.5rem; }
+    }
+
+    /* Attendance sheet generation — mobile-first cards + touch targets */
+    .attendance-sheet-page .attendance-table-wrap {
+        margin-left: -0.15rem;
+        margin-right: -0.15rem;
+    }
+    .attendance-sheet-page .attendance-mobile-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+    .attendance-sheet-page .attendance-mobile-item {
+        border: 2px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 0.85rem 0.9rem;
+        background: #fff;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+    }
+    .attendance-sheet-page .attendance-mobile-item-title {
+        font-weight: 800;
+        color: #0f172a;
+        font-size: 0.95rem;
+        margin-bottom: 0.55rem;
+    }
+    .attendance-sheet-page .attendance-actions-col { min-width: 150px; }
+    @media (max-width: 575.98px) {
+        .attendance-sheet-page .exam-section-card .card-body {
+            padding: 0.85rem 0.9rem;
+        }
+        .attendance-sheet-page .form-control,
+        .attendance-sheet-page .form-select,
+        .attendance-sheet-page textarea.form-control {
+            font-size: 16px !important;
+            min-height: 2.75rem;
+        }
+        .attendance-sheet-page .form-control-sm {
+            font-size: 16px !important;
+            min-height: 2.6rem;
+        }
+        .attendance-sheet-page .btn,
+        .attendance-sheet-page .btn-sm {
+            min-height: 2.75rem;
+        }
+        .attendance-sheet-page .ea-badge-dept {
+            display: inline-block;
+            margin-bottom: 0.25rem;
+        }
+        .attendance-sheet-page code {
+            word-break: break-word;
+        }
+        .attendance-sheet-page .card-header h5 {
+            font-size: 0.95rem;
+        }
+    }
+    @media (max-width: 767.98px) {
+        .main-content {
+            padding: 1rem 0.85rem 1.25rem;
+        }
+        .card.card-app.mb-4.border-secondary .card-body {
+            flex-direction: column;
+            align-items: stretch !important;
+        }
+        .card.card-app.mb-4.border-secondary .card-body .btn {
+            width: 100%;
+            text-align: center;
+        }
     }
 </style>
 {% endblock %}

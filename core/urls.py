@@ -706,6 +706,16 @@ urlpatterns = [
     ),
     path('exam-dept/', exam_coordination_views.dept_exam_dashboard, name='dept_exam_dashboard'),
     path('exam-dept/duties/', exam_coordination_views.dept_exam_child_duties, name='dept_exam_child_duties'),
+    path(
+        'exam-dept/attendance-sheet-generation/',
+        exam_coordination_views.dept_exam_attendance_sheet_generation,
+        name='dept_exam_attendance_sheet_generation',
+    ),
+    path(
+        'exam-dept/attendance-sheet-generation.xlsx',
+        exam_coordination_views.dept_exam_attendance_sheet_excel,
+        name='dept_exam_attendance_sheet_excel',
+    ),
     path('exam-dept/proxy/', dept_exam_proxy_hub, name='dept_exam_proxy_hub'),
     path(
         'exam-dept/proxy/supervision/',

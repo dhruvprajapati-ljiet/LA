@@ -14,6 +14,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
+from core.credit_display import format_credit
 from core.models import Department, InstituteSemester, NonTeachingDrEntry, NonTeachingDrPeriod
 from core.nt_dr_analytics import build_nt_dr_analytics, resolve_range
 from core.nt_dr_credits import (
@@ -384,6 +385,101 @@ def _hod_attribution_map(dept, report_date, period: NonTeachingDrPeriod) -> dict
     return totals
 
 
+def _hod_attribution_for_faculty_by_date(
+    fac,
+    dept,
+    period: NonTeachingDrPeriod,
+    start,
+    end,
+) -> dict:
+    """Plus credits this faculty earned as HOD from minus on other rows, grouped by date."""
+    result: dict = {}
+    default_hod_id = period.assigned_hod_id
+    qs = NonTeachingDrEntry.objects.filter(
+        department=dept,
+        report_date__gte=start,
+        report_date__lte=end,
+    ).select_related('attributed_hod')
+    for e in qs:
+        minus = hod_attributed_minus(values_from_entry(e))
+        if minus <= 0:
+            continue
+        hid = e.attributed_hod_id or default_hod_id
+        if hid != fac.pk:
+            continue
+        result[e.report_date] = result.get(e.report_date, Decimal('0')) + minus
+    return result
+
+
+def build_faculty_cumulative_credit_history(fac, dept, period: NonTeachingDrPeriod, today) -> dict:
+    """
+    Cumulative NT credit from period start through today (inclusive), with per-date breakdown.
+    Only dates with total credit > 0 are included in credit_days.
+    """
+    empty = {
+        'cumulative_total': Decimal('0'),
+        'cumulative_faculty': Decimal('0'),
+        'cumulative_hod': Decimal('0'),
+        'credit_days': [],
+        'through_date': today,
+        'from_date': period.start_date,
+        'day_count': 0,
+    }
+    if not period.start_date:
+        return empty
+    end = min(today, period.end_date or today)
+    start = period.start_date
+    if end < start:
+        return empty
+
+    entries_by_date = {
+        e.report_date: e
+        for e in NonTeachingDrEntry.objects.filter(
+            faculty=fac,
+            department=dept,
+            report_date__gte=start,
+            report_date__lte=end,
+        ).select_related('attributed_hod')
+    }
+    attr_by_date = _hod_attribution_for_faculty_by_date(fac, dept, period, start, end)
+    all_dates = set(entries_by_date.keys()) | {d for d, v in attr_by_date.items() if v > 0}
+
+    credit_days: list[dict] = []
+    cum_total = cum_fac = cum_hod = Decimal('0')
+    for d in sorted(all_dates, reverse=True):
+        entry = entries_by_date.get(d)
+        bd = breakdown_from_values(values_from_entry(entry) if entry else {})
+        plus = attr_by_date.get(d, Decimal('0'))
+        total = bd['total'] + plus
+        if total <= 0:
+            continue
+        cum_total += total
+        cum_fac += bd.get('faculty_credit', Decimal('0'))
+        cum_hod += bd.get('hod_credit', Decimal('0')) + plus
+        credit_days.append(
+            {
+                'date': d,
+                'entry': entry,
+                'bd': bd,
+                'hod_attributed_plus': plus,
+                'total_with_hod': total,
+                'detail_sections': _detail_sections_for_row(
+                    entry, bd, hod_attributed_plus=plus
+                ),
+            }
+        )
+
+    return {
+        'cumulative_total': cum_total,
+        'cumulative_faculty': cum_fac,
+        'cumulative_hod': cum_hod,
+        'credit_days': credit_days,
+        'through_date': end,
+        'from_date': start,
+        'day_count': len(credit_days),
+    }
+
+
 def _has_detail_value(val) -> bool:
     if val is None:
         return False
@@ -404,7 +500,7 @@ def _fmt_detail_credit(val) -> str:
         return str(val)
     if n == 0:
         return ''
-    return f'{n:.2f}'
+    return format_credit(n)
 
 
 def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decimal('0')) -> list[dict]:
@@ -532,7 +628,7 @@ def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decima
                 'title': 'HOD name credit',
                 'credit': hod_attributed_plus,
                 'theme': 'total',
-                'rows': [('From faculty minus credits', 'Credited to this HOD name', f'+{hod_attributed_plus:.2f}')],
+                'rows': [('From faculty minus credits', 'Credited to this HOD name', f'+{format_credit(hod_attributed_plus)}')],
             }
         )
 
@@ -590,11 +686,12 @@ def faculty_nt_dr_entry(request):
         entry.save()
         messages.success(
             request,
-            f'Non-teaching DR saved for {selected.strftime("%d %b %Y")}. Total NT credit: {entry.total_nt_credit:.2f}',
+            f'Non-teaching DR saved for {selected.strftime("%d %b %Y")}. Total NT credit: {format_credit(entry.total_nt_credit)}',
         )
         return redirect(f'{request.path}?date={selected.isoformat()}')
 
     bd = breakdown_from_values(values_from_entry(entry) if entry else {})
+    cumulative = build_faculty_cumulative_credit_history(fac, dept, period, today)
     return render(
         request,
         'core/nt_dr/faculty_entry.html',
@@ -609,6 +706,7 @@ def faculty_nt_dr_entry(request):
             'lock_label': lock_label(period),
             'entry': entry,
             'bd': bd,
+            'cumulative': cumulative,
             'rules': RULES,
         },
     )
@@ -820,7 +918,7 @@ def hod_nt_dr_hod_section(request):
         entry.save()
         messages.success(
             request,
-            f'HOD section saved for {fac.short_name} on {selected.strftime("%d %b %Y")}. Total NT: {entry.total_nt_credit:.2f}',
+            f'HOD section saved for {fac.short_name} on {selected.strftime("%d %b %Y")}. Total NT: {format_credit(entry.total_nt_credit)}',
         )
         return redirect(f'{request.path}?faculty_id={fac.pk}&date={selected.isoformat()}&department_id={dept.pk}')
     if entry:

@@ -1,4 +1,5 @@
 {% extends 'core/exam_portal_base.html' %}
+{% load credit_tags %}
 {% block title %}Exam credits & analytics{% endblock %}
 {% block extra_head %}
 {{ block.super }}
@@ -116,7 +117,7 @@
             <p class="mb-0">Totals and phase detail for academic semesters where <strong>Faculty portal</strong> was <strong>off</strong> (read-only). Current open-semester totals are on <a href="{% url 'core:faculty_exam_credits_analytics' %}" class="text-white text-decoration-underline fw-semibold">Exam credits &amp; analytics</a>.</p>
             {% else %}
             <h1>Exam workload & credits</h1>
-            <p class="mb-0">The <strong>summary</strong> below counts only semesters where <strong>Faculty portal</strong> is <strong>open</strong>. Closed-semester credits are on <a href="{% url 'core:faculty_exam_history_credits_analytics' %}" class="text-white text-decoration-underline fw-semibold">History — credits &amp; analytics</a>{% if history_grand_total %} ({{ history_grand_total|floatformat:2 }} cr recorded there){% endif %}.</p>
+            <p class="mb-0">The <strong>summary</strong> below counts only semesters where <strong>Faculty portal</strong> is <strong>open</strong>. Closed-semester credits are on <a href="{% url 'core:faculty_exam_history_credits_analytics' %}" class="text-white text-decoration-underline fw-semibold">History — credits &amp; analytics</a>{% if history_grand_total %} ({{ history_grand_total|creditformat }} cr recorded there){% endif %}.</p>
             {% endif %}
         </div>
     </div>
@@ -126,7 +127,7 @@
             <div class="col-lg-5 col-xl-4">
                 <div class="total-main h-100">
                     <p class="label mb-0">{% if faculty_exam_credits_history_page %}Total credits (portal-off semesters){% else %}Total credits (open semesters){% endif %}</p>
-                    <p class="value mb-0">{{ summary_grand_total|floatformat:2 }}<span class="suffix"> cr</span></p>
+                    <p class="value mb-0">{{ summary_grand_total|creditformat }}<span class="suffix"> cr</span></p>
                     <p class="small mb-0 mt-1 opacity-90">Remuneration <strong>{{ summary_grand_rem|floatformat:2 }} ₹</strong> <span class="opacity-75">(from credit settings)</span></p>
                     <p class="small mb-0 mt-2 opacity-80">Paper checking: <strong>{{ summary_paper_papers }}</strong> papers evaluated</p>
                     <p class="small mb-0 mt-2 opacity-75">{% if faculty_exam_credits_history_page %}Historical — portal closed for these semesters{% else %}Open semesters only — use History link for closed semesters{% endif %}</p>
@@ -139,28 +140,28 @@
                         <div class="col-md-4">
                             <div class="fac-credit-tile tile-paper">
                                 <div class="tile-label">Paper checking</div>
-                                <div class="tile-value">{{ summary_paper_credits|floatformat:2 }}</div>
+                                <div class="tile-value">{{ summary_paper_credits|creditformat }}</div>
                                 <div class="tile-hint"><strong>{{ summary_paper_papers }}</strong> papers · {{ summary_paper_rem|floatformat:2 }} ₹</div>
                             </div>
                         </div>
                         <div class="col-md-4">
                             <div class="fac-credit-tile tile-sup">
                                 <div class="tile-label">Supervision</div>
-                                <div class="tile-value">{{ summary_sup_credits|floatformat:2 }}</div>
+                                <div class="tile-value">{{ summary_sup_credits|creditformat }}</div>
                                 <div class="tile-hint">{{ summary_sup_rem|floatformat:2 }} ₹</div>
                             </div>
                         </div>
                         <div class="col-md-4">
                             <div class="fac-credit-tile tile-setting">
                                 <div class="tile-label">Paper setting</div>
-                                <div class="tile-value">{{ summary_setting_credits|floatformat:2 }}</div>
+                                <div class="tile-value">{{ summary_setting_credits|creditformat }}</div>
                                 <div class="tile-hint">{{ summary_setting_rem|floatformat:2 }} ₹</div>
                             </div>
                         </div>
                         <div class="col-md-4">
                             <div class="fac-credit-tile tile-solution">
                                 <div class="tile-label">Paper solution</div>
-                                <div class="tile-value">{{ summary_solution_credits|floatformat:2 }}</div>
+                                <div class="tile-value">{{ summary_solution_credits|creditformat }}</div>
                                 <div class="tile-hint">{{ summary_solution_rem|floatformat:2 }} ₹</div>
                             </div>
                         </div>
@@ -191,7 +192,7 @@
                         {% if selected_solution_phase_id %}<input type="hidden" name="solution_phase_id" value="{{ selected_solution_phase_id }}">{% endif %}
                     </form>
                     {% if selected_paper_phase_id %}
-                    <p class="section-total text-success mb-0">{{ paper_total_credits|floatformat:2 }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
+                    <p class="section-total text-success mb-0">{{ paper_total_credits|creditformat }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
                     <p class="small text-muted mb-1">{{ paper_total_rem|floatformat:2 }} ₹</p>
                     <p class="small fw-semibold text-success mb-2">Total papers (this phase): {{ paper_phase_papers }}</p>
                     {% if paper_approved_rows %}
@@ -204,7 +205,7 @@
                                     <td class="fw-medium">{{ row.req.duty.subject_name }}</td>
                                     <td class="small text-muted">{{ row.req.duty.exam_date|date:"M j, Y" }}</td>
                                     <td>{{ row.papers }}</td>
-                                    <td class="text-end fw-semibold text-nowrap">{{ row.credit|floatformat:2 }}</td>
+                                    <td class="text-end fw-semibold text-nowrap">{{ row.credit|creditformat }}</td>
                                     <td class="text-end text-nowrap">{{ row.rem|floatformat:2 }}</td>
                                 </tr>
                                 {% endfor %}
@@ -213,7 +214,7 @@
                                 <tr class="fw-semibold">
                                     <td colspan="2" class="text-end small">Phase total</td>
                                     <td>{{ paper_phase_papers }}</td>
-                                    <td class="text-end">{{ paper_total_credits|floatformat:2 }}</td>
+                                    <td class="text-end">{{ paper_total_credits|creditformat }}</td>
                                     <td class="text-end">{{ paper_total_rem|floatformat:2 }}</td>
                                 </tr>
                             </tfoot>
@@ -249,7 +250,7 @@
                         {% if selected_solution_phase_id %}<input type="hidden" name="solution_phase_id" value="{{ selected_solution_phase_id }}">{% endif %}
                     </form>
                     {% if selected_sup_phase_id %}
-                    <p class="section-total text-primary mb-0">{{ sup_credit_total|floatformat:2 }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
+                    <p class="section-total text-primary mb-0">{{ sup_credit_total|creditformat }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
                     <p class="small text-muted mb-2">{{ sup_total_rem|floatformat:2 }} ₹</p>
                     <div class="d-flex flex-wrap gap-2 mb-3">
                         <span class="fac-credits-stat-pill">Done: {{ sup_completed_count }}</span>
@@ -274,7 +275,7 @@
                                     <td class="small text-muted text-nowrap">{{ d.supervision_date|date:"M j, Y" }}</td>
                                     <td class="fw-medium">{{ d.subject_name|default:"—" }}</td>
                                     <td class="small">{{ d.time_slot|default:"—" }}</td>
-                                    <td class="text-end fw-semibold text-nowrap">{{ row.credit|floatformat:2 }}</td>
+                                    <td class="text-end fw-semibold text-nowrap">{{ row.credit|creditformat }}</td>
                                     <td class="text-end text-nowrap">{{ row.rem|floatformat:2 }}</td>
                                 </tr>
                                 {% endwith %}
@@ -313,7 +314,7 @@
                         {% if selected_solution_phase_id %}<input type="hidden" name="solution_phase_id" value="{{ selected_solution_phase_id }}">{% endif %}
                     </form>
                     {% if selected_setting_phase_id %}
-                    <p class="section-total mb-0" style="color:#d97706;">{{ setting_total_credits|floatformat:2 }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
+                    <p class="section-total mb-0" style="color:#d97706;">{{ setting_total_credits|creditformat }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
                     <p class="small text-muted mb-2">{{ setting_total_rem|floatformat:2 }} ₹</p>
                     {% if setting_approved_rows %}
                     <div class="table-responsive table-wrap">
@@ -334,7 +335,7 @@
                                     <td class="fw-medium">{{ r.duty.subject_name|default:"—" }}</td>
                                     <td class="small text-muted">{{ r.duty.phase.name|default:"—" }}</td>
                                     <td class="small text-muted text-nowrap">{% if r.decided_at %}{{ r.decided_at|date:"M j, Y" }}{% else %}—{% endif %}</td>
-                                    <td class="text-end fw-semibold text-nowrap">{{ row.credit|floatformat:2 }}</td>
+                                    <td class="text-end fw-semibold text-nowrap">{{ row.credit|creditformat }}</td>
                                     <td class="text-end text-nowrap">{{ row.rem|floatformat:2 }}</td>
                                 </tr>
                                 {% endwith %}
@@ -378,7 +379,7 @@
                         {% if selected_setting_phase_id %}<input type="hidden" name="setting_phase_id" value="{{ selected_setting_phase_id }}">{% endif %}
                     </form>
                     {% if selected_solution_phase_id %}
-                    <p class="section-total mb-0" style="color:#0891b2;">{{ solution_total_credits|floatformat:2 }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
+                    <p class="section-total mb-0" style="color:#0891b2;">{{ solution_total_credits|creditformat }} <span class="fs-6 fw-semibold text-muted">cr</span></p>
                     <p class="small text-muted mb-2">{{ solution_total_rem|floatformat:2 }} ₹</p>
                     {% if solution_approved_rows %}
                     <div class="table-responsive table-wrap">
@@ -399,7 +400,7 @@
                                     <td class="fw-medium">{{ r.duty.subject_name|default:"—" }}</td>
                                     <td class="small text-muted">{{ r.duty.phase.name|default:"—" }}</td>
                                     <td class="small text-muted text-nowrap">{% if r.decided_at %}{{ r.decided_at|date:"M j, Y" }}{% else %}—{% endif %}</td>
-                                    <td class="text-end fw-semibold text-nowrap">{{ row.credit|floatformat:2 }}</td>
+                                    <td class="text-end fw-semibold text-nowrap">{{ row.credit|creditformat }}</td>
                                     <td class="text-end text-nowrap">{{ row.rem|floatformat:2 }}</td>
                                 </tr>
                                 {% endwith %}

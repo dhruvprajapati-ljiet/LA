@@ -153,36 +153,82 @@
     </div>
     <div class="card-body">
         <div class="alert alert-info border-0 mb-4 small" style="background:#eff6ff;color:#1e3a5f;">
-            <strong class="d-block mb-2">How paper-checking credit &amp; ₹ are resolved (in order)</strong>
-            <ol class="mb-0 ps-3">
-                <li class="mb-1"><strong>Per phase + subject table</strong> — Open each evaluation phase and set <em>credit per paper</em> (and practical online/offline if needed). Remuneration for those rows follows the <strong>same departmental rules</strong> as credits (₹ scales with earned credit from the bucket rules below).</li>
-                <li class="mb-1"><strong>Overrides on this page (subject + bucket)</strong> — When you add a subject name here, it applies if it matches the duty’s subject for that phase <em>bucket</em> (T1–T3 vs SEE, etc.). Use for extra per-subject rates without opening the phase screen.</li>
-                <li><strong>Bucket defaults below</strong> — Used when there is <em>no</em> subject row on the phase and no matching override here. Enter both <strong>credit / paper</strong> and <strong>₹ / paper</strong> for each column.</li>
+            <strong class="d-block mb-2">How paper-checking <em>credit</em> is calculated</strong>
+            <ol class="mb-2 ps-3">
+                <li class="mb-1">Mark each subject below as <strong>Theory</strong> or <strong>Practical</strong> (this page only).</li>
+                <li class="mb-1"><strong>Theory</strong> —
+                    T1–T3 = 25 marks (<code>rate 1.5</code>); T4/SEE = 50 marks (<code>rate 2.5</code>).
+                    Formula: <code>IF(n≤60, rate×n/30, rate×2 + (n−60)×rate/30×2)</code></li>
+                <li class="mb-1"><strong>Practical</strong> — faculty submits <strong>offline</strong> and <strong>online</strong> counts separately; credit =
+                    offline piecewise (0.96 T1–T3 / 1.75 T4) + online piecewise (0.81 / 1.125).</li>
             </ol>
+            <p class="mb-0">₹ remuneration uses the bucket / override fields further down. Unchecked = Theory.</p>
         </div>
-        {% if checking_phases %}
-        <div class="mb-4 rounded-2 border border-success border-opacity-25 px-3 py-3 bg-light">
-            <span class="fw-semibold text-success"><i class="fas fa-star me-1"></i>Step 1 — Phase subject credits (preferred)</span>
-            <p class="small text-muted mb-2 mt-1">Set exact rates per subject inside each phase. Faculty totals and DR exports use these first.</p>
-            <ul class="mb-0 small">
+
+        <div class="mb-4 rounded-2 border border-success border-opacity-25 px-3 py-3">
+            <span class="fw-semibold text-success"><i class="fas fa-flask me-1"></i>Subject type — Theory or Practical</span>
+            <p class="small text-muted mb-3 mt-1">Subjects come from imported paper-checking duties. Tick <strong>Practical</strong> where needed, then save.</p>
+            {% if pc_subject_type_rows %}
+            <form method="post" class="mb-0">
+                {% csrf_token %}
+                <input type="hidden" name="save_task" value="paper_checking_subject_types">
+                <input type="hidden" name="credit_scope" value="{{ credit_scope }}">
+                <div class="table-responsive border rounded-2 mb-3 bg-white">
+                    <table class="table table-sm mb-0 exam-table-theme align-middle">
+                        <thead>
+                            <tr>
+                                <th>Phase</th>
+                                <th>Subject</th>
+                                <th class="text-center" style="width:7rem;">Practical</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in pc_subject_type_rows %}
+                            <tr>
+                                <td>
+                                    <span class="fw-semibold">{{ row.phase_name }}</span>
+                                    {% if row.is_t4 %}
+                                    <span class="badge text-bg-secondary ms-1">T4/SEE</span>
+                                    {% else %}
+                                    <span class="badge text-bg-light text-dark border ms-1">T1–T3</span>
+                                    {% endif %}
+                                    <input type="hidden" name="pc_type_key" value="{{ row.row_key }}">
+                                </td>
+                                <td class="fw-semibold">{{ row.subject_name }}</td>
+                                <td class="text-center">
+                                    <input class="form-check-input" type="checkbox" name="pc_type_practical" value="{{ row.row_key }}" {% if row.is_practical %}checked{% endif %} title="Practical = online+offline sum; leave off for Theory">
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <button type="submit" class="btn btn-success rounded-pill px-4 fw-semibold">Save subject types</button>
+            </form>
+            {% else %}
+            <p class="small text-muted mb-0">No subjects yet. Import duties on a paper-checking phase first, then return here to mark Theory / Practical.</p>
+            {% if checking_phases %}
+            <ul class="small mb-0 mt-2">
                 {% for ph in checking_phases %}
-                <li><a href="{% url 'core:paper_checking_phase_detail' ph.pk %}">{{ ph.name }}</a> — subject table</li>
+                <li><a href="{% url 'core:paper_checking_phase_detail' ph.pk %}">{{ ph.name }}</a> — import duties</li>
                 {% endfor %}
             </ul>
+            {% endif %}
+            {% endif %}
         </div>
-        {% endif %}
+
         <form method="post">
             {% csrf_token %}
             <input type="hidden" name="save_task" value="paper_checking">
             <input type="hidden" name="credit_scope" value="{{ credit_scope }}">
-            <p class="fw-semibold text-secondary small mb-2"><i class="fas fa-layer-group me-1"></i>Step 2 — Fallback credit &amp; ₹ per paper (by phase <em>name</em> bucket)</p>
-            <p class="small text-muted mb-3">Matches evaluation <strong>phase name</strong> keywords (e.g. T1 → T1–T3 bucket, SEE → T4). Only used when step 1 / overrides do not give a subject rate.</p>
+            <p class="fw-semibold text-secondary small mb-2"><i class="fas fa-layer-group me-1"></i>₹ per paper (by phase <em>name</em> bucket)</p>
+            <p class="small text-muted mb-3">Used for remuneration when a completion is approved. Phase name picks the bucket (T1 → T1–T3, SEE → T4). The “credit / paper” value is only a scale reference for ₹ — earned credit always comes from the paper-count formula.</p>
             <div class="row g-3 mb-3">
                 {% for b, lab, val, remval in pc_default_rows %}
                 <div class="col-6 col-md-3">
                     <label class="form-label small fw-semibold">{{ lab }}</label>
-                    <div class="small text-muted mb-1">Per evaluated paper</div>
-                    <input type="text" name="pc_{{ b }}" class="form-control form-control-app mb-2" inputmode="decimal" placeholder="Credit" value="{{ val }}" title="Credit per paper">
+                    <div class="small text-muted mb-1">Scale ref (credit) / ₹ per paper</div>
+                    <input type="text" name="pc_{{ b }}" class="form-control form-control-app mb-2" inputmode="decimal" placeholder="Credit scale" value="{{ val }}" title="Used only to scale ₹ from earned credit — not the paper-count formula">
                     <input type="text" name="pc_rem_{{ b }}" class="form-control form-control-app" inputmode="decimal" placeholder="₹ per paper" value="{{ remval }}" title="Rupee per paper">
                 </div>
                 {% endfor %}

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load credit_tags %}
 {% block title %}Non-teaching DR{% endblock %}
 {% block extra_head %}
 {{ block.super }}
@@ -19,6 +20,20 @@
 {% if not dates %}
 <div class="alert alert-warning">HOD has not set the Non-teaching DR start and end date yet. You cannot enter data until the period is opened.</div>
 {% else %}
+
+<button type="button" class="nt-cumulative-banner w-100 text-start border-0" data-bs-toggle="modal" data-bs-target="#ntCumulativeModal" aria-label="View cumulative NT credit breakdown">
+    <div class="nt-cumulative-main">
+        <div class="small text-uppercase fw-semibold nt-cum-kicker">Cumulative NT credit · through {{ cumulative.through_date|date:"d M Y" }}</div>
+        <div class="nt-cum-val">{{ cumulative.cumulative_total|creditformat }} <span class="nt-cum-unit">cr</span></div>
+        <div class="small nt-cum-hint"><i class="fas fa-hand-pointer me-1"></i>Tap for date-wise breakdown{% if cumulative.day_count %} · {{ cumulative.day_count }} day{{ cumulative.day_count|pluralize }} with credit{% endif %}</div>
+    </div>
+    <div class="nt-cumulative-side small">
+        <div>Faculty <strong>{{ cumulative.cumulative_faculty|creditformat }}</strong></div>
+        <div>HOD <strong>{{ cumulative.cumulative_hod|creditformat }}</strong></div>
+        <span class="nt-cum-open-badge"><i class="fas fa-list-ul me-1"></i>Details</span>
+    </div>
+</button>
+
 <form method="get" class="nt-card mb-3">
     <div class="nt-head"><span><i class="fas fa-calendar-day me-2"></i>Select date</span>
         <span class="sub">Lock {{ lock_label }} · past dates lock after that time (same as attendance)</span>
@@ -45,14 +60,14 @@
 </form>
 
 {% if selected_date %}
-<div class="nt-total-banner">
+<div class="nt-total-banner nt-day-banner">
     <div>
-        <div class="small text-uppercase fw-semibold" style="letter-spacing:.08em;opacity:.8;">Total NT credit · {{ selected_date|date:"d M Y" }}</div>
-        <div class="val"><span id="totalNt">{{ bd.total|floatformat:2 }}</span> <span style="font-size:1rem;opacity:.85;">cr</span></div>
+        <div class="small text-uppercase fw-semibold" style="letter-spacing:.08em;opacity:.8;">This date · {{ selected_date|date:"d M Y" }}</div>
+        <div class="val"><span id="totalNt">{{ bd.total|creditformat }}</span> <span style="font-size:1rem;opacity:.85;">cr</span></div>
     </div>
     <div class="small">
-        Faculty part <strong id="facNt">{{ bd.faculty_credit|floatformat:2 }}</strong>
-        · HOD part <strong id="hodNt">{{ bd.hod_credit|floatformat:2 }}</strong>
+        Faculty part <strong id="facNt">{{ bd.faculty_credit|creditformat }}</strong>
+        · HOD part <strong id="hodNt">{{ bd.hod_credit|creditformat }}</strong>
     </div>
 </div>
 
@@ -63,7 +78,7 @@
     <div class="nt-card sec-load">
         <div class="nt-head">
             <span><i class="fas fa-exchange-alt me-2"></i>Load adjustment done</span>
-            <span class="nt-credit-pill">Credit <span data-cr="load">{{ bd.load|floatformat:2 }}</span></span>
+            <span class="nt-credit-pill">Credit <span data-cr="load">{{ bd.load|creditformat }}</span></span>
         </div>
         <div class="nt-body">
             <p class="nt-rule mb-3">0.1 credit for every 1 hour of load adjustment.</p>
@@ -79,7 +94,7 @@
     <div class="nt-card sec-parent">
         <div class="nt-head">
             <span><i class="fas fa-house-user me-2"></i>Parent interaction</span>
-            <span class="nt-credit-pill">Credit <span data-cr="parent">{{ bd.parent|floatformat:2 }}</span></span>
+            <span class="nt-credit-pill">Credit <span data-cr="parent">{{ bd.parent|creditformat }}</span></span>
         </div>
         <div class="nt-body">
             <p class="nt-rule mb-3">Home visit: Mother = 1.0 · Father = 1.5 · Mother (father expired) = 1.5. Personal discussion in institute = 0.25 per student. Max 2 faculty per home visit.</p>
@@ -124,7 +139,7 @@
     <div class="nt-card sec-follow">
         <div class="nt-head">
             <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / any other reason</span>
-            <span class="nt-credit-pill">Credit <span data-cr="followup">{{ bd.followup|floatformat:2 }}</span></span>
+            <span class="nt-credit-pill">Credit <span data-cr="followup">{{ bd.followup|creditformat }}</span></span>
         </div>
         <div class="nt-body">
             <p class="nt-rule mb-3">Received calls ÷ 20 · Not received ÷ 100 · SMS ÷ 60.</p>
@@ -156,7 +171,7 @@
     <div class="nt-card sec-sif">
         <div class="nt-head">
             <span><i class="fas fa-id-card me-2"></i>SIF / SIP credit</span>
-            <span class="nt-credit-pill">Credit <span data-cr="sif">{{ bd.sif|floatformat:2 }}</span></span>
+            <span class="nt-credit-pill">Credit <span data-cr="sif">{{ bd.sif|creditformat }}</span></span>
         </div>
         <div class="nt-body">
             <p class="nt-rule mb-3">Counseling: 1 credit = 3 · Hardcopy SIF: 1 = 4 · Softcopy SIF: 1 = 6 · SIP office work: 1 credit = 5 hours.</p>
@@ -184,7 +199,7 @@
     <div class="nt-card sec-ewh">
         <div class="nt-head">
             <span><i class="fas fa-clock me-2"></i>Extra working hours</span>
-            <span class="nt-credit-pill">Credit <span data-cr="ewh">{{ bd.ewh|floatformat:2 }}</span></span>
+            <span class="nt-credit-pill">Credit <span data-cr="ewh">{{ bd.ewh|creditformat }}</span></span>
         </div>
         <div class="nt-body">
             <p class="nt-rule mb-3">Stayback / working on holiday / leave: 1 credit = 5 hours.</p>
@@ -204,7 +219,7 @@
     <div class="nt-card sec-aoa">
         <div class="nt-head">
             <span><i class="fas fa-layer-group me-2"></i>Any other activity</span>
-            <span class="nt-credit-pill">Credit <span data-cr="aoa">{{ bd.aoa|floatformat:2 }}</span></span>
+            <span class="nt-credit-pill">Credit <span data-cr="aoa">{{ bd.aoa|creditformat }}</span></span>
         </div>
         <div class="nt-body">
             <p class="nt-rule mb-3">Defined as per LJU rules: enter credit. Not defined: enter hours (1 credit = 5 hours).</p>
@@ -232,7 +247,7 @@
     <div class="nt-card sec-hod">
         <div class="nt-head">
             <span><i class="fas fa-user-tie me-2"></i>HOD section</span>
-            <span class="nt-credit-pill">Net <span data-cr="hod">{{ bd.hod_credit|floatformat:2 }}</span></span>
+            <span class="nt-credit-pill">Net <span data-cr="hod">{{ bd.hod_credit|creditformat }}</span></span>
         </div>
         <div class="nt-body">
             <p class="small text-muted mb-3" style="font-size:.85rem;">This section is filled by your HOD and is read-only here.</p>
@@ -297,11 +312,33 @@
 {% endif %}
 {% endif %}
 
+{% include 'core/nt_dr/_cumulative_credit_modal.html' %}
+
+<script>
+(function () {
+    document.querySelectorAll('.nt-cum-day-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var panel = btn.parentElement.querySelector('.nt-expand-panel');
+            if (!panel) return;
+            var opening = panel.classList.contains('d-none');
+            panel.classList.toggle('d-none', !opening);
+            btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+            btn.parentElement.classList.toggle('is-open', opening);
+            var icon = btn.querySelector('.nt-fac-arrow i');
+            if (icon) {
+                icon.classList.toggle('fa-chevron-down', !opening);
+                icon.classList.toggle('fa-chevron-up', opening);
+            }
+        });
+    });
+})();
+</script>
+
 <script>
 (function(){
   function n(name){ var el=document.querySelector('[name="'+name+'"]'); return el ? parseFloat(el.value||0)||0 : 0; }
   function round(v){ return Math.round(v*10000)/10000; }
-  function set(k,v){ var el=document.querySelector('[data-cr="'+k+'"]'); if(el) el.textContent=v.toFixed(2); }
+  function set(k,v){ var el=document.querySelector('[data-cr="'+k+'"]'); if(el) el.textContent=v.toFixed(4); }
   function recalc(){
     var load=round(n('load_adj_hours')*0.1);
     var home=round(n('home_visit_mother_count')*1 + n('home_visit_father_count')*1.5 + n('home_visit_mother_father_expired_count')*1.5);
@@ -316,9 +353,9 @@
     var hod={{ bd.hod_credit|default:0 }};
     var total=round(fac+hod);
     set('load',load); set('parent',round(home+ptm)); set('followup',follow); set('sif',sif); set('ewh',ewh); set('aoa',aoa); set('hod',hod);
-    var t=document.getElementById('totalNt'); if(t) t.textContent=total.toFixed(2);
-    var f=document.getElementById('facNt'); if(f) f.textContent=fac.toFixed(2);
-    var h=document.getElementById('hodNt'); if(h) h.textContent=hod.toFixed(2);
+    var t=document.getElementById('totalNt'); if(t) t.textContent=total.toFixed(4);
+    var f=document.getElementById('facNt'); if(f) f.textContent=fac.toFixed(4);
+    var h=document.getElementById('hodNt'); if(h) h.textContent=hod.toFixed(4);
   }
   document.querySelectorAll('.nt-in').forEach(function(el){ el.addEventListener('input', recalc); });
 })();

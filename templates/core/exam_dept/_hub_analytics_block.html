@@ -1,3 +1,4 @@
+{% load credit_tags %}
 {% with s=hub_stats %}
 <div class="hub-ax mb-4">
     {% if not hub_analytics_embedded %}
@@ -43,7 +44,7 @@
             <div class="card duty-stat-card" style="border-left:4px solid #6366f1;">
                 <div class="card-body py-3">
                     <div class="stat-label">Total credits</div>
-                    <div class="stat-value" style="color:#4f46e5;">{{ s.credit_total|floatformat:2 }}</div>
+                    <div class="stat-value" style="color:#4f46e5;">{{ s.credit_total|creditformat }}</div>
                     <div class="small text-secondary">{{ s.faculty_with_duty }} / {{ s.faculty_n }} faculty · {{ s.dept_n }} depts</div>
                 </div>
             </div>
@@ -98,7 +99,7 @@
                             </td>
                             <td class="text-end">{{ a.pc_done }}</td>
                             <td class="text-end">{{ a.ps_done }}</td>
-                            <td class="text-end fw-semibold">{{ a.credit|floatformat:2 }}</td>
+                            <td class="text-end fw-semibold">{{ a.credit|creditformat }}</td>
                         </tr>
                         {% empty %}
                         <tr><td colspan="9" class="text-center text-secondary py-4">No departments in this hub scope yet.</td></tr>
@@ -141,7 +142,7 @@
                                 </div>
                             </td>
                             <td class="text-end">{{ p.faculty_n }}</td>
-                            <td class="text-end fw-semibold">{{ p.credit|floatformat:2 }}</td>
+                            <td class="text-end fw-semibold">{{ p.credit|creditformat }}</td>
                         </tr>
                         {% empty %}
                         <tr><td colspan="8" class="text-center text-secondary py-4">No phases with rows yet.</td></tr>
@@ -232,12 +233,12 @@
                             <td class="text-end">{{ r.bucket_j }}</td>
                             <td class="text-end">{{ r.bucket_k }}</td>
                             <td class="text-end">{{ r.bucket_l }}</td>
-                            <td class="text-end">{{ r.sup_credit|floatformat:2 }}</td>
+                            <td class="text-end">{{ r.sup_credit|creditformat }}</td>
                             <td class="text-end">{{ r.pc_done }}</td>
-                            <td class="text-end">{{ r.pc_credit|floatformat:2 }}</td>
+                            <td class="text-end">{{ r.pc_credit|creditformat }}</td>
                             <td class="text-end">{{ r.ps_done }}</td>
-                            <td class="text-end">{{ r.ps_credit|floatformat:2 }}</td>
-                            <td class="text-end fw-semibold">{{ r.total_credit|floatformat:2 }}</td>
+                            <td class="text-end">{{ r.ps_credit|creditformat }}</td>
+                            <td class="text-end fw-semibold">{{ r.total_credit|creditformat }}</td>
                         </tr>
                         {% empty %}
                         <tr><td colspan="15" class="text-center text-secondary py-4">No faculty in hub scope yet.</td></tr>

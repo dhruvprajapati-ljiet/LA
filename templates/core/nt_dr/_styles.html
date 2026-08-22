@@ -38,6 +38,32 @@
     box-shadow: 0 8px 24px rgba(109, 40, 217, .25); margin-bottom: 1.15rem;
 }
 .nt-total-banner .val { font-size: 2rem; font-weight: 800; line-height: 1; }
+.nt-total-banner.nt-day-banner { margin-bottom: 1rem; opacity: .95; }
+.nt-total-banner.nt-day-banner .val { font-size: 1.45rem; }
+.nt-cumulative-banner {
+    background: linear-gradient(135deg, #312e81 0%, #4c1d95 35%, #7c3aed 100%);
+    color: #fff; border-radius: 18px; padding: 1.35rem 1.5rem;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;
+    box-shadow: 0 12px 32px rgba(76, 29, 149, .35); margin-bottom: 1.25rem;
+    cursor: pointer; transition: transform .15s, box-shadow .15s;
+}
+.nt-cumulative-banner:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 16px 40px rgba(76, 29, 149, .42);
+}
+.nt-cumulative-banner:focus-visible {
+    outline: 3px solid #c4b5fd; outline-offset: 3px;
+}
+.nt-cum-kicker { letter-spacing: .1em; opacity: .85; margin-bottom: .35rem; }
+.nt-cum-val { font-size: 3rem; font-weight: 900; line-height: 1; letter-spacing: -.02em; }
+.nt-cum-unit { font-size: 1.15rem; font-weight: 700; opacity: .85; }
+.nt-cum-hint { opacity: .8; margin-top: .5rem; }
+.nt-cumulative-side { text-align: right; opacity: .9; line-height: 1.6; }
+.nt-cum-open-badge {
+    display: inline-block; margin-top: .5rem; background: rgba(255,255,255,.18);
+    border-radius: 999px; padding: .25rem .75rem; font-weight: 700;
+}
+.nt-cum-modal-summary { background: #f5f3ff; border-bottom: 1px solid #e9d5ff; }
 .nt-table thead th {
     background: linear-gradient(180deg, #334155 0%, #475569 100%);
     color: #fff !important; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; font-weight: 700;
@@ -310,6 +336,9 @@ kbd { background: #e2e8f0; border-radius: 4px; padding: 0 .3rem; font-size: .75r
     .nt-card .nt-body { padding: .8rem; }
     .nt-total-banner { padding: .85rem 1rem; border-radius: 12px; }
     .nt-total-banner .val { font-size: 1.55rem; }
+    .nt-cumulative-banner { padding: 1rem 1.1rem; border-radius: 14px; }
+    .nt-cum-val { font-size: 2.2rem; }
+    .nt-cumulative-side { width: 100%; text-align: left; display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
     .form-label.nt { font-size: .78rem; white-space: normal; }
     .nt-card .nt-body .form-control,
     .nt-card .nt-body .form-select {

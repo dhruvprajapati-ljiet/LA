@@ -1,4 +1,5 @@
 {% extends 'core/exam_portal_base.html' %}
+{% load credit_tags %}
 {% block title %}{% if analytics_mode == 'supervision' %}Supervision credits{% else %}Paper-check credits{% endif %} — {{ user.username }}{% endblock %}
 {% block content %}
 {% with mode=analytics_mode|default:'paper' %}
@@ -92,7 +93,7 @@
     <div class="col-6 col-lg-3">
         <div class="card duty-stat-card" style="border-left:4px solid #10b981;"><div class="card-body py-3">
             <div class="stat-label">Total credit</div>
-            <div class="stat-value" style="color:#059669;">{{ grand_total_credit|floatformat:2 }}</div>
+            <div class="stat-value" style="color:#059669;">{{ grand_total_credit|creditformat }}</div>
         </div></div>
     </div>
     {% else %}
@@ -126,7 +127,7 @@
     <div class="card exam-section-card accent-success mb-4">
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
             <h5 class="mb-0 fw-semibold">All faculty — paper-check credits</h5>
-            <span class="small" style="opacity:.85;">Grand total {{ grand_total_credit|floatformat:2 }}</span>
+            <span class="small" style="opacity:.85;">Grand total {{ grand_total_credit|creditformat }}</span>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -144,7 +145,7 @@
                         <tr {% if selected_faculty and selected_faculty.pk == s.faculty.pk %}class="table-primary"{% endif %}>
                             <td class="fac-short" title="{{ s.faculty.full_name }}">{{ s.faculty.short_name }}</td>
                             <td>{% if s.faculty.department %}{{ s.faculty.department.name }}{% else %}—{% endif %}</td>
-                            <td class="text-end fw-bold">{{ s.total_credit|floatformat:2 }}</td>
+                            <td class="text-end fw-bold">{{ s.total_credit|creditformat }}</td>
                             <td class="text-end">{{ s.n_rows }}</td>
                         </tr>
                         {% endfor %}
@@ -162,7 +163,7 @@
         <div class="card exam-section-card mb-4">
             <div class="card-header">
                 <h5 class="mb-0 fw-semibold">{{ selected_faculty.short_name }} — completion detail
-                    <span class="fw-normal small ms-2" style="opacity:.85;">{{ selected_faculty.full_name }} · credit {{ total_credits|floatformat:2 }}</span>
+                    <span class="fw-normal small ms-2" style="opacity:.85;">{{ selected_faculty.full_name }} · credit {{ total_credits|creditformat }}</span>
                 </h5>
             </div>
             <div class="card-body p-0">
@@ -187,8 +188,8 @@
                                 <td>{% if r.duty.exam_date %}{{ r.duty.exam_date|date:"d M Y" }}{% else %}—{% endif %}</td>
                                 <td>{{ r.duty.subject_name|default:"—" }}</td>
                                 <td class="text-end">{{ r.papers_for_faculty_display }}</td>
-                                <td class="text-end">{{ item.credit|floatformat:2 }}</td>
-                                <td class="text-end fw-bold">{{ item.running|floatformat:2 }}</td>
+                                <td class="text-end">{{ item.credit|creditformat }}</td>
+                                <td class="text-end fw-bold">{{ item.running|creditformat }}</td>
                                 <td class="small">{% if r.decided_at %}{{ r.decided_at|date:"d M Y H:i" }}{% else %}—{% endif %}</td>
                             </tr>
                             {% endwith %}

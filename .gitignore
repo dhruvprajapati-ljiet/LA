@@ -31,4 +31,6 @@ backups/
 *.xlsx
 # Official SIF workbook — required at project root for load_sif_sections() (see core/sif_template.py)
 !SIF 2025_9-JUL-25.xlsx
+# Default exam attendance sheet layout for sub-unit downloads
+!core/exam_attendance_default_template.xlsx
 *.pdf

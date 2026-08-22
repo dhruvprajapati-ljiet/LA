@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load credit_tags %}
 {% block title %}NT DR analytics{% endblock %}
 {% block extra_head %}
 {{ block.super }}
@@ -76,20 +77,20 @@
 <div class="nt-an-kpis">
     <div class="nt-an-kpi kpi-total">
         <span>Total NT credit</span>
-        <strong>{{ grand_total|floatformat:2 }}</strong>
+        <strong>{{ grand_total|creditformat }}</strong>
         <em>{{ start|date:"d M" }} – {{ end|date:"d M Y" }}</em>
     </div>
     <div class="nt-an-kpi kpi-fac">
         <span>Faculty part</span>
-        <strong>{{ faculty_part|floatformat:2 }}</strong>
+        <strong>{{ faculty_part|creditformat }}</strong>
     </div>
     <div class="nt-an-kpi kpi-hod">
         <span>HOD net</span>
-        <strong>{{ hod_part|floatformat:2 }}</strong>
+        <strong>{{ hod_part|creditformat }}</strong>
     </div>
     <div class="nt-an-kpi kpi-plus">
         <span>HOD name +</span>
-        <strong>{{ grand_attr|floatformat:2 }}</strong>
+        <strong>{{ grand_attr|creditformat }}</strong>
     </div>
     <div class="nt-an-kpi kpi-days">
         <span>Days with data</span>
@@ -106,7 +107,7 @@
             <div class="nt-an-cat theme-{{ c.theme }}">
                 <div class="nt-an-cat-top">
                     <span>{{ c.label }}</span>
-                    <b>{{ c.value|floatformat:2 }}</b>
+                    <b>{{ c.value|creditformat }}</b>
                 </div>
                 <div class="nt-an-track"><i style="width: {{ c.pct }}%;"></i></div>
             </div>
@@ -147,12 +148,12 @@
                         </td>
                         {% if not department %}<td>{% if r.department %}{{ r.department.name }}{% endif %}</td>{% endif %}
                         <td>{{ r.days }}</td>
-                        <td>{{ r.faculty_credit|floatformat:2 }}</td>
-                        <td>{{ r.hod_credit|floatformat:2 }}</td>
-                        <td class="text-success fw-bold">{% if r.hod_attributed_plus %}{{ r.hod_attributed_plus|floatformat:2 }}{% else %}0.00{% endif %}</td>
+                        <td>{{ r.faculty_credit|creditformat }}</td>
+                        <td>{{ r.hod_credit|creditformat }}</td>
+                        <td class="text-success fw-bold">{% if r.hod_attributed_plus %}{{ r.hod_attributed_plus|creditformat }}{% else %}0.0000{% endif %}</td>
                         <td>
                             <div class="nt-an-mini">
-                                <b>{{ r.total|floatformat:2 }}</b>
+                                <b>{{ r.total|creditformat }}</b>
                                 <div class="nt-an-track"><i style="width: {{ r.pct }}%;"></i></div>
                             </div>
                         </td>
@@ -176,15 +177,15 @@
                     </div>
                     <div class="nt-fac-total">
                         <span class="nt-fac-total-lbl">Total NT</span>
-                        <span class="nt-fac-total-val">{{ r.total|floatformat:2 }}</span>
+                        <span class="nt-fac-total-val">{{ r.total|creditformat }}</span>
                     </div>
                 </div>
                 <div class="nt-an-track mb-2"><i style="width: {{ r.pct }}%;"></i></div>
                 <div class="nt-credit-grid">
                     <span class="nt-chip">Days <b>{{ r.days }}</b></span>
-                    <span class="nt-chip">Faculty <b>{{ r.faculty_credit|floatformat:2 }}</b></span>
-                    <span class="nt-chip">HOD <b>{{ r.hod_credit|floatformat:2 }}</b></span>
-                    {% if r.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ r.hod_attributed_plus|floatformat:2 }}</span>{% endif %}
+                    <span class="nt-chip">Faculty <b>{{ r.faculty_credit|creditformat }}</b></span>
+                    <span class="nt-chip">HOD <b>{{ r.hod_credit|creditformat }}</b></span>
+                    {% if r.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ r.hod_attributed_plus|creditformat }}</span>{% endif %}
                 </div>
                 <a class="btn btn-outline-primary w-100 mt-2 fw-bold" href="?faculty_id={{ r.faculty.pk }}&from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}{% if scope.selected_department_id %}&department_id={{ scope.selected_department_id }}{% endif %}">Open this faculty</a>
             </article>
@@ -215,18 +216,18 @@
                 </span>
                 {% endif %}
                 <span class="nt-credit-grid">
-                    <span class="nt-chip nt-chip-load{% if r.bd.load %} is-on{% endif %}">Load <b>{{ r.bd.load|floatformat:2 }}</b></span>
-                    <span class="nt-chip nt-chip-parent{% if r.bd.parent %} is-on{% endif %}">Parent <b>{{ r.bd.parent|floatformat:2 }}</b></span>
-                    <span class="nt-chip nt-chip-follow{% if r.bd.followup %} is-on{% endif %}">Follow <b>{{ r.bd.followup|floatformat:2 }}</b></span>
-                    <span class="nt-chip nt-chip-sif{% if r.bd.sif %} is-on{% endif %}">SIF <b>{{ r.bd.sif|floatformat:2 }}</b></span>
-                    <span class="nt-chip nt-chip-ewh{% if r.bd.ewh %} is-on{% endif %}">Extra <b>{{ r.bd.ewh|floatformat:2 }}</b></span>
-                    <span class="nt-chip nt-chip-aoa{% if r.bd.aoa %} is-on{% endif %}">Other <b>{{ r.bd.aoa|floatformat:2 }}</b></span>
-                    <span class="nt-chip nt-chip-hod{% if r.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ r.bd.hod_credit|floatformat:2 }}</b></span>
-                    {% if r.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ r.hod_attributed_plus|floatformat:2 }}</span>{% endif %}
+                    <span class="nt-chip nt-chip-load{% if r.bd.load %} is-on{% endif %}">Load <b>{{ r.bd.load|creditformat }}</b></span>
+                    <span class="nt-chip nt-chip-parent{% if r.bd.parent %} is-on{% endif %}">Parent <b>{{ r.bd.parent|creditformat }}</b></span>
+                    <span class="nt-chip nt-chip-follow{% if r.bd.followup %} is-on{% endif %}">Follow <b>{{ r.bd.followup|creditformat }}</b></span>
+                    <span class="nt-chip nt-chip-sif{% if r.bd.sif %} is-on{% endif %}">SIF <b>{{ r.bd.sif|creditformat }}</b></span>
+                    <span class="nt-chip nt-chip-ewh{% if r.bd.ewh %} is-on{% endif %}">Extra <b>{{ r.bd.ewh|creditformat }}</b></span>
+                    <span class="nt-chip nt-chip-aoa{% if r.bd.aoa %} is-on{% endif %}">Other <b>{{ r.bd.aoa|creditformat }}</b></span>
+                    <span class="nt-chip nt-chip-hod{% if r.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ r.bd.hod_credit|creditformat }}</b></span>
+                    {% if r.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ r.hod_attributed_plus|creditformat }}</span>{% endif %}
                 </span>
                 <span class="nt-fac-total">
                     <span class="nt-fac-total-lbl">Total</span>
-                    <span class="nt-fac-total-val">{{ r.total_with_hod|floatformat:2 }}</span>
+                    <span class="nt-fac-total-val">{{ r.total_with_hod|creditformat }}</span>
                 </span>
                 <span class="nt-fac-arrow"><i class="fas fa-chevron-down"></i></span>
             </button>
@@ -237,7 +238,7 @@
                     <section class="nt-sec-card theme-{{ sec.theme|default:'parent' }}">
                         <header>
                             <h3>{{ sec.title }}</h3>
-                            {% if sec.credit %}<span>{{ sec.credit|floatformat:2 }} cr</span>{% endif %}
+                            {% if sec.credit %}<span>{{ sec.credit|creditformat }} cr</span>{% endif %}
                         </header>
                         {% if sec.rows %}
                         <div class="nt-kv">

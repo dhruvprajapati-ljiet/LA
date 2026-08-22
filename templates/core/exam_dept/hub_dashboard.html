@@ -1,4 +1,5 @@
 {% extends 'core/exam_portal_base.html' %}
+{% load credit_tags %}
 {% block title %}Supervision hub — {{ user.username }}{% endblock %}
 {% block content %}
 <div class="exam-portal-hero mb-4 align-items-start">
@@ -106,7 +107,7 @@
                         <td class="small">{% if r.faculty.department %}{{ r.faculty.department.name }}{% else %}—{% endif %}</td>
                         <td><span class="badge text-bg-warning text-dark">{{ r.duty.phase.name }}</span></td>
                         <td class="fw-semibold">{{ r.duty.subject_name }}</td>
-                        <td class="text-end fw-semibold text-success">{{ item.credit|floatformat:2 }}</td>
+                        <td class="text-end fw-semibold text-success">{{ item.credit|creditformat }}</td>
                         <td class="text-end text-nowrap">
                             <form method="post" action="{% url 'core:paper_setting_completion_approve' r.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-success">Accept</button></form>
                             <form method="post" action="{% url 'core:paper_setting_completion_dismiss' r.pk %}" class="d-inline" onsubmit="return confirm('Dismiss?');">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Dismiss</button></form>

@@ -1,3 +1,4 @@
+{% load credit_tags %}
 <div class="nt-expand-panel d-none" id="nt-detail-{{ forloop.counter }}">
     <div class="nt-expand-head">
         <div>
@@ -6,9 +7,9 @@
         </div>
         <div class="nt-expand-head-badges">
             {% if row.hod_attributed_plus and row.hod_attributed_plus > 0 %}
-            <span class="nt-chip nt-chip-plus is-on">HOD name +{{ row.hod_attributed_plus|floatformat:2 }}</span>
+            <span class="nt-chip nt-chip-plus is-on">HOD name +{{ row.hod_attributed_plus|creditformat }}</span>
             {% endif %}
-            <span class="nt-chip nt-chip-total is-on">Total {{ row.bd.total|floatformat:2 }}</span>
+            <span class="nt-chip nt-chip-total is-on">Total {{ row.bd.total|creditformat }}</span>
         </div>
     </div>
     {% if row.detail_sections %}
@@ -17,7 +18,7 @@
         <section class="nt-sec-card theme-{{ sec.theme|default:'parent' }}">
             <header>
                 <h3>{{ sec.title }}</h3>
-                {% if sec.credit %}<span>{{ sec.credit|floatformat:2 }} cr</span>{% endif %}
+                {% if sec.credit %}<span>{{ sec.credit|creditformat }} cr</span>{% endif %}
             </header>
             {% if sec.rows %}
             <div class="nt-kv">
@@ -34,12 +35,12 @@
         {% endfor %}
     </div>
     <div class="nt-expand-totals">
-        <span>Faculty <strong>{{ row.bd.faculty_credit|floatformat:2 }}</strong></span>
-        <span>HOD net <strong>{{ row.bd.hod_credit|floatformat:2 }}</strong></span>
+        <span>Faculty <strong>{{ row.bd.faculty_credit|creditformat }}</strong></span>
+        <span>HOD net <strong>{{ row.bd.hod_credit|creditformat }}</strong></span>
         {% if row.hod_attributed_plus and row.hod_attributed_plus > 0 %}
-        <span>HOD name + <strong>{{ row.hod_attributed_plus|floatformat:2 }}</strong></span>
+        <span>HOD name + <strong>{{ row.hod_attributed_plus|creditformat }}</strong></span>
         {% endif %}
-        <span class="nt-grand">Total NT <strong>{{ row.bd.total|floatformat:2 }}</strong></span>
+        <span class="nt-grand">Total NT <strong>{{ row.bd.total|creditformat }}</strong></span>
     </div>
     {% else %}
     <p class="nt-empty-detail">No data entered for this date.</p>

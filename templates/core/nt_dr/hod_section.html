@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load credit_tags %}
 {% block title %}HOD section — {{ faculty.short_name }}{% endblock %}
 {% block extra_head %}
 {{ block.super }}
@@ -20,16 +21,16 @@
 <div class="nt-total-banner">
     <div>
         <div class="small text-uppercase fw-semibold" style="letter-spacing:.08em;opacity:.8;">Total NT after HOD</div>
-        <div class="val">{{ bd.total|floatformat:2 }} <span style="font-size:1rem;opacity:.85;">cr</span></div>
+        <div class="val">{{ bd.total|creditformat }} <span style="font-size:1rem;opacity:.85;">cr</span></div>
     </div>
-    <div class="small">Faculty {{ bd.faculty_credit|floatformat:2 }} · HOD net {{ bd.hod_credit|floatformat:2 }}</div>
+    <div class="small">Faculty {{ bd.faculty_credit|creditformat }} · HOD net {{ bd.hod_credit|creditformat }}</div>
 </div>
 
 <div class="nt-card">
     <div class="nt-head"><span>Faculty work already entered</span></div>
     <div class="nt-body small">
-        Load {{ bd.load|floatformat:2 }} · Parent {{ bd.parent|floatformat:2 }} · Follow up {{ bd.followup|floatformat:2 }}
-        · SIF {{ bd.sif|floatformat:2 }} · Extra hrs {{ bd.ewh|floatformat:2 }} · Other {{ bd.aoa|floatformat:2 }}
+        Load {{ bd.load|creditformat }} · Parent {{ bd.parent|creditformat }} · Follow up {{ bd.followup|creditformat }}
+        · SIF {{ bd.sif|creditformat }} · Extra hrs {{ bd.ewh|creditformat }} · Other {{ bd.aoa|creditformat }}
     </div>
 </div>
 

@@ -1,4 +1,5 @@
 {% extends 'core/exam_portal_base.html' %}
+{% load credit_tags %}
 {% block title %}Supervision — {{ user.username }}{% endblock %}
 {% block content %}
 <div class="exam-portal-hero mb-4 align-items-start">
@@ -127,7 +128,7 @@
                     {% for r in paper_credit_by_faculty %}
                     <tr>
                         <td title="{{ r.faculty.full_name }}">{{ r.faculty.short_name }}</td>
-                        <td class="text-end fw-semibold">{{ r.credits|floatformat:2 }}</td>
+                        <td class="text-end fw-semibold">{{ r.credits|creditformat }}</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -154,7 +155,7 @@
                         <td><span class="badge text-bg-warning text-dark">{{ r.duty.phase.name }}</span></td>
                         <td class="fw-semibold">{{ r.duty.subject_name }}</td>
                         <td class="small">{% if r.duty.deadline_date %}{{ r.duty.deadline_date|date:"M j, Y" }}{% else %}—{% endif %}</td>
-                        <td class="text-end fw-semibold text-success">{{ item.credit|floatformat:2 }}</td>
+                        <td class="text-end fw-semibold text-success">{{ item.credit|creditformat }}</td>
                         <td class="text-end text-nowrap">
                             <form method="post" action="{% url 'core:paper_setting_completion_approve' r.pk %}" class="d-inline">{% csrf_token %}<button type="submit" class="btn btn-sm btn-success">Accept</button></form>
                             <form method="post" action="{% url 'core:paper_setting_completion_dismiss' r.pk %}" class="d-inline" onsubmit="return confirm('Dismiss?');">{% csrf_token %}<button type="submit" class="btn btn-sm btn-outline-secondary">Dismiss</button></form>
@@ -186,7 +187,7 @@
                         <td>{{ r.duty.phase.name }}</td>
                         <td>{{ r.duty.subject_name }}</td>
                         <td class="small">{% if r.decided_at %}{{ r.decided_at|date:"M j, Y H:i" }}{% else %}—{% endif %}</td>
-                        <td class="text-end fw-semibold">{{ item.credit|floatformat:2 }}</td>
+                        <td class="text-end fw-semibold">{{ item.credit|creditformat }}</td>
                     </tr>
                     {% endwith %}
                     {% endfor %}
@@ -214,7 +215,7 @@
                         <td>{{ r.duty.phase.name }}</td>
                         <td>{{ r.duty.subject_name }}</td>
                         <td>{% if r.status == 'approved' %}<span class="badge text-bg-success">Approved</span>{% else %}<span class="badge text-bg-secondary">Dismissed</span>{% endif %}</td>
-                        <td class="text-end">{% if item.credit is not None %}{{ item.credit|floatformat:2 }}{% else %}—{% endif %}</td>
+                        <td class="text-end">{% if item.credit is not None %}{{ item.credit|creditformat }}{% else %}—{% endif %}</td>
                         <td class="small">{{ r.decided_at|date:"M j, Y" }}</td>
                     </tr>
                     {% endwith %}

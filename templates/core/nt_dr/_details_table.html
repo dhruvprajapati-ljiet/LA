@@ -1,3 +1,4 @@
+{% load credit_tags %}
 {% if not dates %}
 <div class="alert alert-warning">HOD has not set the Non-teaching DR period yet.</div>
 {% else %}
@@ -44,25 +45,25 @@
             <span class="nt-fac-meta">
                 <span class="nt-ini">{{ row.faculty.short_name }}</span>
                 {% if row.hod_attributed_plus and row.hod_attributed_plus > 0 %}
-                <span class="nt-chip nt-chip-plus">HOD +{{ row.hod_attributed_plus|floatformat:2 }}</span>
+                <span class="nt-chip nt-chip-plus">HOD +{{ row.hod_attributed_plus|creditformat }}</span>
                 {% endif %}
             </span>
         </span>
         <span class="nt-credit-grid">
-            <span class="nt-chip nt-chip-load{% if row.bd.load %} is-on{% endif %}">Load <b>{{ row.bd.load|default:0|floatformat:2 }}</b></span>
-            <span class="nt-chip nt-chip-parent{% if row.bd.parent %} is-on{% endif %}">Parent <b>{{ row.bd.parent|default:0|floatformat:2 }}</b></span>
-            <span class="nt-chip nt-chip-follow{% if row.bd.followup %} is-on{% endif %}">Follow up <b>{{ row.bd.followup|default:0|floatformat:2 }}</b></span>
-            <span class="nt-chip nt-chip-sif{% if row.bd.sif %} is-on{% endif %}">SIF / SIP <b>{{ row.bd.sif|default:0|floatformat:2 }}</b></span>
-            <span class="nt-chip nt-chip-ewh{% if row.bd.ewh %} is-on{% endif %}">Extra hrs <b>{{ row.bd.ewh|default:0|floatformat:2 }}</b></span>
-            <span class="nt-chip nt-chip-aoa{% if row.bd.aoa %} is-on{% endif %}">Other act. <b>{{ row.bd.aoa|default:0|floatformat:2 }}</b></span>
-            <span class="nt-chip nt-chip-hod{% if row.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ row.bd.hod_credit|default:0|floatformat:2 }}</b></span>
+            <span class="nt-chip nt-chip-load{% if row.bd.load %} is-on{% endif %}">Load <b>{{ row.bd.load|default:0|creditformat }}</b></span>
+            <span class="nt-chip nt-chip-parent{% if row.bd.parent %} is-on{% endif %}">Parent <b>{{ row.bd.parent|default:0|creditformat }}</b></span>
+            <span class="nt-chip nt-chip-follow{% if row.bd.followup %} is-on{% endif %}">Follow up <b>{{ row.bd.followup|default:0|creditformat }}</b></span>
+            <span class="nt-chip nt-chip-sif{% if row.bd.sif %} is-on{% endif %}">SIF / SIP <b>{{ row.bd.sif|default:0|creditformat }}</b></span>
+            <span class="nt-chip nt-chip-ewh{% if row.bd.ewh %} is-on{% endif %}">Extra hrs <b>{{ row.bd.ewh|default:0|creditformat }}</b></span>
+            <span class="nt-chip nt-chip-aoa{% if row.bd.aoa %} is-on{% endif %}">Other act. <b>{{ row.bd.aoa|default:0|creditformat }}</b></span>
+            <span class="nt-chip nt-chip-hod{% if row.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ row.bd.hod_credit|default:0|creditformat }}</b></span>
             {% if row.entry and row.entry.hod_leave_taken %}
             <span class="nt-chip nt-chip-leave is-on">Leave <b>{{ row.entry.hod_leave_taken }}{% if row.entry.hod_leave_credit %} ({{ row.entry.hod_leave_credit }}){% endif %}</b></span>
             {% endif %}
         </span>
         <span class="nt-fac-total">
             <span class="nt-fac-total-lbl">Total NT</span>
-            <span class="nt-fac-total-val">{{ row.total_with_hod|floatformat:2 }}</span>
+            <span class="nt-fac-total-val">{{ row.total_with_hod|creditformat }}</span>
         </span>
         <span class="nt-fac-arrow"><i class="fas fa-chevron-down"></i></span>
     </button>

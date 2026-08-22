@@ -21,7 +21,9 @@ from core.paper_setting_credits import (
     resolve_exam_remuneration,
 )
 
-_QUANT = Decimal('0.0001')
+from core.credit_display import CREDIT_QUANT
+
+_QUANT = CREDIT_QUANT
 
 
 def piecewise_paper_credit_component(n_papers: int, low_rate: Decimal) -> Decimal:
@@ -65,36 +67,61 @@ def is_t4_see_paper_check_bucket(phase_name: str) -> bool:
     return eval_credit_column_for_phase(phase_name or '') == 24
 
 
+def paper_check_low_rate_for_phase(phase_name: str) -> Decimal:
+    """
+    Theory subjects (Excel Test Eval Credit):
+    - T1–T3: 25 marks → low_rate 1.5
+    - T4 / SEE: 50 marks → low_rate 2.5
+    """
+    return Decimal('2.5') if is_t4_see_paper_check_bucket(phase_name) else Decimal('1.5')
+
+
+def paper_check_practical_rates_for_phase(phase_name: str) -> tuple[Decimal, Decimal]:
+    """
+    Practical subjects: separate online + offline piecewise rates.
+    Returns (online_rate, offline_rate).
+    T1–T3: 0.81 online + 0.96 offline; T4/SEE: 1.125 + 1.75.
+    """
+    if is_t4_see_paper_check_bucket(phase_name):
+        return Decimal('1.125'), Decimal('1.75')
+    return Decimal('0.81'), Decimal('0.96')
+
+
 def paper_check_credit_total_for_subject(
     n_papers: int,
     *,
     phase_name: str,
-    is_practical: bool,
+    is_practical: bool = False,
+    n_offline: int | None = None,
+    n_online: int | None = None,
 ) -> Decimal:
     """
-    Institute paper-checking credit for n evaluated papers (one duty / one approval).
-    T1–T3 vs T4/SEE from phase name; theory vs practical uses the published piecewise rules.
+    Credit for evaluated papers.
+
+    Theory: single piecewise with phase low_rate (25-mark T1–T3 / 50-mark T4–SEE).
+    Practical: offline piecewise + online piecewise (separate counts):
+      IF(n<=60, rate*n/30, (rate*2)+((n-60)*rate/30)*2) for each, then add.
     """
+    if is_practical:
+        on_r, off_r = paper_check_practical_rates_for_phase(phase_name)
+        off_n = int(n_offline if n_offline is not None else n_papers)
+        on_n = int(n_online if n_online is not None else n_papers)
+        if off_n <= 0 and on_n <= 0:
+            return Decimal('0')
+        return (
+            piecewise_paper_credit_component(off_n, off_r)
+            + piecewise_paper_credit_component(on_n, on_r)
+        ).quantize(_QUANT)
     n = int(n_papers)
     if n <= 0:
         return Decimal('0')
-    t4 = is_t4_see_paper_check_bucket(phase_name)
-    if not is_practical:
-        lr = Decimal('2.5') if t4 else Decimal('1.5')
-        return piecewise_paper_credit_component(n, lr)
-    if t4:
-        on_r = Decimal('1.125')
-        off_r = Decimal('1.75')
-    else:
-        on_r = Decimal('0.81')
-        off_r = Decimal('0.96')
-    return (
-        piecewise_paper_credit_component(n, on_r)
-        + piecewise_paper_credit_component(n, off_r)
-    ).quantize(_QUANT)
+    return piecewise_paper_credit_component(n, paper_check_low_rate_for_phase(phase_name))
 
 
-def paper_count_for_completion(req: PaperCheckingCompletionRequest) -> int:
+def allocated_paper_count_for_completion(req: PaperCheckingCompletionRequest) -> int:
+    """Allocated papers on the duty row (before faculty submits actual counts)."""
+    if hasattr(req, 'allocated_paper_count'):
+        return req.allocated_paper_count()
     sh = PaperCheckingAdjustedShare.objects.filter(
         duty_id=req.duty_id, faculty_id=req.faculty_id
     ).first()
@@ -103,28 +130,71 @@ def paper_count_for_completion(req: PaperCheckingCompletionRequest) -> int:
     return req.duty.total_students
 
 
-def credit_for_completion_request(req: PaperCheckingCompletionRequest) -> Decimal:
+def paper_count_for_completion(req: PaperCheckingCompletionRequest) -> int:
+    """Primary paper count for display / remuneration fallback."""
+    counts = completion_paper_counts(req)
+    if counts['is_practical']:
+        return max(counts['offline'], counts['online'])
+    return counts['theory']
+
+
+def completion_paper_counts(req: PaperCheckingCompletionRequest) -> dict:
+    """
+    Actual evaluated counts from faculty submission, else allocated fallback.
+    Keys: is_practical, theory, offline, online.
+    """
     duty = req.duty
-    papers = paper_count_for_completion(req)
-    if papers <= 0:
-        return Decimal('0')
-    rule = get_subject_credit(duty.phase_id, duty.subject_name)
-    if rule:
-        ph = duty.phase.name if duty.phase else ''
+    is_practical = subject_is_practical_for_duty(duty)
+    allocated = allocated_paper_count_for_completion(req)
+    if is_practical:
+        if req.papers_offline is not None or req.papers_online is not None:
+            offline = int(req.papers_offline or 0)
+            online = int(req.papers_online or 0)
+        else:
+            offline = online = allocated
+        return {
+            'is_practical': True,
+            'theory': max(offline, online),
+            'offline': offline,
+            'online': online,
+        }
+    checked = req.papers_checked if req.papers_checked is not None else allocated
+    return {
+        'is_practical': False,
+        'theory': int(checked),
+        'offline': 0,
+        'online': 0,
+    }
+
+
+def subject_is_practical_for_duty(duty) -> bool:
+    """True when this phase+subject was marked Practical in the subject type table."""
+    rule = get_subject_credit(duty.phase_id, duty.subject_name or '')
+    return bool(rule and rule.is_practical)
+
+
+def credit_for_completion_request(req: PaperCheckingCompletionRequest) -> Decimal:
+    """Credit from faculty-submitted actual paper counts."""
+    duty = req.duty
+    counts = completion_paper_counts(req)
+    ph = duty.phase.name if duty.phase else ''
+    if counts['is_practical']:
+        if counts['offline'] <= 0 and counts['online'] <= 0:
+            return Decimal('0')
         return paper_check_credit_total_for_subject(
-            papers,
+            0,
             phase_name=ph,
-            is_practical=bool(rule.is_practical),
+            is_practical=True,
+            n_offline=counts['offline'],
+            n_online=counts['online'],
         )
-    fac = req.faculty
-    bucket = paper_setting_phase_bucket(duty.phase.name if duty.phase else '')
-    per_paper = resolve_exam_credit(
-        fac.department_id if fac else None,
-        DepartmentExamCreditRule.TASK_PAPER_CHECKING,
-        bucket,
-        duty.subject_name or '',
+    if counts['theory'] <= 0:
+        return Decimal('0')
+    return paper_check_credit_total_for_subject(
+        counts['theory'],
+        phase_name=ph,
+        is_practical=False,
     )
-    return Decimal(papers) * per_paper
 
 
 def remuneration_for_completion_request(req: PaperCheckingCompletionRequest) -> Decimal:
@@ -161,7 +231,7 @@ def dr_activity_line_for_completion(req: PaperCheckingCompletionRequest) -> str:
     """Not-defined-LJU activity column (block - subject - phase - papers)."""
     duty = req.duty
     fac = req.faculty
-    papers = paper_count_for_completion(req)
+    counts = completion_paper_counts(req)
     block = '-'
     allocs = list(duty.allocations.all())
     for a in allocs:
@@ -172,15 +242,18 @@ def dr_activity_line_for_completion(req: PaperCheckingCompletionRequest) -> str:
         block = (allocs[0].block_range or '-').strip() or '-'
     ph = duty.phase.name if duty.phase else ''
     sub = (duty.subject_name or '').strip() or '-'
-    rule = get_subject_credit(duty.phase_id, duty.subject_name)
-    if rule and rule.is_practical:
-        return (
-            f'{block} - {sub} - {ph} - {papers} papers (practical: piecewise online+offline, same count)'
-        )
-    if rule:
-        return f'{block} - {sub} - {ph} - {papers} papers evaluated'
     cr = credit_for_completion_request(req)
-    return f'{block} - {sub} - {ph} - {papers} papers evaluated (fallback rate → {cr} cr)'
+    if counts['is_practical']:
+        papers_txt = f"{counts['offline']} off / {counts['online']} on"
+        on_r, off_r = paper_check_practical_rates_for_phase(ph)
+        kind = f'practical offline {off_r}+online {on_r}'
+    elif is_t4_see_paper_check_bucket(ph):
+        papers_txt = str(counts['theory'])
+        kind = 'theory 50 marks (T4/SEE)'
+    else:
+        papers_txt = str(counts['theory'])
+        kind = 'theory 25 marks (T1–T3)'
+    return f'{block} - {sub} - {ph} - {papers_txt} papers evaluated ({kind} → {cr} cr)'
 
 
 def paper_eval_approved_by_faculty_date(

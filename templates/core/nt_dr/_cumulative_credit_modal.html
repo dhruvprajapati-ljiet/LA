@@ -1,0 +1,107 @@
+{% load credit_tags %}
+<div class="modal fade" id="ntCumulativeModal" tabindex="-1" aria-labelledby="ntCumulativeModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-xl modal-dialog-centered">
+        <div class="modal-content" style="border-radius:16px;overflow:hidden;">
+            <div class="modal-header border-0 pb-0" style="background:linear-gradient(135deg,#4c1d95,#7c3aed);color:#fff;">
+                <div>
+                    <h5 class="modal-title fw-bold" id="ntCumulativeModalLabel">Cumulative NT credit breakdown</h5>
+                    <p class="small mb-0 opacity-75">
+                        {{ cumulative.from_date|date:"d M Y" }} – {{ cumulative.through_date|date:"d M Y" }}
+                        · {{ cumulative.day_count }} day{{ cumulative.day_count|pluralize }} with credit
+                    </p>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="nt-cum-modal-summary px-3 py-3">
+                    <div class="row g-2 text-center">
+                        <div class="col-4">
+                            <div class="small text-muted text-uppercase fw-bold">Total</div>
+                            <div class="fs-4 fw-bold text-primary">{{ cumulative.cumulative_total|creditformat }}</div>
+                        </div>
+                        <div class="col-4">
+                            <div class="small text-muted text-uppercase fw-bold">Faculty part</div>
+                            <div class="fs-5 fw-bold">{{ cumulative.cumulative_faculty|creditformat }}</div>
+                        </div>
+                        <div class="col-4">
+                            <div class="small text-muted text-uppercase fw-bold">HOD part</div>
+                            <div class="fs-5 fw-bold">{{ cumulative.cumulative_hod|creditformat }}</div>
+                        </div>
+                    </div>
+                </div>
+                {% if cumulative.credit_days %}
+                <div class="px-3 pb-3">
+                    <p class="small text-muted mb-2">Only dates with earned credit are listed. Tap a date for full details.</p>
+                    {% for day in cumulative.credit_days %}
+                    <article class="nt-an-day mb-2">
+                        <button type="button" class="nt-an-day-btn nt-cum-day-btn" aria-expanded="false">
+                            <span class="nt-an-day-date">
+                                <b>{{ day.date|date:"d M Y" }}</b>
+                                <em>{{ day.date|date:"l" }}</em>
+                            </span>
+                            <span class="nt-credit-grid">
+                                {% if day.bd.load %}<span class="nt-chip nt-chip-load is-on">Load <b>{{ day.bd.load|creditformat }}</b></span>{% endif %}
+                                {% if day.bd.parent %}<span class="nt-chip nt-chip-parent is-on">Parent <b>{{ day.bd.parent|creditformat }}</b></span>{% endif %}
+                                {% if day.bd.followup %}<span class="nt-chip nt-chip-follow is-on">Follow <b>{{ day.bd.followup|creditformat }}</b></span>{% endif %}
+                                {% if day.bd.sif %}<span class="nt-chip nt-chip-sif is-on">SIF <b>{{ day.bd.sif|creditformat }}</b></span>{% endif %}
+                                {% if day.bd.ewh %}<span class="nt-chip nt-chip-ewh is-on">Extra <b>{{ day.bd.ewh|creditformat }}</b></span>{% endif %}
+                                {% if day.bd.aoa %}<span class="nt-chip nt-chip-aoa is-on">Other <b>{{ day.bd.aoa|creditformat }}</b></span>{% endif %}
+                                {% if day.bd.hod_credit %}<span class="nt-chip nt-chip-hod is-on">HOD <b>{{ day.bd.hod_credit|creditformat }}</b></span>{% endif %}
+                                {% if day.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ day.hod_attributed_plus|creditformat }}</span>{% endif %}
+                            </span>
+                            <span class="nt-fac-total">
+                                <span class="nt-fac-total-lbl">Day total</span>
+                                <span class="nt-fac-total-val">{{ day.total_with_hod|creditformat }}</span>
+                            </span>
+                            <span class="nt-fac-arrow"><i class="fas fa-chevron-down"></i></span>
+                        </button>
+                        <div class="nt-expand-panel d-none">
+                            {% if day.detail_sections %}
+                            <div class="nt-sec-grid">
+                                {% for sec in day.detail_sections %}
+                                <section class="nt-sec-card theme-{{ sec.theme|default:'parent' }}">
+                                    <header>
+                                        <h3>{{ sec.title }}</h3>
+                                        {% if sec.credit %}<span>{{ sec.credit|creditformat }} cr</span>{% endif %}
+                                    </header>
+                                    {% if sec.rows %}
+                                    <div class="nt-kv">
+                                        {% for label, val, cr in sec.rows %}
+                                        <div class="nt-kv-row">
+                                            <div class="nt-kv-label">{{ label }}</div>
+                                            <div class="nt-kv-val">{{ val|default:"—" }}</div>
+                                            <div class="nt-kv-cr">{% if cr %}{{ cr }}{% endif %}</div>
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                    {% endif %}
+                                </section>
+                                {% endfor %}
+                            </div>
+                            <div class="nt-expand-totals">
+                                <span>Faculty <strong>{{ day.bd.faculty_credit|creditformat }}</strong></span>
+                                <span>HOD net <strong>{{ day.bd.hod_credit|creditformat }}</strong></span>
+                                {% if day.hod_attributed_plus %}
+                                <span>HOD name + <strong>{{ day.hod_attributed_plus|creditformat }}</strong></span>
+                                {% endif %}
+                                <span class="nt-grand">Day total <strong>{{ day.total_with_hod|creditformat }}</strong></span>
+                            </div>
+                            {% else %}
+                            <p class="nt-empty-detail mb-0">HOD name credit only on this date.</p>
+                            {% endif %}
+                        </div>
+                    </article>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="p-4 text-center text-muted">
+                    <i class="fas fa-info-circle me-1"></i>No NT credits recorded from {{ cumulative.from_date|date:"d M Y" }} through {{ cumulative.through_date|date:"d M Y" }} yet.
+                </div>
+                {% endif %}
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn btn-secondary rounded-pill" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>

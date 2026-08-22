@@ -26,6 +26,56 @@
         {% if duties %}
         <form method="post" class="row g-3" id="proxyAdjustForm">
             {% csrf_token %}
+
+            {% if kind == 'checking' %}
+            <div class="col-12 col-md-6 col-lg-3">
+                <label class="form-label" for="proxyDate"><span class="proxy-step">1</span>Select date</label>
+                <select id="proxyDate" class="form-select form-select-app" required>
+                    <option value="">— Select date —</option>
+                    {% for dt in duty_dates %}
+                    <option value="{{ dt|date:'Y-m-d' }}">{{ dt|date:"l, d M Y" }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-6 col-lg-3">
+                <label class="form-label" for="proxyFromFaculty"><span class="proxy-step">2</span>Faculty name</label>
+                <select id="proxyFromFaculty" class="form-select form-select-app" required disabled>
+                    <option value="">— Select a date first —</option>
+                </select>
+            </div>
+            <div class="col-12 col-lg-6">
+                <label class="form-label" for="proxyBlock"><span class="proxy-step">3</span>Block assigned to them</label>
+                <select id="proxyBlock" class="form-select form-select-app" required disabled>
+                    <option value="">— Select faculty first —</option>
+                </select>
+                <input type="hidden" name="duty_id" id="proxyDutyId">
+                <input type="hidden" name="allocation_id" id="proxyAllocationId">
+                <input type="hidden" name="block" id="proxyBlockValue">
+                <p class="small text-secondary mt-2 mb-0" id="proxyDutyHint">Choose date and faculty to see their individual blocks.</p>
+            </div>
+            <div class="col-12 col-md-4 col-lg-3">
+                <label class="form-label" for="proxyPaperCount"><span class="proxy-step">4</span>No. of papers (this block)</label>
+                <input type="number" min="1" class="form-control form-control-app" name="paper_count" id="proxyPaperCount" required disabled placeholder="e.g. 25">
+                <p class="small text-secondary mt-2 mb-0" id="proxyPaperHint">Cannot exceed the duty paper total.</p>
+            </div>
+            <div class="col-12 col-md-8 col-lg-5">
+                <label class="form-label" for="proxyToFaculty"><span class="proxy-step">5</span>Proxy to</label>
+                <select name="to_faculty_id" id="proxyToFaculty" class="form-select form-select-app" required disabled>
+                    <option value="">— Select faculty —</option>
+                    {% for f in global_faculty %}
+                    <option value="{{ f.pk }}">{{ f.full_name }} ({{ f.short_name }}) — {{ f.department.name }}</option>
+                    {% endfor %}
+                    <option value="others">Others — type the name</option>
+                </select>
+            </div>
+            <div class="col-12 col-lg-4 d-none" id="otherNameWrap">
+                <label class="form-label" for="otherFacultyName">Faculty name (Others)</label>
+                <input type="text" name="other_faculty_name" id="otherFacultyName" class="form-control form-select-app" maxlength="200" placeholder="Enter full name of the faculty" autocomplete="off">
+            </div>
+            {{ checking_block_options|json_script:"checkingBlockOptionsJson" }}
+            {{ checking_faculties_by_date|json_script:"checkingFacultiesByDateJson" }}
+
+            {% else %}
             <div class="col-12 col-lg-4">
                 <label class="form-label" for="proxyDate"><span class="proxy-step">1</span>Select date</label>
                 <select id="proxyDate" class="form-select form-select-app" required>
@@ -52,12 +102,6 @@
                         </option>
                         {% endif %}
                         {% endfor %}
-                    {% elif kind == 'checking' %}
-                        {% for d in duties %}
-                        <option value="{{ d.pk }}" data-date="{{ d.exam_date|date:'Y-m-d' }}">
-                            {% if d.faculty %}{{ d.faculty.short_name }}{% else %}{{ d.evaluator_short_raw|default:d.faculty_name_raw }}{% endif %} — {{ d.subject_name }} — {{ d.phase.name }} ({{ d.total_students }} papers){% if d.is_proxy %} [proxy]{% endif %}
-                        </option>
-                        {% endfor %}
                     {% else %}
                         {% for d in duties %}
                         <option value="{{ d.pk }}" data-date="{% if d.duty_date %}{{ d.duty_date|date:'Y-m-d' }}{% else %}none{% endif %}">
@@ -83,6 +127,8 @@
                 <input type="text" name="other_faculty_name" id="otherFacultyName" class="form-control form-select-app" maxlength="200" placeholder="Enter full name of the faculty" autocomplete="off">
                 <p class="small text-secondary mt-2 mb-0">If the name already exists in the portal it is matched; otherwise a visiting faculty record is created.</p>
             </div>
+            {% endif %}
+
             <div class="col-12 d-flex flex-wrap gap-2 pt-1">
                 <button type="submit" class="btn btn-primary-app px-4" id="proxySaveBtn" disabled>Save proxy</button>
                 <a href="{% url 'core:dept_exam_proxy_hub' %}" class="btn btn-outline-secondary">Cancel</a>
@@ -111,12 +157,13 @@
                         <th>Original</th>
                         <th>Proxy</th>
                         <th>Subject</th>
+                        {% if kind == 'checking' %}<th>Blocks</th><th>Papers</th>{% endif %}
                         <th>Phase</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for d in duties %}
-                    <tr data-date="{% if kind == 'supervision' %}{{ d.supervision_date|date:'Y-m-d' }}{% elif kind == 'checking' %}{{ d.exam_date|date:'Y-m-d' }}{% elif d.duty_date %}{{ d.duty_date|date:'Y-m-d' }}{% else %}none{% endif %}">
+                    <tr data-date="{% if kind == 'supervision' %}{{ d.supervision_date|date:'Y-m-d' }}{% elif kind == 'checking' %}{{ d.exam_date|date:'Y-m-d' }}{% elif d.duty_date %}{{ d.duty_date|date:'Y-m-d' }}{% else %}none{% endif %}" {% if kind == 'checking' and d.faculty_id %}data-faculty="{{ d.faculty_id }}"{% endif %}>
                         <td>
                             {% if kind == 'supervision' %}{{ d.supervision_date|date:"d M Y" }}
                             {% elif kind == 'checking' %}{{ d.exam_date|date:"d M Y" }}
@@ -134,6 +181,19 @@
                         <td>{% if d.original_faculty %}<span title="{{ d.original_faculty.full_name }}">{{ d.original_faculty.short_name }}</span>{% else %}—{% endif %}</td>
                         <td>{% if d.is_proxy %}<span class="badge text-bg-warning text-dark">Proxy</span>{% else %}—{% endif %}</td>
                         <td>{{ d.subject_name }}</td>
+                        {% if kind == 'checking' %}
+                        <td class="small">
+                            {% for a in d.allocations.all %}
+                                {% if a.block_range %}
+                                <div class="mb-1">
+                                    <span class="fw-bold">{{ a.department_code_raw|default:"DEPT" }}:</span>
+                                    {{ a.block_range }}
+                                </div>
+                                {% endif %}
+                            {% empty %}—{% endfor %}
+                        </td>
+                        <td>{{ d.total_students }}</td>
+                        {% endif %}
                         <td>{{ d.phase.name }}</td>
                     </tr>
                     {% endfor %}
@@ -148,9 +208,8 @@
 {% block extra_js %}
 <script>
 (function () {
+    var kind = "{{ kind|escapejs }}";
     var dateSel = document.getElementById('proxyDate');
-    var dutySel = document.getElementById('proxyDuty');
-    var source = document.getElementById('proxyDutySource');
     var facSel = document.getElementById('proxyToFaculty');
     var wrap = document.getElementById('otherNameWrap');
     var inp = document.getElementById('otherFacultyName');
@@ -158,7 +217,7 @@
     var hint = document.getElementById('proxyDutyHint');
     var tableHint = document.getElementById('proxyTableFilterHint');
     var countEl = document.getElementById('proxyTableCount');
-    if (!dateSel || !dutySel || !source) return;
+    if (!dateSel) return;
 
     function setOther() {
         if (!facSel || !wrap || !inp) return;
@@ -167,6 +226,153 @@
         inp.required = other;
         if (other) inp.focus();
     }
+
+    function filterTable(dateVal, facultyId) {
+        var rows = document.querySelectorAll('#proxyDutyTable tbody tr[data-date]');
+        var visibleRows = 0;
+        rows.forEach(function (row) {
+            var show = !dateVal || row.getAttribute('data-date') === dateVal;
+            if (show && facultyId) {
+                show = row.getAttribute('data-faculty') === String(facultyId);
+            }
+            row.style.display = show ? '' : 'none';
+            if (show) visibleRows += 1;
+        });
+        if (countEl) countEl.textContent = '(' + (dateVal ? visibleRows : rows.length) + ')';
+        if (tableHint) {
+            if (dateVal && facultyId) tableHint.textContent = 'Showing selected faculty duties for this date';
+            else if (dateVal) tableHint.textContent = 'Showing duties for the selected date only';
+            else tableHint.textContent = 'Showing all dates — pick a date above to filter';
+        }
+    }
+
+    if (kind === 'checking') {
+        var fromFac = document.getElementById('proxyFromFaculty');
+        var blockSel = document.getElementById('proxyBlock');
+        var paperInp = document.getElementById('proxyPaperCount');
+        var paperHint = document.getElementById('proxyPaperHint');
+        var dutyIdInp = document.getElementById('proxyDutyId');
+        var allocIdInp = document.getElementById('proxyAllocationId');
+        var blockValInp = document.getElementById('proxyBlockValue');
+        var blocks = [];
+        var facByDate = {};
+        try {
+            blocks = JSON.parse(document.getElementById('checkingBlockOptionsJson').textContent || '[]');
+            facByDate = JSON.parse(document.getElementById('checkingFacultiesByDateJson').textContent || '{}');
+        } catch (e) {}
+
+        function resetBlockFields() {
+            while (blockSel.options.length) blockSel.remove(0);
+            var o = document.createElement('option');
+            o.value = '';
+            o.textContent = fromFac.value ? '— Select block —' : '— Select faculty first —';
+            blockSel.appendChild(o);
+            blockSel.disabled = !fromFac.value;
+            dutyIdInp.value = '';
+            allocIdInp.value = '';
+            blockValInp.value = '';
+            paperInp.value = '';
+            paperInp.disabled = true;
+            paperInp.removeAttribute('max');
+            if (paperHint) paperHint.textContent = 'Cannot exceed the duty paper total.';
+        }
+
+        function fillFaculty() {
+            var dateVal = dateSel.value;
+            while (fromFac.options.length) fromFac.remove(0);
+            var first = document.createElement('option');
+            first.value = '';
+            first.textContent = dateVal ? '— Select faculty —' : '— Select a date first —';
+            fromFac.appendChild(first);
+            var list = facByDate[dateVal] || [];
+            list.forEach(function (f) {
+                var opt = document.createElement('option');
+                opt.value = String(f.id);
+                opt.textContent = f.label;
+                fromFac.appendChild(opt);
+            });
+            fromFac.disabled = !dateVal;
+            fromFac.value = '';
+            resetBlockFields();
+            if (facSel) { facSel.disabled = !dateVal; facSel.value = ''; }
+            if (saveBtn) saveBtn.disabled = true;
+            if (hint) {
+                hint.textContent = dateVal
+                    ? (list.length ? list.length + ' faculty with blocks on this date.' : 'No faculty blocks on this date.')
+                    : 'Choose date and faculty to see their individual blocks.';
+            }
+            filterTable(dateVal, '');
+            setOther();
+        }
+
+        function fillBlocks() {
+            var dateVal = dateSel.value;
+            var fid = fromFac.value;
+            resetBlockFields();
+            if (!dateVal || !fid) {
+                filterTable(dateVal, '');
+                return;
+            }
+            var shown = 0;
+            blocks.forEach(function (b) {
+                if (b.date !== dateVal || String(b.faculty_id) !== String(fid)) return;
+                var opt = document.createElement('option');
+                opt.value = [b.duty_id, b.allocation_id, b.block].join('|');
+                opt.textContent = b.label;
+                opt.setAttribute('data-papers', String(b.papers));
+                blockSel.appendChild(opt);
+                shown += 1;
+            });
+            blockSel.disabled = shown === 0;
+            if (hint) {
+                hint.textContent = shown
+                    ? shown + ' individual block(s) for this faculty.'
+                    : 'No blocks found for this faculty on this date.';
+            }
+            filterTable(dateVal, fid);
+            if (saveBtn) saveBtn.disabled = true;
+        }
+
+        function onBlockChange() {
+            var val = blockSel.value;
+            dutyIdInp.value = '';
+            allocIdInp.value = '';
+            blockValInp.value = '';
+            paperInp.value = '';
+            paperInp.disabled = !val;
+            if (facSel) facSel.disabled = !val;
+            if (!val) {
+                if (saveBtn) saveBtn.disabled = true;
+                return;
+            }
+            var parts = val.split('|');
+            dutyIdInp.value = parts[0] || '';
+            allocIdInp.value = parts[1] || '';
+            blockValInp.value = parts[2] || '';
+            var opt = blockSel.options[blockSel.selectedIndex];
+            var maxPapers = parseInt(opt.getAttribute('data-papers') || '0', 10) || 0;
+            if (maxPapers > 0) {
+                paperInp.max = String(maxPapers);
+                if (paperHint) paperHint.textContent = 'Duty currently has ' + maxPapers + ' paper(s). Enter how many to move with this block.';
+            }
+            paperInp.focus();
+            if (saveBtn) saveBtn.disabled = false;
+            setOther();
+        }
+
+        dateSel.addEventListener('change', fillFaculty);
+        fromFac.addEventListener('change', fillBlocks);
+        blockSel.addEventListener('change', onBlockChange);
+        if (facSel) facSel.addEventListener('change', setOther);
+        fillFaculty();
+        setOther();
+        return;
+    }
+
+    // Supervision / paper showing (full duty swap)
+    var dutySel = document.getElementById('proxyDuty');
+    var source = document.getElementById('proxyDutySource');
+    if (!dutySel || !source) return;
 
     function filterByDate() {
         var dateVal = dateSel.value;
@@ -195,20 +401,7 @@
         }
         if (saveBtn) saveBtn.disabled = !dateVal;
         setOther();
-
-        var rows = document.querySelectorAll('#proxyDutyTable tbody tr[data-date]');
-        var visibleRows = 0;
-        rows.forEach(function (row) {
-            var show = !dateVal || row.getAttribute('data-date') === dateVal;
-            row.style.display = show ? '' : 'none';
-            if (show) visibleRows += 1;
-        });
-        if (countEl) countEl.textContent = '(' + (dateVal ? visibleRows : rows.length) + ')';
-        if (tableHint) {
-            tableHint.textContent = dateVal
-                ? 'Showing duties for the selected date only'
-                : 'Showing all dates — pick a date above to filter';
-        }
+        filterTable(dateVal, '');
     }
 
     dateSel.addEventListener('change', filterByDate);

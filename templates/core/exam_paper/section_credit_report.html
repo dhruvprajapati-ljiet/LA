@@ -1,4 +1,5 @@
 {% extends 'core/exam_portal_base.html' %}
+{% load credit_tags %}
 {% block title %}Section credit & remuneration report{% endblock %}
 {% block content %}
 
@@ -135,18 +136,18 @@
                         <td class="fw-semibold">{{ f.short_name }}</td>
                         <td class="small">{% if f.department %}{{ f.department.name }}{% else %}—{% endif %}</td>
                         <td class="text-end">{{ row.paper_n }}</td>
-                        <td class="text-end">{{ row.paper_credits|floatformat:2 }}</td>
+                        <td class="text-end">{{ row.paper_credits|creditformat }}</td>
                         <td class="text-end">{{ row.paper_rem|floatformat:2 }}</td>
                         <td class="text-end">{{ row.sup_count }}</td>
-                        <td class="text-end">{{ row.sup_credits|floatformat:2 }}</td>
+                        <td class="text-end">{{ row.sup_credits|creditformat }}</td>
                         <td class="text-end">{{ row.sup_rem|floatformat:2 }}</td>
                         <td class="text-end">{{ row.setting_n }}</td>
-                        <td class="text-end">{{ row.setting_credits|floatformat:2 }}</td>
+                        <td class="text-end">{{ row.setting_credits|creditformat }}</td>
                         <td class="text-end">{{ row.setting_rem|floatformat:2 }}</td>
                         <td class="text-end">{{ row.solution_n }}</td>
-                        <td class="text-end">{{ row.solution_credits|floatformat:2 }}</td>
+                        <td class="text-end">{{ row.solution_credits|creditformat }}</td>
                         <td class="text-end">{{ row.solution_rem|floatformat:2 }}</td>
-                        <td class="text-end fw-semibold">{{ row.total_credits|floatformat:2 }}</td>
+                        <td class="text-end fw-semibold">{{ row.total_credits|creditformat }}</td>
                         <td class="text-end fw-bold">{{ row.total_rem|floatformat:2 }}</td>
                     </tr>
                     <tr class="bg-light">
@@ -165,7 +166,7 @@
                                                     <td>{{ ln.subject }}</td>
                                                     <td>{{ ln.phase }}</td>
                                                     <td>{{ ln.papers }}</td>
-                                                    <td class="text-end">{{ ln.credit|floatformat:2 }}</td>
+                                                    <td class="text-end">{{ ln.credit|creditformat }}</td>
                                                     <td class="text-end">{{ ln.rem|floatformat:2 }}</td>
                                                 </tr>
                                                 {% endfor %}
@@ -186,7 +187,7 @@
                                                     <td>{{ ln.date|date:"M j, Y" }}</td>
                                                     <td>{{ ln.subject }}</td>
                                                     <td>{{ ln.phase }}</td>
-                                                    <td class="text-end">{{ ln.credit|floatformat:2 }}</td>
+                                                    <td class="text-end">{{ ln.credit|creditformat }}</td>
                                                     <td class="text-end">{{ ln.rem|floatformat:2 }}</td>
                                                 </tr>
                                                 {% endfor %}
@@ -206,7 +207,7 @@
                                                 <tr>
                                                     <td>{{ ln.subject }}</td>
                                                     <td>{{ ln.phase }}</td>
-                                                    <td class="text-end">{{ ln.credit|floatformat:2 }}</td>
+                                                    <td class="text-end">{{ ln.credit|creditformat }}</td>
                                                     <td class="text-end">{{ ln.rem|floatformat:2 }}</td>
                                                 </tr>
                                                 {% endfor %}
@@ -226,7 +227,7 @@
                                                 <tr>
                                                     <td>{{ ln.subject }}</td>
                                                     <td>{{ ln.phase }}</td>
-                                                    <td class="text-end">{{ ln.credit|floatformat:2 }}</td>
+                                                    <td class="text-end">{{ ln.credit|creditformat }}</td>
                                                     <td class="text-end">{{ ln.rem|floatformat:2 }}</td>
                                                 </tr>
                                                 {% endfor %}

@@ -1,4 +1,5 @@
 {% extends 'core/exam_portal_base.html' %}
+{% load credit_tags %}
 {% block title %}Analytics — {{ subunit }}{% endblock %}
 {% block content %}
 <div class="exam-portal-hero mb-4 align-items-start">
@@ -18,7 +19,7 @@
     <div class="col-6 col-lg-3"><div class="card duty-stat-card"><div class="card-body py-3"><div class="stat-label">Supervision slots</div><div class="stat-value">{{ stats.sup_total }}</div><div class="small text-secondary">{{ stats.sup_done }} done · {{ stats.sup_open }} open</div></div></div></div>
     <div class="col-6 col-lg-3"><div class="card duty-stat-card" style="border-left:4px solid #10b981;"><div class="card-body py-3"><div class="stat-label">Paper checking</div><div class="stat-value" style="color:#059669;">{{ stats.pc_done }}</div><div class="small text-secondary">of {{ stats.pc_total }} duties approved</div></div></div></div>
     <div class="col-6 col-lg-3"><div class="card duty-stat-card" style="border-left:4px solid #f59e0b;"><div class="card-body py-3"><div class="stat-label">Paper showing</div><div class="stat-value" style="color:#d97706;">{{ stats.ps_done }}</div><div class="small text-secondary">of {{ stats.ps_total }} duties approved</div></div></div></div>
-    <div class="col-6 col-lg-3"><div class="card duty-stat-card" style="border-left:4px solid #6366f1;"><div class="card-body py-3"><div class="stat-label">Total credits</div><div class="stat-value" style="color:#4f46e5;">{{ stats.credit_total|floatformat:2 }}</div><div class="small text-secondary">{{ stats.faculty_n }} faculty</div></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card duty-stat-card" style="border-left:4px solid #6366f1;"><div class="card-body py-3"><div class="stat-label">Total credits</div><div class="stat-value" style="color:#4f46e5;">{{ stats.credit_total|creditformat }}</div><div class="small text-secondary">{{ stats.faculty_n }} faculty</div></div></div></div>
 </div>
 
 <div class="card exam-section-card mb-4">
@@ -50,12 +51,12 @@
                         <td class="text-end">{{ r.sup_total }}</td>
                         <td class="text-end">{{ r.sup_done }}</td>
                         <td class="text-end">{{ r.sup_open }}</td>
-                        <td class="text-end">{{ r.sup_credit|floatformat:2 }}</td>
+                        <td class="text-end">{{ r.sup_credit|creditformat }}</td>
                         <td class="text-end">{{ r.pc_done }}</td>
-                        <td class="text-end">{{ r.pc_credit|floatformat:2 }}</td>
+                        <td class="text-end">{{ r.pc_credit|creditformat }}</td>
                         <td class="text-end">{{ r.ps_done }}</td>
-                        <td class="text-end">{{ r.ps_credit|floatformat:2 }}</td>
-                        <td class="text-end fw-semibold">{{ r.total_credit|floatformat:2 }}</td>
+                        <td class="text-end">{{ r.ps_credit|creditformat }}</td>
+                        <td class="text-end fw-semibold">{{ r.total_credit|creditformat }}</td>
                     </tr>
                     {% empty %}
                     <tr><td colspan="10" class="text-center text-secondary py-4">No faculty duties in this sub-unit yet.</td></tr>

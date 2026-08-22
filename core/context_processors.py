@@ -1005,6 +1005,14 @@ def sidebar_links(request):
             ),
             _make_link(
                 request,
+                'Attendance sheet generation',
+                'core:dept_exam_attendance_sheet_generation',
+                'fa-file-signature',
+                'dept_exam_attendance_sheet_generation',
+                active_name_extra=('dept_exam_attendance_sheet_excel',),
+            ),
+            _make_link(
+                request,
                 'Proxy adjustment',
                 'core:dept_exam_proxy_hub',
                 'fa-people-arrows',

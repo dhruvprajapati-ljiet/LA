@@ -1281,7 +1281,63 @@ def exam_credit_settings(request):
                 )
             messages.success(
                 request,
-                'Paper checking fallback credits saved (theory: per paper when no phase subject row).',
+                'Paper checking ₹ rules saved.',
+            )
+            return redirect(redir)
+        if task_ps == 'paper_checking_subject_types':
+            phases_qs = _paper_checking_phases_for_credit_settings(request, prof)
+            phase_ids = set(phases_qs.values_list('pk', flat=True))
+            pairs = request.POST.getlist('pc_type_key')
+            practical_keys = set(request.POST.getlist('pc_type_practical'))
+            with transaction.atomic():
+                n = 0
+                for key in pairs:
+                    key = (key or '').strip()
+                    if '|' not in key:
+                        continue
+                    pid_s, subj = key.split('|', 1)
+                    subj = subj.strip()
+                    if not subj:
+                        continue
+                    try:
+                        pid = int(pid_s)
+                    except (TypeError, ValueError):
+                        continue
+                    if pid not in phase_ids:
+                        continue
+                    is_p = key in practical_keys
+                    existing = PaperCheckingSubjectCredit.objects.filter(
+                        phase_id=pid, subject_name__iexact=subj
+                    ).first()
+                    if existing:
+                        existing.subject_name = subj
+                        existing.is_practical = is_p
+                        existing.credit_per_paper_theory = Decimal('0')
+                        existing.credit_online_per_paper = None
+                        existing.credit_offline_per_paper = None
+                        existing.save(
+                            update_fields=[
+                                'subject_name',
+                                'is_practical',
+                                'credit_per_paper_theory',
+                                'credit_online_per_paper',
+                                'credit_offline_per_paper',
+                                'updated_at',
+                            ]
+                        )
+                    else:
+                        PaperCheckingSubjectCredit.objects.create(
+                            phase_id=pid,
+                            subject_name=subj,
+                            is_practical=is_p,
+                            credit_per_paper_theory=Decimal('0'),
+                            credit_online_per_paper=None,
+                            credit_offline_per_paper=None,
+                        )
+                    n += 1
+            messages.success(
+                request,
+                f'Saved Theory/Practical for {n} subject(s). Credits use the matching formula on approval.',
             )
             return redirect(redir)
 
@@ -1338,7 +1394,47 @@ def exam_credit_settings(request):
     sv_default_rows = [(b, bl[b], sv_defaults.get(b, ''), sv_rem_defaults.get(b, '')) for b in buckets]
     pc_default_rows = [(b, bl[b], pc_defaults.get(b, ''), pc_rem_defaults.get(b, '')) for b in buckets]
 
-    checking_phases = _paper_checking_phases_for_credit_settings(request, prof)
+    checking_phases = list(_paper_checking_phases_for_credit_settings(request, prof))
+    # All imported subjects across phases — set Theory/Practical here (credit settings).
+    pc_subject_type_rows = []
+    if checking_phases:
+        phase_by_id = {p.pk: p for p in checking_phases}
+        duty_pairs = (
+            PaperCheckingDuty.objects.filter(phase_id__in=phase_by_id.keys())
+            .exclude(subject_name='')
+            .values_list('phase_id', 'subject_name')
+            .distinct()
+        )
+        existing = {
+            (c.phase_id, (c.subject_name or '').strip().lower()): c.is_practical
+            for c in PaperCheckingSubjectCredit.objects.filter(phase_id__in=phase_by_id.keys())
+        }
+        seen = set()
+        rows_tmp = []
+        for pid, subj in duty_pairs:
+            subj = (subj or '').strip()
+            if not subj:
+                continue
+            key = (pid, subj.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            ph = phase_by_id.get(pid)
+            if not ph:
+                continue
+            rows_tmp.append(
+                {
+                    'phase_id': pid,
+                    'phase_name': ph.name,
+                    'subject_name': subj,
+                    'row_key': f'{pid}|{subj}',
+                    'is_practical': bool(existing.get(key, False)),
+                    'is_t4': is_t4_see_paper_check_bucket(ph.name),
+                }
+            )
+        rows_tmp.sort(key=lambda r: (r['phase_name'].upper(), r['subject_name'].upper()))
+        pc_subject_type_rows = rows_tmp
+
     scope_label = (
         'All departments (institute default)' if scope == 'all' else (rules_dep.name if rules_dep else '')
     )
@@ -1359,6 +1455,7 @@ def exam_credit_settings(request):
             'pc_default_rows': pc_default_rows,
             'pc_overrides': pc_overrides,
             'checking_phases': checking_phases,
+            'pc_subject_type_rows': pc_subject_type_rows,
             'institute_scope': _institute_paper_access(request),
         },
     )

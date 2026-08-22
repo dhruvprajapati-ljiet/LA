@@ -1505,6 +1505,119 @@ class DepartmentExamProfile(models.Model):
         return f"{self.user.username} → {dept_label} (parent)"
 
 
+class ExamAttendanceSheetConfig(models.Model):
+    """Sub-unit exam attendance setup and optional template."""
+
+    profile = models.OneToOneField(
+        DepartmentExamProfile,
+        on_delete=models.CASCADE,
+        related_name='attendance_sheet_config',
+    )
+    total_blocks = models.PositiveSmallIntegerField(default=1)
+    exam_name = models.CharField(max_length=120, blank=True, default='')
+    exam_option = models.CharField(max_length=120, blank=True, default='')
+    exam_date = models.DateField(null=True, blank=True)
+    exam_timing = models.CharField(max_length=120, blank=True, default='')
+    semester_label = models.CharField(max_length=80, blank=True, default='')
+    template_file = models.FileField(
+        upload_to='exam_attendance_templates/',
+        blank=True,
+        null=True,
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Exam attendance sheet config'
+        verbose_name_plural = 'Exam attendance sheet configs'
+
+    def __str__(self):
+        sub = (self.profile.subunit_code or '').strip() or 'sub-unit'
+        sem = self.profile.institute_semester.label if self.profile.institute_semester_id else 'semester'
+        return f'{sub} attendance setup ({sem})'
+
+
+class ExamAttendanceBlock(models.Model):
+    """Room and student count mapping for one generated block."""
+
+    config = models.ForeignKey(
+        ExamAttendanceSheetConfig,
+        on_delete=models.CASCADE,
+        related_name='blocks',
+    )
+    block_no = models.PositiveSmallIntegerField()
+    room_no = models.CharField(max_length=60, blank=True, default='')
+    student_count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['block_no']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['config', 'block_no'],
+                name='uniq_exam_attendance_block_per_config',
+            ),
+        ]
+        verbose_name = 'Exam attendance block'
+        verbose_name_plural = 'Exam attendance blocks'
+
+    def __str__(self):
+        return f'{self.config_id} block {self.block_no}'
+
+
+class ExamAttendanceBranchRank(models.Model):
+    """Branch sorting order for attendance block allocation."""
+
+    config = models.ForeignKey(
+        ExamAttendanceSheetConfig,
+        on_delete=models.CASCADE,
+        related_name='branch_ranks',
+    )
+    branch_name = models.CharField(max_length=80)
+    sort_rank = models.PositiveSmallIntegerField(default=1)
+
+    class Meta:
+        ordering = ['sort_rank', 'branch_name']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['config', 'branch_name'],
+                name='uniq_exam_attendance_branch_rank_per_config',
+            ),
+        ]
+        verbose_name = 'Exam attendance branch rank'
+        verbose_name_plural = 'Exam attendance branch ranks'
+
+    def __str__(self):
+        return f'{self.branch_name} ({self.sort_rank})'
+
+
+class ExamAttendanceSubject(models.Model):
+    """Subject master used by sub-unit attendance-sheet generation."""
+
+    profile = models.ForeignKey(
+        DepartmentExamProfile,
+        on_delete=models.CASCADE,
+        related_name='attendance_subjects',
+    )
+    subject_code = models.CharField(max_length=40)
+    subject_name = models.CharField(max_length=200, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['subject_code', 'subject_name']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['profile', 'subject_code'],
+                name='uniq_exam_attendance_subject_code_per_profile',
+            ),
+        ]
+        verbose_name = 'Exam attendance subject'
+        verbose_name_plural = 'Exam attendance subjects'
+
+    def __str__(self):
+        name = self.subject_name.strip()
+        return f'{self.subject_code} - {name}' if name else self.subject_code
+
+
 class SupervisionExamPhase(models.Model):
     """Supervision phase: either per-department or hub-wide (hub_coordinator set, department null)."""
     institute_semester = models.ForeignKey(
@@ -1876,6 +1989,21 @@ class PaperCheckingCompletionRequest(models.Model):
         blank=True,
         related_name='paper_checking_completion_decisions',
     )
+    papers_checked = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text='Theory: papers actually evaluated (may be less than allocated if absent).',
+    )
+    papers_offline = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text='Practical: offline papers actually evaluated.',
+    )
+    papers_online = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text='Practical: online papers actually evaluated.',
+    )
 
     class Meta:
         ordering = ['-submitted_at']
@@ -1892,11 +2020,8 @@ class PaperCheckingCompletionRequest(models.Model):
     def __str__(self):
         return f'{self.faculty_id} → duty {self.duty_id} ({self.status})'
 
-    def papers_for_faculty_display(self) -> int:
-        """Paper count this faculty is responsible for (adjusted share or full duty)."""
-        cache = getattr(self, '_papers_for_faculty_display_cache', None)
-        if cache is not None:
-            return cache
+    def allocated_paper_count(self) -> int:
+        """Allocated papers for this faculty on the duty row."""
         duty = self.duty
         if (
             getattr(duty, '_prefetched_objects_cache', None)
@@ -1904,16 +2029,23 @@ class PaperCheckingCompletionRequest(models.Model):
         ):
             for sh in duty.adjusted_shares.all():
                 if sh.faculty_id == self.faculty_id:
-                    self._papers_for_faculty_display_cache = sh.paper_count
                     return sh.paper_count
-            self._papers_for_faculty_display_cache = duty.total_students
-            return self._papers_for_faculty_display_cache
+            return duty.total_students
         sh = PaperCheckingAdjustedShare.objects.filter(
             duty_id=self.duty_id, faculty_id=self.faculty_id
         ).first()
-        v = sh.paper_count if sh else duty.total_students
-        self._papers_for_faculty_display_cache = v
-        return v
+        return sh.paper_count if sh else duty.total_students
+
+    def papers_for_faculty_display(self):
+        """Submitted or allocated paper count(s) for coordinator / faculty UI."""
+        from core.paper_checking_credits import subject_is_practical_for_duty
+
+        if subject_is_practical_for_duty(self.duty):
+            if self.papers_offline is not None or self.papers_online is not None:
+                return f'{self.papers_offline or 0} off / {self.papers_online or 0} on'
+        if self.papers_checked is not None:
+            return self.papers_checked
+        return self.allocated_paper_count()
 
 
 class PaperSettingPhase(models.Model):

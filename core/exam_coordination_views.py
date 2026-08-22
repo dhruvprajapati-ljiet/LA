@@ -26,6 +26,10 @@ from accounts.models import UserRole
 from core.models import (
     Department,
     DepartmentExamProfile,
+    ExamAttendanceBlock,
+    ExamAttendanceBranchRank,
+    ExamAttendanceSheetConfig,
+    ExamAttendanceSubject,
     Faculty,
     InstituteSemester,
     PaperCheckingAdjustedShare,
@@ -41,6 +45,7 @@ from core.models import (
     PaperSolutionPhase,
     SupervisionDuty,
     SupervisionExamPhase,
+    Student,
 )
 from core.paper_checking_credits import (
     credit_for_completion_request,
@@ -2019,6 +2024,297 @@ def dept_exam_child_duties(request):
     )
 
 
+def _exam_attendance_config_for_child(prof: DepartmentExamProfile) -> ExamAttendanceSheetConfig:
+    config, _ = ExamAttendanceSheetConfig.objects.get_or_create(profile=prof)
+    return config
+
+
+def _student_branch_value(student: Student) -> str:
+    return (student.branch or '').strip().upper() or 'UNSPECIFIED'
+
+
+def _sync_exam_attendance_branch_ranks(config: ExamAttendanceSheetConfig, department: Department) -> list[str]:
+    branches = list(
+        {
+            _student_branch_value(s)
+            for s in Student.objects.filter(department=department).only('branch')
+        }
+    )
+    branches = sorted({b for b in branches if b})
+    existing = {
+        r.branch_name: r
+        for r in ExamAttendanceBranchRank.objects.filter(config=config).order_by('sort_rank', 'branch_name')
+    }
+    next_rank = len(existing) + 1
+    for branch in branches:
+        if branch in existing:
+            continue
+        ExamAttendanceBranchRank.objects.create(
+            config=config,
+            branch_name=branch,
+            sort_rank=next_rank,
+        )
+        next_rank += 1
+    return branches
+
+
+def _parse_exam_attendance_date(raw: str) -> datetime.date | None:
+    txt = (raw or '').strip()
+    if not txt:
+        return None
+    try:
+        return datetime.strptime(txt, '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+
+def _enrollment_sort_token(value: str) -> tuple:
+    txt = (value or '').strip().upper()
+    parts = re.findall(r'\d+|[A-Z]+', txt)
+    out = []
+    for p in parts:
+        if p.isdigit():
+            out.append((0, int(p)))
+        else:
+            out.append((1, p))
+    return tuple(out) if out else ((2, txt),)
+
+
+def _attendance_students_for_department(department: Department, rank_map: dict[str, int]) -> list[Student]:
+    students = list(
+        Student.objects.filter(department=department)
+        .select_related('batch')
+        .only('name', 'branch', 'enrollment_no', 'roll_no', 'batch__name')
+    )
+    students.sort(
+        key=lambda s: (
+            rank_map.get(_student_branch_value(s), 10_000),
+            _student_branch_value(s),
+            _enrollment_sort_token(s.enrollment_no),
+            _enrollment_sort_token(s.roll_no),
+            (s.name or '').strip().upper(),
+        )
+    )
+    return students
+
+
+def _allocate_students_by_blocks(students: list[Student], blocks: list[ExamAttendanceBlock]) -> list[tuple[ExamAttendanceBlock, list[Student]]]:
+    allocations: list[tuple[ExamAttendanceBlock, list[Student]]] = []
+    cursor = 0
+    n = len(students)
+    for blk in blocks:
+        want = max(int(blk.student_count or 0), 0)
+        chunk = students[cursor: cursor + want]
+        allocations.append((blk, chunk))
+        cursor += want
+    if allocations and cursor < n:
+        last_block, chunk = allocations[-1]
+        allocations[-1] = (last_block, chunk + students[cursor:])
+    return allocations
+
+
+@login_required
+def dept_exam_attendance_sheet_generation(request):
+    if not _dept_child_only(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    if child_must_select_exam_context(request):
+        return redirect('core:dept_exam_child_select_context')
+    prof = _child_profile(request)
+    if not prof or not prof.department_id:
+        messages.error(request, 'Your account has no valid department exam profile.')
+        return redirect('accounts:role_redirect')
+
+    config = _exam_attendance_config_for_child(prof)
+    _sync_exam_attendance_branch_ranks(config, prof.department)
+
+    if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip().lower()
+
+        if action == 'save_setup':
+            total_blocks = request.POST.get('total_blocks', '1')
+            try:
+                blocks = max(1, min(50, int(total_blocks)))
+            except ValueError:
+                blocks = 1
+
+            config.total_blocks = blocks
+            config.exam_name = (request.POST.get('exam_name') or '').strip()[:120]
+            config.exam_option = (request.POST.get('exam_option') or '').strip()[:120]
+            config.exam_date = _parse_exam_attendance_date(request.POST.get('exam_date'))
+            config.exam_timing = (request.POST.get('exam_timing') or '').strip()[:120]
+            config.semester_label = (request.POST.get('semester_label') or '').strip()[:80]
+            upload = request.FILES.get('template_file')
+            if upload:
+                config.template_file = upload
+            config.save()
+
+            existing = {b.block_no: b for b in ExamAttendanceBlock.objects.filter(config=config)}
+            keep_ids = []
+            for i in range(1, blocks + 1):
+                room = (request.POST.get(f'room_no_{i}') or '').strip()[:60]
+                cnt_raw = request.POST.get(f'student_count_{i}', '0')
+                try:
+                    count = max(0, int(cnt_raw))
+                except ValueError:
+                    count = 0
+                obj = existing.get(i)
+                if not obj:
+                    obj = ExamAttendanceBlock(config=config, block_no=i)
+                obj.room_no = room
+                obj.student_count = count
+                obj.save()
+                keep_ids.append(obj.pk)
+            ExamAttendanceBlock.objects.filter(config=config).exclude(pk__in=keep_ids).delete()
+            messages.success(request, 'Attendance setup and block mapping saved.')
+            return redirect('core:dept_exam_attendance_sheet_generation')
+
+        if action == 'save_branch_ranks':
+            for rank_row in ExamAttendanceBranchRank.objects.filter(config=config):
+                raw = request.POST.get(f'branch_rank_{rank_row.pk}', str(rank_row.sort_rank))
+                try:
+                    rank_row.sort_rank = max(1, int(raw))
+                except ValueError:
+                    pass
+                rank_row.save(update_fields=['sort_rank'])
+            messages.success(request, 'Branch ranking updated.')
+            return redirect('core:dept_exam_attendance_sheet_generation')
+
+        if action == 'save_subject':
+            sid_raw = (request.POST.get('subject_id') or '').strip()
+            code = (request.POST.get('subject_code') or '').strip().upper()[:40]
+            name = (request.POST.get('subject_name') or '').strip()[:200]
+            if not code:
+                messages.error(request, 'Subject code is required.')
+                return redirect('core:dept_exam_attendance_sheet_generation')
+            subject = None
+            if sid_raw.isdigit():
+                subject = ExamAttendanceSubject.objects.filter(
+                    pk=int(sid_raw), profile=prof
+                ).first()
+            if subject:
+                subject.subject_code = code
+                subject.subject_name = name
+                subject.save()
+                messages.success(request, 'Subject updated.')
+            else:
+                ExamAttendanceSubject.objects.update_or_create(
+                    profile=prof,
+                    subject_code=code,
+                    defaults={'subject_name': name},
+                )
+                messages.success(request, 'Subject saved.')
+            return redirect('core:dept_exam_attendance_sheet_generation')
+
+        if action == 'delete_subject':
+            sid_raw = (request.POST.get('subject_id') or '').strip()
+            if sid_raw.isdigit():
+                ExamAttendanceSubject.objects.filter(pk=int(sid_raw), profile=prof).delete()
+                messages.success(request, 'Subject deleted.')
+            return redirect('core:dept_exam_attendance_sheet_generation')
+
+        if action == 'remove_template':
+            if config.template_file:
+                config.template_file.delete(save=False)
+                config.template_file = None
+                config.save(update_fields=['template_file', 'updated_at'])
+            messages.success(request, 'Template removed.')
+            return redirect('core:dept_exam_attendance_sheet_generation')
+
+    blocks = list(ExamAttendanceBlock.objects.filter(config=config).order_by('block_no'))
+    if not blocks:
+        blocks = [ExamAttendanceBlock(config=config, block_no=i + 1, student_count=0) for i in range(config.total_blocks)]
+    branch_ranks = list(ExamAttendanceBranchRank.objects.filter(config=config).order_by('sort_rank', 'branch_name'))
+    subjects = list(ExamAttendanceSubject.objects.filter(profile=prof).order_by('subject_code', 'subject_name'))
+    students_count = Student.objects.filter(department=prof.department).count()
+    assigned_capacity = sum(b.student_count for b in blocks)
+
+    return render(
+        request,
+        'core/exam_dept/attendance_sheet_generation.html',
+        {
+            'profile': prof,
+            'coord_child_profiles': list(coordinator_child_profiles_qs(request)),
+            'subunit': (prof.subunit_code or '').strip().upper(),
+            'config': config,
+            'blocks': blocks,
+            'branch_ranks': branch_ranks,
+            'subjects': subjects,
+            'students_count': students_count,
+            'assigned_capacity': assigned_capacity,
+        },
+    )
+
+
+@login_required
+def dept_exam_attendance_sheet_excel(request):
+    if not _dept_child_only(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    if child_must_select_exam_context(request):
+        return redirect('core:dept_exam_child_select_context')
+    prof = _child_profile(request)
+    if not prof or not prof.department_id:
+        messages.error(request, 'Your account has no valid department exam profile.')
+        return redirect('accounts:role_redirect')
+
+    subject_id = (request.GET.get('subject_id') or '').strip()
+    if not subject_id.isdigit():
+        messages.error(request, 'Choose a subject first.')
+        return redirect('core:dept_exam_attendance_sheet_generation')
+    subject = ExamAttendanceSubject.objects.filter(pk=int(subject_id), profile=prof).first()
+    if not subject:
+        messages.error(request, 'Invalid subject selection.')
+        return redirect('core:dept_exam_attendance_sheet_generation')
+
+    config = _exam_attendance_config_for_child(prof)
+    blocks = list(ExamAttendanceBlock.objects.filter(config=config).order_by('block_no'))
+    if not blocks:
+        messages.error(request, 'Please save block mapping first.')
+        return redirect('core:dept_exam_attendance_sheet_generation')
+
+    rank_map = {
+        r.branch_name: r.sort_rank
+        for r in ExamAttendanceBranchRank.objects.filter(config=config).order_by('sort_rank')
+    }
+    students = _attendance_students_for_department(prof.department, rank_map)
+    allocations = _allocate_students_by_blocks(students, blocks)
+
+    from core.exam_attendance_sheet_excel import (
+        build_exam_attendance_workbook,
+        sanitize_attendance_filename_piece,
+    )
+
+    try:
+        bio = build_exam_attendance_workbook(
+            allocations=allocations,
+            department_label=prof.department.name,
+            exam_name=config.exam_name,
+            exam_option=config.exam_option,
+            semester_label=config.semester_label,
+            subject_code=subject.subject_code,
+            subject_name=subject.subject_name,
+            exam_date=config.exam_date,
+            exam_timing=config.exam_timing,
+            template_file=config.template_file if config.template_file else None,
+        )
+    except Exception as exc:
+        messages.error(request, f'Could not generate attendance sheet: {exc}')
+        return redirect('core:dept_exam_attendance_sheet_generation')
+
+    exam_name = sanitize_attendance_filename_piece(config.exam_name, 'EXAM')
+    option = sanitize_attendance_filename_piece(config.exam_option, 'OPTION')
+    sem = sanitize_attendance_filename_piece(config.semester_label, 'SEM')
+    end_block = len(allocations)
+    fname = f'{exam_name}_{option}_Attendance Sheet_{sem} (Block 1 to {end_block}).xlsx'
+    response = HttpResponse(
+        bio.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{fname}"'
+    return response
+
+
 @login_required
 @require_http_methods(['POST'])
 def dept_exam_hub_invite_coordinator(request):
@@ -2646,8 +2942,19 @@ def faculty_supervision_duty_complete(request):
 @login_required
 @require_http_methods(['POST'])
 def faculty_paper_checking_completion_request(request):
+    from django.db import IntegrityError
     from django.urls import reverse
+    from core.paper_checking_credits import subject_is_practical_for_duty
     from core.views import _faculty_portal_guard_redirect, get_faculty_user, user_can_faculty
+
+    def _parse_paper_int(raw, label: str) -> tuple[int | None, str | None]:
+        try:
+            n = int((raw or '').strip())
+        except (TypeError, ValueError):
+            return None, f'Enter a valid number for {label}.'
+        if n < 0:
+            return None, f'{label} cannot be negative.'
+        return n, None
 
     if not user_can_faculty(request):
         messages.error(request, 'Access denied.')
@@ -2689,19 +2996,74 @@ def faculty_paper_checking_completion_request(request):
     ).exists():
         messages.info(request, 'A completion request is already pending with your coordinator.')
         return redirect(reverse('core:faculty_supervision_duties') + '#checking')
+
+    share = PaperCheckingAdjustedShare.objects.filter(duty=duty, faculty=fac).first()
+    allocated = share.paper_count if share else duty.total_students
+    is_practical = subject_is_practical_for_duty(duty)
+    create_kwargs = {
+        'duty': duty,
+        'faculty': fac,
+        'status': PaperCheckingCompletionRequest.PENDING,
+    }
+
+    if is_practical:
+        offline, err = _parse_paper_int(request.POST.get('papers_offline'), 'Offline papers checked')
+        if err:
+            messages.error(request, err)
+            return redirect(reverse('core:faculty_supervision_duties') + '#checking')
+        online, err = _parse_paper_int(request.POST.get('papers_online'), 'Online papers checked')
+        if err:
+            messages.error(request, err)
+            return redirect(reverse('core:faculty_supervision_duties') + '#checking')
+        if offline > allocated:
+            messages.error(
+                request,
+                f'Offline papers checked ({offline}) cannot exceed allocated ({allocated}).',
+            )
+            return redirect(reverse('core:faculty_supervision_duties') + '#checking')
+        if online > allocated:
+            messages.error(
+                request,
+                f'Online papers checked ({online}) cannot exceed allocated ({allocated}).',
+            )
+            return redirect(reverse('core:faculty_supervision_duties') + '#checking')
+        if offline == 0 and online == 0:
+            messages.error(request, 'Enter at least one offline or online paper count.')
+            return redirect(reverse('core:faculty_supervision_duties') + '#checking')
+        create_kwargs['papers_offline'] = offline
+        create_kwargs['papers_online'] = online
+    else:
+        checked, err = _parse_paper_int(request.POST.get('papers_checked'), 'Papers actually checked')
+        if err:
+            messages.error(request, err)
+            return redirect(reverse('core:faculty_supervision_duties') + '#checking')
+        if checked > allocated:
+            messages.error(
+                request,
+                f'Papers checked ({checked}) cannot exceed allocated ({allocated}).',
+            )
+            return redirect(reverse('core:faculty_supervision_duties') + '#checking')
+        if checked == 0:
+            messages.error(request, 'Enter how many papers you actually checked.')
+            return redirect(reverse('core:faculty_supervision_duties') + '#checking')
+        create_kwargs['papers_checked'] = checked
+
     try:
-        PaperCheckingCompletionRequest.objects.create(
-            duty=duty,
-            faculty=fac,
-            status=PaperCheckingCompletionRequest.PENDING,
-        )
+        PaperCheckingCompletionRequest.objects.create(**create_kwargs)
     except IntegrityError:
         messages.info(request, 'A completion request is already pending.')
         return redirect(reverse('core:faculty_supervision_duties') + '#checking')
-    messages.success(
-        request,
-        'Completion submitted to your department exam coordinator for approval.',
-    )
+    if is_practical:
+        messages.success(
+            request,
+            f'Completion submitted ({create_kwargs["papers_offline"]} offline, '
+            f'{create_kwargs["papers_online"]} online) — awaiting coordinator approval.',
+        )
+    else:
+        messages.success(
+            request,
+            f'Completion submitted for {create_kwargs["papers_checked"]} papers — awaiting coordinator approval.',
+        )
     return redirect(reverse('core:faculty_supervision_duties') + '#checking')
 
 
