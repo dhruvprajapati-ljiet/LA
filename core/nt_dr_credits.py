@@ -27,6 +27,26 @@ RULES = [
     {'n': 8, 'name': 'Hardcopy SIF filling New admission', 'logic': '1 credit = 4 SIF hard-copy fillings.'},
     {'n': 9, 'name': 'Softcopy SIF filling New admission', 'logic': '1 credit = 6 SIF soft-copy entries.'},
     {'n': 10, 'name': 'Stayback / Extra working hours', 'logic': '1 credit = 5 hours.'},
+    {
+        'n': 11,
+        'name': 'Beginning of semester',
+        'logic': (
+            'Submission of practice book credit (manual). '
+            'Timetable preparation credit as per LJU rule (manual, beginning of semester).'
+        ),
+    },
+    {
+        'n': 12,
+        'name': 'End of semester',
+        'logic': (
+            'Individual projects: 0.025 per student. '
+            'Group projects: 0.025 per group. '
+            'Softcopy attendance: enter effective teaching load (credit = load × 0.02). '
+            'Daily absent number entry: enter value (credit = value ÷ 75). '
+            'PhD completed/pursuing, BE/BTech: manual credit (fees paid). '
+            'GTU portal marks entry: count (record only).'
+        ),
+    },
 ]
 
 
@@ -96,8 +116,29 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
     ewh = _q(_d(data.get('ewh_hours')) / D('5'))
     aoa = _q(_d(data.get('aoa_defined_credit')) + (_d(data.get('aoa_undefined_hours')) / D('5')))
 
+    bos = _q(_d(data.get('bos_practice_book_credit')) + _d(data.get('bos_timetable_prep_credit')))
+    eos_indiv = _q(D(_i(data.get('eos_indiv_projects_count'))) * D('0.025'))
+    eos_group = _q(D(_i(data.get('eos_group_projects_count'))) * D('0.025'))
+    eos_softcopy = _q(_d(data.get('eos_softcopy_attendance_load')) * D('0.02'))
+    eos_daily_absent = _q(_d(data.get('eos_daily_absent_entry')) / D('75'))
+    eos_phd = _q(_d(data.get('eos_phd_btech_credit')))
+    eos = _q(eos_indiv + eos_group + eos_softcopy + eos_daily_absent + eos_phd)
+
     faculty_credit = _q(
-        load + home + ptm + calls_recv + calls_not + sms + counsel + hard + soft + sip + ewh + aoa
+        load
+        + home
+        + ptm
+        + calls_recv
+        + calls_not
+        + sms
+        + counsel
+        + hard
+        + soft
+        + sip
+        + ewh
+        + aoa
+        + bos
+        + eos
     )
 
     hod_credit = _q(
@@ -124,6 +165,13 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
         'sip': sip,
         'ewh': ewh,
         'aoa': aoa,
+        'bos': bos,
+        'eos_indiv': eos_indiv,
+        'eos_group': eos_group,
+        'eos_softcopy': eos_softcopy,
+        'eos_daily_absent': eos_daily_absent,
+        'eos_phd': eos_phd,
+        'eos': eos,
         'followup': _q(calls_recv + calls_not + sms),
         'sif': _q(counsel + hard + soft + sip),
         'parent': _q(home + ptm),
@@ -152,6 +200,14 @@ def values_from_entry(entry) -> dict[str, Any]:
         'ewh_hours',
         'aoa_defined_credit',
         'aoa_undefined_hours',
+        'bos_practice_book_credit',
+        'bos_timetable_prep_credit',
+        'eos_indiv_projects_count',
+        'eos_group_projects_count',
+        'eos_softcopy_attendance_load',
+        'eos_daily_absent_entry',
+        'eos_phd_btech_credit',
+        'eos_gtu_marks_count',
         'hod_leave_credit',
         'hod_error_credit',
         'hod_delay_credit',

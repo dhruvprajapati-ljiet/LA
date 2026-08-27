@@ -244,6 +244,70 @@
         </div>
     </div>
 
+    <div class="nt-card sec-bos">
+        <div class="nt-head">
+            <span><i class="fas fa-flag me-2"></i>Beginning of semester <span class="sub">(first week)</span></span>
+            <span class="nt-credit-pill">Credit <span data-cr="bos">{{ bd.bos|creditformat }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule mb-3">Enter credit values manually (to be entered at the beginning of the semester).</p>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label nt">Submission of practice book credit</label>
+                    <input type="number" step="0.01" min="0" name="bos_practice_book_credit" class="form-control nt-in" value="{{ entry.bos_practice_book_credit|default:0 }}">
+                    <div class="small text-muted mt-1">Enter credit directly</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label nt">Timetable preparation credit (LJU rule)</label>
+                    <input type="number" step="0.01" min="0" name="bos_timetable_prep_credit" class="form-control nt-in" value="{{ entry.bos_timetable_prep_credit|default:0 }}">
+                    <div class="small text-muted mt-1">Enter at beginning of semester</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-eos">
+        <div class="nt-head">
+            <span><i class="fas fa-flag-checkered me-2"></i>End of semester <span class="sub">(last week)</span></span>
+            <span class="nt-credit-pill">Credit <span data-cr="eos">{{ bd.eos|creditformat }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule mb-3">Enter counts / load / credits at the end of the semester. Softcopy credit = load × 0.02. Daily absent credit = entered value ÷ 75.</p>
+            <div class="row g-3">
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">No. of individual projects handled</label>
+                    <input type="number" step="1" min="0" name="eos_indiv_projects_count" class="form-control nt-in" value="{{ entry.eos_indiv_projects_count|default:0 }}">
+                    <div class="small text-muted mt-1">0.025 credit per student</div>
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">No. of group projects handled</label>
+                    <input type="number" step="1" min="0" name="eos_group_projects_count" class="form-control nt-in" value="{{ entry.eos_group_projects_count|default:0 }}">
+                    <div class="small text-muted mt-1">0.025 credit per group</div>
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">Softcopy attendance · effective teaching load</label>
+                    <input type="number" step="0.25" min="0" name="eos_softcopy_attendance_load" class="form-control nt-in" value="{{ entry.eos_softcopy_attendance_load|default:0 }}">
+                    <div class="small text-muted mt-1">Credit = load × 0.02 · without doubt solving &amp; project load</div>
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">Daily absent number entry</label>
+                    <input type="number" step="0.25" min="0" name="eos_daily_absent_entry" class="form-control nt-in" value="{{ entry.eos_daily_absent_entry|default:0 }}">
+                    <div class="small text-muted mt-1">Credit = entered value ÷ 75</div>
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">PhD completed / pursuing, BE/BTech credit</label>
+                    <input type="number" step="0.01" min="0" name="eos_phd_btech_credit" class="form-control nt-in" value="{{ entry.eos_phd_btech_credit|default:0 }}">
+                    <div class="small text-muted mt-1">Latest semester fees must be paid</div>
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">No. of marks entry in GTU portal</label>
+                    <input type="number" step="1" min="0" name="eos_gtu_marks_count" class="form-control nt-in" value="{{ entry.eos_gtu_marks_count|default:0 }}">
+                    <div class="small text-muted mt-1">Count only (no auto credit)</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="nt-card sec-hod">
         <div class="nt-head">
             <span><i class="fas fa-user-tie me-2"></i>HOD section</span>
@@ -349,10 +413,14 @@
     var sif=round(n('sif_counseling_count')/3 + n('sif_hardcopy_count')/4 + n('sif_softcopy_count')/6 + n('sip_office_hours')/5);
     var ewh=round(n('ewh_hours')/5);
     var aoa=round(n('aoa_defined_credit') + n('aoa_undefined_hours')/5);
-    var fac=round(load+home+ptm+follow+sif+ewh+aoa);
+    var bos=round(n('bos_practice_book_credit') + n('bos_timetable_prep_credit'));
+    var eosSoft=round(n('eos_softcopy_attendance_load')*0.02);
+    var eosDaily=round(n('eos_daily_absent_entry')/75);
+    var eos=round(n('eos_indiv_projects_count')*0.025 + n('eos_group_projects_count')*0.025 + eosSoft + eosDaily + n('eos_phd_btech_credit'));
+    var fac=round(load+home+ptm+follow+sif+ewh+aoa+bos+eos);
     var hod={{ bd.hod_credit|default:0 }};
     var total=round(fac+hod);
-    set('load',load); set('parent',round(home+ptm)); set('followup',follow); set('sif',sif); set('ewh',ewh); set('aoa',aoa); set('hod',hod);
+    set('load',load); set('parent',round(home+ptm)); set('followup',follow); set('sif',sif); set('ewh',ewh); set('aoa',aoa); set('bos',bos); set('eos',eos); set('hod',hod);
     var t=document.getElementById('totalNt'); if(t) t.textContent=total.toFixed(4);
     var f=document.getElementById('facNt'); if(f) f.textContent=fac.toFixed(4);
     var h=document.getElementById('hodNt'); if(h) h.textContent=hod.toFixed(4);

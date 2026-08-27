@@ -41,6 +41,9 @@ FACULTY_INT_FIELDS = (
     'sif_counseling_count',
     'sif_hardcopy_count',
     'sif_softcopy_count',
+    'eos_indiv_projects_count',
+    'eos_group_projects_count',
+    'eos_gtu_marks_count',
 )
 FACULTY_DEC_FIELDS = (
     'load_adj_hours',
@@ -48,6 +51,11 @@ FACULTY_DEC_FIELDS = (
     'ewh_hours',
     'aoa_defined_credit',
     'aoa_undefined_hours',
+    'bos_practice_book_credit',
+    'bos_timetable_prep_credit',
+    'eos_softcopy_attendance_load',
+    'eos_daily_absent_entry',
+    'eos_phd_btech_credit',
 )
 FACULTY_TEXT_FIELDS = (
     'pi_roll_nos',
@@ -82,18 +90,37 @@ def _admin_ok(request):
 
 
 def can_access_nt_dr_admin(request) -> bool:
-    """HOD, departmental admin, semester super admin, or institute super admin."""
-    from core.semester_scope import can_access_dr_weekly_load_report
+    """
+    HOD, semester super admin, or institute super admin may open NT DR admin pages.
+    Departmental admin (role=admin with a fixed department) is excluded.
+    """
+    if not getattr(request, 'user', None) or not request.user.is_authenticated:
+        return False
+    if request.user.is_superuser or request.user.is_staff:
+        return True
+    try:
+        rp = request.user.role_profile
+    except Exception:
+        return False
+    if rp.role == 'hod':
+        return True
+    from core.semester_scope import is_full_institute_super_admin, is_semester_super_admin
 
-    return can_access_dr_weekly_load_report(request)
+    if is_semester_super_admin(request) or is_full_institute_super_admin(request):
+        return True
+    # Institute-level portal admin (no assigned department)
+    if rp.role == 'admin' and not rp.department_id:
+        return True
+    return False
 
 
 def _nt_dr_scope(request) -> dict:
     """
     Scope for NT DR admin pages (mirrors DR weekly load picker):
-    - HOD / dept admin: fixed department
+    - HOD: fixed department
     - Semester super admin: all departments in managed semester
     - Institute super admin: semester + department pickers
+    (Departmental admin cannot access NT DR.)
     """
     from core.semester_scope import (
         departments_for_institute_semester,
@@ -109,7 +136,7 @@ def _nt_dr_scope(request) -> dict:
         return (getp.get(key) or postp.get(key) or '').strip()
     try:
         rp = request.user.role_profile
-        role_dept_id = rp.department_id if rp.role in ('admin', 'hod') else None
+        role_dept_id = rp.department_id if rp.role == 'hod' else None
     except Exception:
         role_dept_id = None
 
@@ -586,6 +613,46 @@ def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decima
             ('Not-defined hours (1 = 5 hrs)', get('aoa_undefined_hours', 0), ''),
         ],
         'aoa',
+    )
+
+    add_section(
+        'Beginning of semester (first week)',
+        bd.get('bos'),
+        [
+            ('Submission of practice book credit', get('bos_practice_book_credit', 0), get('bos_practice_book_credit', 0)),
+            (
+                'Timetable preparation credit as per LJU rule',
+                get('bos_timetable_prep_credit', 0),
+                get('bos_timetable_prep_credit', 0),
+            ),
+        ],
+        'bos',
+    )
+
+    add_section(
+        'End of semester (last week)',
+        bd.get('eos'),
+        [
+            ('No. of individual projects (0.025 each)', get('eos_indiv_projects_count', 0), bd.get('eos_indiv')),
+            ('No. of group projects (0.025 each)', get('eos_group_projects_count', 0), bd.get('eos_group')),
+            (
+                'Softcopy attendance · effective teaching load (× 0.02)',
+                get('eos_softcopy_attendance_load', 0),
+                bd.get('eos_softcopy'),
+            ),
+            (
+                'Daily absent number entry (÷ 75)',
+                get('eos_daily_absent_entry', 0),
+                bd.get('eos_daily_absent'),
+            ),
+            (
+                'PhD completed / pursuing, BE/BTech credit',
+                get('eos_phd_btech_credit', 0),
+                bd.get('eos_phd'),
+            ),
+            ('No. of marks entry in GTU portal', get('eos_gtu_marks_count', 0), ''),
+        ],
+        'eos',
     )
 
     if e:

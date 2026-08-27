@@ -414,25 +414,28 @@ def sidebar_links(request):
                     'hod_extra_lecture_request_review',
                 ]
             )
-        links.append(
-            _make_link(
-                request,
-                'Non-teaching DR',
-                'core:hod_nt_dr_hub',
-                'fa-clipboard-list',
-                'hod_nt_dr_hub',
-                active_name_extra=(
-                    'hod_nt_dr_management',
-                    'hod_nt_dr_details',
-                    'hod_nt_dr_hod_section',
-                    'hod_nt_dr_edit_faculty',
-                    'hod_nt_dr_delete_entry',
-                    'hod_nt_dr_reports',
-                    'hod_nt_dr_excel',
-                    'hod_nt_dr_analytics',
-                ),
+        from core.nt_dr_views import can_access_nt_dr_admin
+
+        if can_access_nt_dr_admin(request):
+            links.append(
+                _make_link(
+                    request,
+                    'Non-teaching DR',
+                    'core:hod_nt_dr_hub',
+                    'fa-clipboard-list',
+                    'hod_nt_dr_hub',
+                    active_name_extra=(
+                        'hod_nt_dr_management',
+                        'hod_nt_dr_details',
+                        'hod_nt_dr_hod_section',
+                        'hod_nt_dr_edit_faculty',
+                        'hod_nt_dr_delete_entry',
+                        'hod_nt_dr_reports',
+                        'hod_nt_dr_excel',
+                        'hod_nt_dr_analytics',
+                    ),
+                )
             )
-        )
         try:
             ci = next(i for i, l in enumerate(links) if l.get('active_name') == 'compile_attendance')
         except StopIteration:

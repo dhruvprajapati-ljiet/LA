@@ -9,7 +9,19 @@ from core.models import NonTeachingDrEntry, NonTeachingDrPeriod
 from core.nt_dr_credits import breakdown_from_values, hod_attributed_minus, values_from_entry
 
 ZERO = Decimal('0')
-CAT_KEYS = ('load', 'parent', 'followup', 'sif', 'ewh', 'aoa', 'hod_credit', 'faculty_credit', 'total')
+CAT_KEYS = (
+    'load',
+    'parent',
+    'followup',
+    'sif',
+    'ewh',
+    'aoa',
+    'bos',
+    'eos',
+    'hod_credit',
+    'faculty_credit',
+    'total',
+)
 
 
 def _z() -> dict[str, Decimal]:
@@ -220,6 +232,8 @@ def build_nt_dr_analytics(
         ('SIF / SIP', cat_totals['sif'], 'sif'),
         ('Extra hrs', cat_totals['ewh'], 'ewh'),
         ('Other act.', cat_totals['aoa'], 'aoa'),
+        ('Begin sem.', cat_totals['bos'], 'bos'),
+        ('End sem.', cat_totals['eos'], 'eos'),
         ('HOD net', cat_totals['hod_credit'], 'hod'),
         ('HOD name +', grand_attr, 'total'),
     ]

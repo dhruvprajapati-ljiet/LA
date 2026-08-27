@@ -147,12 +147,17 @@ def _write_rules_sheet(wb: Workbook):
 # 22 Counsel, 23 Hard, 24 Soft, 25 SIP hrs, 26 SIF credit,
 # 27 EWH desc, 28 EWH hrs, 29 EWH credit,
 # 30 AOA defined desc, 31 AOA defined cr, 32 AOA undef desc, 33 AOA undef hrs, 34 AOA credit,
-# 35 Leave, 36 Error desc, 37 Error cr, 38 Delay desc, 39 Delay days, 40 Delay cr,
-# 41 Comment desc, 42 Comment cr, 43 Extra desc, 44 Extra cr,
-# 45 Other HOD initials, 46 Other minus, 47 Other plus, 48 HOD credit,
-# 49 Total NT, 50 Faculty initials
+# 35 BOS practice book cr, 36 BOS timetable cr, 37 BOS credit,
+# 38 EOS indiv projects, 39 EOS group projects,
+# 40 Softcopy load, 41 Softcopy credit (×0.02),
+# 42 Daily absent entry, 43 Daily absent credit (÷75),
+# 44 PhD/BTech cr, 45 GTU marks count, 46 EOS credit,
+# 47 Leave, 48 Error desc, 49 Error cr, 50 Delay desc, 51 Delay days, 52 Delay cr,
+# 53 Comment desc, 54 Comment cr, 55 Extra desc, 56 Extra cr,
+# 57 Other HOD initials, 58 Other minus, 59 Other plus, 60 HOD credit,
+# 61 Total NT, 62 Faculty initials
 
-NCOLS = 50
+NCOLS = 62
 
 HEADERS_ROW3 = [
     (1, 1, 'Sr', 'fac'),
@@ -164,8 +169,10 @@ HEADERS_ROW3 = [
     (22, 26, 'SIF / SIP credit', 'sif'),
     (27, 29, 'Extra working hours', 'ewh'),
     (30, 34, 'Any other activity', 'aoa'),
-    (35, 48, 'HOD section', 'hod'),
-    (49, 50, 'Summary', 'total'),
+    (35, 37, 'Beginning of semester (first week)', 'bos'),
+    (38, 46, 'End of semester (last week)', 'eos'),
+    (47, 60, 'HOD section', 'hod'),
+    (61, 62, 'Summary', 'total'),
 ]
 
 SUB_HEADERS = [
@@ -203,22 +210,34 @@ SUB_HEADERS = [
     (32, 'Not defined\ndescription'),
     (33, 'Hours\n(1 = 5 hrs)'),
     (34, 'Activity credit'),
-    (35, 'Leave taken\n+ credit (−1, 0, …)'),
-    (36, 'Error in work\ndescription'),
-    (37, 'Error minus credit'),
-    (38, 'Delay description'),
-    (39, 'Delay days'),
-    (40, 'Delay minus credit'),
-    (41, 'HOD comment'),
-    (42, 'Comment minus'),
-    (43, 'Extra work by HOD'),
-    (44, 'Extra plus credit'),
-    (45, 'Other HOD initials'),
-    (46, 'Other HOD minus'),
-    (47, 'Other HOD plus'),
-    (48, 'HOD net credit'),
-    (49, 'Total NT credit'),
-    (50, 'Faculty initials'),
+    (35, 'Practice book\ncredit'),
+    (36, 'Timetable prep\ncredit (LJU)'),
+    (37, 'Begin-sem credit'),
+    (38, 'Individual projects\n(0.025 each)'),
+    (39, 'Group projects\n(0.025 each)'),
+    (40, 'Softcopy att.\neffective load'),
+    (41, 'Softcopy credit\n(load × 0.02)'),
+    (42, 'Daily absent\nentry value'),
+    (43, 'Daily absent credit\n(value ÷ 75)'),
+    (44, 'PhD / BE-BTech\ncredit'),
+    (45, 'GTU marks\nentries'),
+    (46, 'End-sem credit'),
+    (47, 'Leave taken\n+ credit (−1, 0, …)'),
+    (48, 'Error in work\ndescription'),
+    (49, 'Error minus credit'),
+    (50, 'Delay description'),
+    (51, 'Delay days'),
+    (52, 'Delay minus credit'),
+    (53, 'HOD comment'),
+    (54, 'Comment minus'),
+    (55, 'Extra work by HOD'),
+    (56, 'Extra plus credit'),
+    (57, 'Other HOD initials'),
+    (58, 'Other HOD minus'),
+    (59, 'Other HOD plus'),
+    (60, 'HOD net credit'),
+    (61, 'Total NT credit'),
+    (62, 'Faculty initials'),
 ]
 
 COL_WIDTHS = {
@@ -229,10 +248,15 @@ COL_WIDTHS = {
     22: 12, 23: 12, 24: 12, 25: 12, 26: 12,
     27: 22, 28: 12, 29: 10,
     30: 18, 31: 12, 32: 18, 33: 10, 34: 12,
-    35: 10, 36: 16, 37: 12, 38: 16, 39: 10, 40: 12,
-    41: 16, 42: 12, 43: 16, 44: 12, 45: 12, 46: 12, 47: 12, 48: 12,
-    49: 14, 50: 12,
+    35: 12, 36: 12, 37: 12,
+    38: 12, 39: 12, 40: 12, 41: 12, 42: 12, 43: 12, 44: 12, 45: 10, 46: 12,
+    47: 10, 48: 16, 49: 12, 50: 16, 51: 10, 52: 12,
+    53: 16, 54: 12, 55: 16, 56: 12, 57: 12, 58: 12, 59: 12, 60: 12,
+    61: 14, 62: 12,
 }
+
+FILLS['bos'] = PatternFill('solid', fgColor='FDBA74')
+FILLS['eos'] = PatternFill('solid', fgColor='C4B5FD')
 
 SUB_FILL_BY_COL = {}
 for a, b, _t, key in HEADERS_ROW3:
@@ -338,28 +362,40 @@ def _write_daily_sheet(wb: Workbook, dept, report_date: date, faculties, entries
             32: (entry.aoa_undefined_desc if entry else '') or '',
             33: float(entry.aoa_undefined_hours) if entry else 0,
             34: float(bd['aoa']),
-            35: ((entry.hod_leave_taken if entry else '') or '') + (
+            35: float(entry.bos_practice_book_credit) if entry else 0,
+            36: float(entry.bos_timetable_prep_credit) if entry else 0,
+            37: float(bd['bos']),
+            38: entry.eos_indiv_projects_count if entry else 0,
+            39: entry.eos_group_projects_count if entry else 0,
+            40: float(entry.eos_softcopy_attendance_load) if entry else 0,
+            41: float(bd['eos_softcopy']),
+            42: float(entry.eos_daily_absent_entry) if entry else 0,
+            43: float(bd['eos_daily_absent']),
+            44: float(entry.eos_phd_btech_credit) if entry else 0,
+            45: entry.eos_gtu_marks_count if entry else 0,
+            46: float(bd['eos']),
+            47: ((entry.hod_leave_taken if entry else '') or '') + (
                 f' ({entry.hod_leave_credit})' if entry and entry.hod_leave_credit else ''
             ),
-            36: (entry.hod_error_desc if entry else '') or '',
-            37: float(entry.hod_error_credit) if entry else 0,
-            38: (entry.hod_delay_desc if entry else '') or '',
-            39: entry.hod_delay_days if entry else 0,
-            40: float(entry.hod_delay_credit) if entry else 0,
-            41: (entry.hod_comment_desc if entry else '') or '',
-            42: float(entry.hod_comment_credit) if entry else 0,
-            43: (entry.hod_extra_desc if entry else '') or '',
-            44: float(entry.hod_extra_credit) if entry else 0,
-            45: (entry.hod_other_hod_initials if entry else '') or '',
-            46: float(entry.hod_other_minus) if entry else 0,
-            47: float(entry.hod_other_plus) if entry else 0,
-            48: float(bd['hod_credit']),
-            49: float(total_with_hod),
-            50: fac.short_name,
+            48: (entry.hod_error_desc if entry else '') or '',
+            49: float(entry.hod_error_credit) if entry else 0,
+            50: (entry.hod_delay_desc if entry else '') or '',
+            51: entry.hod_delay_days if entry else 0,
+            52: float(entry.hod_delay_credit) if entry else 0,
+            53: (entry.hod_comment_desc if entry else '') or '',
+            54: float(entry.hod_comment_credit) if entry else 0,
+            55: (entry.hod_extra_desc if entry else '') or '',
+            56: float(entry.hod_extra_credit) if entry else 0,
+            57: (entry.hod_other_hod_initials if entry else '') or '',
+            58: float(entry.hod_other_minus) if entry else 0,
+            59: float(entry.hod_other_plus) if entry else 0,
+            60: float(bd['hod_credit']),
+            61: float(total_with_hod),
+            62: fac.short_name,
         }
         for c, v in vals.items():
-            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 8, 9, 27, 30, 32, 36, 38, 41, 43) else WRAP)
-            if c in (7, 15, 21, 26, 29, 34, 48, 49):
+            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 8, 9, 27, 30, 32, 48, 50, 53, 55) else WRAP)
+            if c in (7, 15, 21, 26, 29, 34, 37, 41, 43, 44, 46, 60, 61):
                 cell.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
                 cell.number_format = '0.00'
         ws.row_dimensions[r].height = 32
@@ -372,13 +408,15 @@ def _write_daily_sheet(wb: Workbook, dept, report_date: date, faculties, entries
         ws.cell(tot_row, c).font = HDR
     # SUM columns: all numeric data columns (count + credit)
     _DAILY_SUM_COLS = {
-        6, 7,                          # load hours, load credit
-        11, 12, 13, 14, 15,            # home visits, ptm, parent credit
-        16, 17, 18, 19, 20, 21,        # follow-up counts, credit
-        22, 23, 24, 25, 26,            # SIF counts, hours, credit
-        28, 29,                        # EWH hours, credit
-        31, 33, 34,                    # AOA credit, hours, credit
-        37, 39, 40, 42, 44, 46, 47, 48, 49,  # HOD credits
+        6, 7,
+        11, 12, 13, 14, 15,
+        16, 17, 18, 19, 20, 21,
+        22, 23, 24, 25, 26,
+        28, 29,
+        31, 33, 34,
+        35, 36, 37,
+        38, 39, 40, 41, 42, 43, 44, 45, 46,
+        49, 51, 52, 54, 56, 58, 59, 60, 61,
     }
     start_data = 5
     end_data = 4 + len(faculties)
@@ -403,7 +441,7 @@ def _week_range_label(week: dict) -> str:
 
 def _write_compile_sheet(wb: Workbook, dept, week: dict, faculties, entries_map: dict, inst_label: str, attr_map_by_date: dict | None = None):
     """
-    Compile sheet: same column structure as daily sheets (NCOLS=50),
+    Compile sheet: same column structure as daily sheets (NCOLS=62),
     but values are summed / combined across all days in the week.
     Text fields (roll nos, descriptions) are joined with newlines.
     Numeric fields are summed. HOD text fields show the last non-empty value.
@@ -464,6 +502,9 @@ def _write_compile_sheet(wb: Workbook, dept, week: dict, faculties, entries_map:
             'fu_la_received', 'fu_la_not_received', 'fu_other_received', 'fu_other_not_received', 'fu_sms_count',
             'sif_counseling_count', 'sif_hardcopy_count', 'sif_softcopy_count', 'sip_office_hours',
             'ewh_hours', 'aoa_defined_credit', 'aoa_undefined_hours',
+            'bos_practice_book_credit', 'bos_timetable_prep_credit',
+            'eos_indiv_projects_count', 'eos_group_projects_count', 'eos_softcopy_attendance_load',
+            'eos_daily_absent_entry', 'eos_phd_btech_credit', 'eos_gtu_marks_count',
             'hod_leave_credit', 'hod_error_credit', 'hod_delay_credit', 'hod_comment_credit',
             'hod_extra_credit', 'hod_other_minus', 'hod_other_plus', 'hod_delay_days',
         )}
@@ -531,27 +572,39 @@ def _write_compile_sheet(wb: Workbook, dept, week: dict, faculties, entries_map:
             32: t('aoa_undefined_desc'),
             33: float(agg['aoa_undefined_hours']),
             34: float(bd['aoa']),
-            35: t('hod_leave_taken') + (f' ({float(agg["hod_leave_credit"])})' if agg['hod_leave_credit'] else ''),
-            36: t('hod_error_desc'),
-            37: float(agg['hod_error_credit']),
-            38: t('hod_delay_desc'),
-            39: int(agg['hod_delay_days']),
-            40: float(agg['hod_delay_credit']),
-            41: t('hod_comment_desc'),
-            42: float(agg['hod_comment_credit']),
-            43: t('hod_extra_desc'),
-            44: float(agg['hod_extra_credit']),
-            45: t('hod_other_hod_initials'),
-            46: float(agg['hod_other_minus']),
-            47: float(agg['hod_other_plus']),
-            48: float(bd['hod_credit']),
-            49: float(total_week),
-            50: fac.short_name,
+            35: float(agg['bos_practice_book_credit']),
+            36: float(agg['bos_timetable_prep_credit']),
+            37: float(bd['bos']),
+            38: int(agg['eos_indiv_projects_count']),
+            39: int(agg['eos_group_projects_count']),
+            40: float(agg['eos_softcopy_attendance_load']),
+            41: float(bd['eos_softcopy']),
+            42: float(agg['eos_daily_absent_entry']),
+            43: float(bd['eos_daily_absent']),
+            44: float(agg['eos_phd_btech_credit']),
+            45: int(agg['eos_gtu_marks_count']),
+            46: float(bd['eos']),
+            47: t('hod_leave_taken') + (f' ({float(agg["hod_leave_credit"])})' if agg['hod_leave_credit'] else ''),
+            48: t('hod_error_desc'),
+            49: float(agg['hod_error_credit']),
+            50: t('hod_delay_desc'),
+            51: int(agg['hod_delay_days']),
+            52: float(agg['hod_delay_credit']),
+            53: t('hod_comment_desc'),
+            54: float(agg['hod_comment_credit']),
+            55: t('hod_extra_desc'),
+            56: float(agg['hod_extra_credit']),
+            57: t('hod_other_hod_initials'),
+            58: float(agg['hod_other_minus']),
+            59: float(agg['hod_other_plus']),
+            60: float(bd['hod_credit']),
+            61: float(total_week),
+            62: fac.short_name,
         }
 
         for c, v in vals.items():
-            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 8, 9, 27, 30, 32, 36, 38, 41, 43) else WRAP)
-            if c in (7, 15, 21, 26, 29, 34, 48, 49):
+            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 8, 9, 27, 30, 32, 48, 50, 53, 55) else WRAP)
+            if c in (7, 15, 21, 26, 29, 34, 37, 41, 43, 44, 46, 60, 61):
                 cell.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
                 cell.number_format = '0.00'
         ws.row_dimensions[r].height = 36
@@ -570,7 +623,9 @@ def _write_compile_sheet(wb: Workbook, dept, week: dict, faculties, entries_map:
         22, 23, 24, 25, 26,
         28, 29,
         31, 33, 34,
-        37, 39, 40, 42, 44, 46, 47, 48, 49,
+        35, 36, 37,
+        38, 39, 40, 41, 42, 43, 44, 45, 46,
+        49, 51, 52, 54, 56, 58, 59, 60, 61,
     }
     start_data = 5
     end_data = 4 + len(faculties)

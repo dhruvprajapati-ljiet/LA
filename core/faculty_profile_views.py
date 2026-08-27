@@ -340,9 +340,129 @@ FACULTY_PROFILE_SAVE_FIELDS = (
     'current_hod_name',
     'specialization',
     'research_paper_publication',
+    'research_papers',
     'phd_guidance',
     'faculty_receiving_phd',
 )
+
+RESEARCH_PAPER_KEYS = (
+    'title',
+    'journal',
+    'issn_isbn',
+    'publication_link',
+    'year',
+    'h_index',
+    'i_index',
+)
+
+
+def normalize_research_papers(raw) -> list[dict]:
+    """Return a clean list of research-paper dicts."""
+    if not isinstance(raw, list):
+        return []
+    out: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        paper = {
+            'title': str(item.get('title') or '').strip()[:300],
+            'journal': str(item.get('journal') or '').strip()[:300],
+            'issn_isbn': str(item.get('issn_isbn') or '').strip()[:80],
+            'publication_link': str(item.get('publication_link') or '').strip()[:500],
+            'year': str(item.get('year') or '').strip()[:20],
+            'h_index': str(item.get('h_index') or '').strip()[:40],
+            'i_index': str(item.get('i_index') or '').strip()[:40],
+        }
+        if not any(paper[k] for k in RESEARCH_PAPER_KEYS):
+            continue
+        out.append(paper)
+    return out
+
+
+def research_papers_for_faculty(faculty: Faculty) -> list[dict]:
+    """Papers for UI; fall back to legacy single text field."""
+    papers = normalize_research_papers(getattr(faculty, 'research_papers', None))
+    if papers:
+        return papers
+    legacy = (getattr(faculty, 'research_paper_publication', None) or '').strip()
+    if legacy and legacy.upper() not in ('NA', 'N/A', '-', 'NIL', 'NONE'):
+        return [
+            {
+                'title': legacy[:300],
+                'journal': '',
+                'issn_isbn': '',
+                'publication_link': '',
+                'year': '',
+                'h_index': '',
+                'i_index': '',
+            }
+        ]
+    return []
+
+
+def research_papers_summary(papers: list[dict], max_len: int = 300) -> str:
+    titles = [p['title'] for p in papers if p.get('title')]
+    if not titles:
+        return ''
+    text = '; '.join(titles)
+    return text[:max_len]
+
+
+def format_research_papers_for_excel(papers: list[dict]) -> str:
+    lines: list[str] = []
+    for i, p in enumerate(papers, start=1):
+        parts = []
+        if p.get('title'):
+            parts.append(f"Title: {p['title']}")
+        if p.get('journal'):
+            parts.append(f"Journal/Source: {p['journal']}")
+        if p.get('issn_isbn'):
+            parts.append(f"ISSN/ISBN: {p['issn_isbn']}")
+        if p.get('publication_link'):
+            parts.append(f"Link: {p['publication_link']}")
+        if p.get('year'):
+            parts.append(f"Year: {p['year']}")
+        if p.get('h_index'):
+            parts.append(f"H-index: {p['h_index']}")
+        if p.get('i_index'):
+            parts.append(f"I-index: {p['i_index']}")
+        if parts:
+            lines.append(f"{i}. " + ' | '.join(parts))
+    return '\n'.join(lines)
+
+
+def _parse_research_papers_from_post(request) -> list[dict]:
+    titles = request.POST.getlist('research_paper_title')
+    journals = request.POST.getlist('research_paper_journal')
+    issns = request.POST.getlist('research_paper_issn')
+    links = request.POST.getlist('research_paper_link')
+    years = request.POST.getlist('research_paper_year')
+    h_indexes = request.POST.getlist('research_paper_h_index')
+    i_indexes = request.POST.getlist('research_paper_i_index')
+    n = max(
+        len(titles),
+        len(journals),
+        len(issns),
+        len(links),
+        len(years),
+        len(h_indexes),
+        len(i_indexes),
+        0,
+    )
+    raw: list[dict] = []
+    for i in range(n):
+        raw.append(
+            {
+                'title': titles[i] if i < len(titles) else '',
+                'journal': journals[i] if i < len(journals) else '',
+                'issn_isbn': issns[i] if i < len(issns) else '',
+                'publication_link': links[i] if i < len(links) else '',
+                'year': years[i] if i < len(years) else '',
+                'h_index': h_indexes[i] if i < len(h_indexes) else '',
+                'i_index': i_indexes[i] if i < len(i_indexes) else '',
+            }
+        )
+    return normalize_research_papers(raw)
 
 
 def _can_upload_profile_excel(request) -> bool:
@@ -462,6 +582,8 @@ def _parse_profile_post(request, faculty: Faculty) -> dict:
     if not qualification and (qual_degree or qual_uni or qual_date):
         qualification = ', '.join(p for p in (qual_degree, qual_uni, qual_date) if p)[:300]
 
+    papers = _parse_research_papers_from_post(request)
+
     return {
         'full_name': full_name or faculty.full_name,
         'short_name': short_name,
@@ -483,7 +605,8 @@ def _parse_profile_post(request, faculty: Faculty) -> dict:
         'ljiet_role': clip('ljiet_role'),
         'current_hod_name': clip('current_hod_name'),
         'specialization': clip('specialization'),
-        'research_paper_publication': clip('research_paper_publication'),
+        'research_papers': papers,
+        'research_paper_publication': research_papers_summary(papers),
         'phd_guidance': clip('phd_guidance'),
         'faculty_receiving_phd': clip('faculty_receiving_phd'),
     }
@@ -626,6 +749,7 @@ def faculty_profile(request, pk=None):
             'profile_photo_faculty': photo_faculty,
             'profile_photo_url': profile_photo_url,
             'profile_photo_max_kb': FACULTY_PROFILE_PHOTO_MAX_BYTES // 1024,
+            'research_papers': research_papers_for_faculty(target),
         },
     )
 
@@ -792,7 +916,8 @@ def faculty_profile_excel(request):
             fac.ljiet_role or '',
             fac.current_hod_name or '',
             fac.specialization or '',
-            fac.research_paper_publication or '',
+            format_research_papers_for_excel(research_papers_for_faculty(fac))
+            or (fac.research_paper_publication or ''),
             fac.phd_guidance or '',
             fac.faculty_receiving_phd or '',
             fac.mobile_no or '',

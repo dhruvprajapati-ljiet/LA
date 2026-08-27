@@ -46,6 +46,8 @@
                                 {% if day.bd.sif %}<span class="nt-chip nt-chip-sif is-on">SIF <b>{{ day.bd.sif|creditformat }}</b></span>{% endif %}
                                 {% if day.bd.ewh %}<span class="nt-chip nt-chip-ewh is-on">Extra <b>{{ day.bd.ewh|creditformat }}</b></span>{% endif %}
                                 {% if day.bd.aoa %}<span class="nt-chip nt-chip-aoa is-on">Other <b>{{ day.bd.aoa|creditformat }}</b></span>{% endif %}
+                                {% if day.bd.bos %}<span class="nt-chip nt-chip-bos is-on">Begin <b>{{ day.bd.bos|creditformat }}</b></span>{% endif %}
+                                {% if day.bd.eos %}<span class="nt-chip nt-chip-eos is-on">End <b>{{ day.bd.eos|creditformat }}</b></span>{% endif %}
                                 {% if day.bd.hod_credit %}<span class="nt-chip nt-chip-hod is-on">HOD <b>{{ day.bd.hod_credit|creditformat }}</b></span>{% endif %}
                                 {% if day.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ day.hod_attributed_plus|creditformat }}</span>{% endif %}
                             </span>

@@ -512,7 +512,19 @@ class Faculty(models.Model):
     )
     current_hod_name = models.CharField(max_length=30, blank=True)
     specialization = models.CharField(max_length=200, blank=True)
-    research_paper_publication = models.CharField(max_length=300, blank=True)
+    research_paper_publication = models.CharField(
+        max_length=300,
+        blank=True,
+        help_text='Legacy summary of research papers (auto-filled from research_papers).',
+    )
+    research_papers = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=(
+            'List of research papers: '
+            '[{title, journal, issn_isbn, publication_link, year, h_index, i_index}, ...]'
+        ),
+    )
     phd_guidance = models.CharField(max_length=50, blank=True)
     faculty_receiving_phd = models.CharField(max_length=50, blank=True)
     profile_photo = models.ImageField(
@@ -2583,6 +2595,52 @@ class NonTeachingDrEntry(models.Model):
     aoa_defined_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
     aoa_undefined_desc = models.TextField(blank=True, default='')
     aoa_undefined_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+
+    # Beginning of semester (first week) — manual credits
+    bos_practice_book_credit = models.DecimalField(
+        max_digits=8,
+        decimal_places=3,
+        default=0,
+        help_text='Submission of practice book credit (enter credit).',
+    )
+    bos_timetable_prep_credit = models.DecimalField(
+        max_digits=8,
+        decimal_places=3,
+        default=0,
+        help_text='Timetable preparation credit as per LJU rule (enter at beginning of semester).',
+    )
+
+    # End of semester (last week)
+    eos_indiv_projects_count = models.PositiveIntegerField(
+        default=0,
+        help_text='No. of individual projects handled (0.025 credit per student).',
+    )
+    eos_group_projects_count = models.PositiveIntegerField(
+        default=0,
+        help_text='No. of group projects handled (0.025 credit per group).',
+    )
+    eos_softcopy_attendance_load = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        default=0,
+        help_text='Softcopy attendance effective teaching load (credit = load × 0.02).',
+    )
+    eos_daily_absent_entry = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        default=0,
+        help_text='Daily absent number entry value (credit = value ÷ 75).',
+    )
+    eos_phd_btech_credit = models.DecimalField(
+        max_digits=8,
+        decimal_places=3,
+        default=0,
+        help_text='PhD completed/pursuing, BE/BTech credit (manual; latest semester fees paid).',
+    )
+    eos_gtu_marks_count = models.PositiveIntegerField(
+        default=0,
+        help_text='No. of marks entries in GTU portal.',
+    )
 
     hod_on_leave = models.BooleanField(default=False)
     hod_leave_taken = models.TextField(blank=True, default='')

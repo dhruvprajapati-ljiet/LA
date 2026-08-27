@@ -317,6 +317,42 @@ body.fp-page-scope .main-content {
 .fp-panel-head-ico--dept { background: linear-gradient(135deg, #14b8a6, #0d9488); }
 .fp-panel-head-ico--research { background: linear-gradient(135deg, #ec4899, #db2777); }
 
+/* Research papers — multi entry */
+.fp-papers-head {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+  margin-bottom: .85rem;
+}
+.fp-papers-head label { margin-bottom: 0; }
+.fp-btn-add-paper {
+  display: inline-flex; align-items: center; gap: .35rem;
+  padding: .4rem .85rem; border-radius: 8px; font-size: .78rem; font-weight: 700;
+  border: 1.5px solid #f9a8d4; color: #be185d; background: #fdf2f8; cursor: pointer;
+  transition: all .2s;
+}
+.fp-btn-add-paper:hover { background: #fce7f3; border-color: #ec4899; color: #9d174d; }
+.fp-paper-card {
+  border: 1px solid #fbcfe8; border-radius: 12px; padding: 1rem 1.1rem;
+  background: linear-gradient(180deg, #fff 0%, #fdf2f8 100%);
+  margin-bottom: .85rem; position: relative;
+}
+.fp-paper-card-top {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  margin-bottom: .75rem;
+}
+.fp-paper-badge {
+  font-size: .72rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
+  color: #be185d; background: #fce7f3; border-radius: 6px; padding: .2rem .55rem;
+}
+.fp-btn-remove-paper {
+  display: inline-flex; align-items: center; gap: .3rem;
+  padding: .28rem .65rem; border-radius: 7px; font-size: .72rem; font-weight: 700;
+  border: 1px solid #fecaca; color: #b91c1c; background: #fef2f2; cursor: pointer;
+}
+.fp-btn-remove-paper:hover { background: #fee2e2; }
+.fp-papers-empty {
+  font-size: .82rem; color: #94a3b8; padding: .5rem 0 .25rem;
+}
+
 @media (max-width: 575px) {
   .fp-brand-logos img { height: 40px; }
   .fp-meta-grid { grid-template-columns: 1fr; }
@@ -763,10 +799,132 @@ body.fp-page-scope .main-content {
           <div class="fp-panel-body">
             <div class="row g-4">
               <div class="col-12 fp-field">
-                <label>Research paper publication</label>
-                <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-file-alt"></i></span>
-                  <input type="text" name="research_paper_publication" maxlength="300" value="{{ target.research_paper_publication }}" {% if not can_edit %}readonly{% endif %}>
+                <div class="fp-papers-head">
+                  <label>Research paper publication</label>
+                  {% if can_edit %}
+                  <button type="button" class="fp-btn-add-paper" id="fpAddPaperBtn">
+                    <i class="fas fa-plus"></i> Add paper
+                  </button>
+                  {% endif %}
                 </div>
+                <div id="fpPapersList">
+                  {% for paper in research_papers %}
+                  <div class="fp-paper-card" data-paper-card>
+                    <div class="fp-paper-card-top">
+                      <span class="fp-paper-badge">Paper {{ forloop.counter }}</span>
+                      {% if can_edit %}
+                      <button type="button" class="fp-btn-remove-paper" data-remove-paper title="Remove this paper">
+                        <i class="fas fa-trash-alt"></i> Remove
+                      </button>
+                      {% endif %}
+                    </div>
+                    <div class="row g-3">
+                      <div class="col-12 fp-field">
+                        <label>Research paper title</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-book"></i></span>
+                          <input type="text" name="research_paper_title" maxlength="300" value="{{ paper.title }}" placeholder="Enter paper title" {% if not can_edit %}readonly{% endif %}>
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-6 fp-field">
+                        <label>Journal / source</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-newspaper"></i></span>
+                          <input type="text" name="research_paper_journal" maxlength="300" value="{{ paper.journal }}" placeholder="Journal or conference name" {% if not can_edit %}readonly{% endif %}>
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-6 fp-field">
+                        <label>ISSN / ISBN number</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-barcode"></i></span>
+                          <input type="text" name="research_paper_issn" maxlength="80" value="{{ paper.issn_isbn }}" placeholder="ISSN or ISBN" {% if not can_edit %}readonly{% endif %}>
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-8 fp-field">
+                        <label>Publication link</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-link"></i></span>
+                          <input type="text" name="research_paper_link" maxlength="500" value="{{ paper.publication_link }}" placeholder="https://..." {% if not can_edit %}readonly{% endif %}>
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-4 fp-field">
+                        <label>Year of publish paper</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-calendar-alt"></i></span>
+                          <input type="text" name="research_paper_year" maxlength="20" value="{{ paper.year }}" placeholder="e.g. 2024" {% if not can_edit %}readonly{% endif %}>
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-6 fp-field">
+                        <label>H-index of journal</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-chart-line"></i></span>
+                          <input type="text" name="research_paper_h_index" maxlength="40" value="{{ paper.h_index }}" placeholder="H-index" {% if not can_edit %}readonly{% endif %}>
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-6 fp-field">
+                        <label>I-index of journal</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-chart-bar"></i></span>
+                          <input type="text" name="research_paper_i_index" maxlength="40" value="{{ paper.i_index }}" placeholder="I-index" {% if not can_edit %}readonly{% endif %}>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  {% empty %}
+                  {% if not can_edit %}
+                  <p class="fp-papers-empty mb-0">No research papers added.</p>
+                  {% endif %}
+                  {% endfor %}
+                </div>
+                {% if can_edit %}
+                <template id="fpPaperTemplate">
+                  <div class="fp-paper-card" data-paper-card>
+                    <div class="fp-paper-card-top">
+                      <span class="fp-paper-badge">Paper</span>
+                      <button type="button" class="fp-btn-remove-paper" data-remove-paper title="Remove this paper">
+                        <i class="fas fa-trash-alt"></i> Remove
+                      </button>
+                    </div>
+                    <div class="row g-3">
+                      <div class="col-12 fp-field">
+                        <label>Research paper title</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-book"></i></span>
+                          <input type="text" name="research_paper_title" maxlength="300" value="" placeholder="Enter paper title">
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-6 fp-field">
+                        <label>Journal / source</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-newspaper"></i></span>
+                          <input type="text" name="research_paper_journal" maxlength="300" value="" placeholder="Journal or conference name">
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-6 fp-field">
+                        <label>ISSN / ISBN number</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-barcode"></i></span>
+                          <input type="text" name="research_paper_issn" maxlength="80" value="" placeholder="ISSN or ISBN">
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-8 fp-field">
+                        <label>Publication link</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-link"></i></span>
+                          <input type="text" name="research_paper_link" maxlength="500" value="" placeholder="https://...">
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-4 fp-field">
+                        <label>Year of publish paper</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-calendar-alt"></i></span>
+                          <input type="text" name="research_paper_year" maxlength="20" value="" placeholder="e.g. 2024">
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-6 fp-field">
+                        <label>H-index of journal</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-chart-line"></i></span>
+                          <input type="text" name="research_paper_h_index" maxlength="40" value="" placeholder="H-index">
+                        </div>
+                      </div>
+                      <div class="col-12 col-md-6 fp-field">
+                        <label>I-index of journal</label>
+                        <div class="fi-wrap"><span class="fi-ico"><i class="fas fa-chart-bar"></i></span>
+                          <input type="text" name="research_paper_i_index" maxlength="40" value="" placeholder="I-index">
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+                {% endif %}
               </div>
               <div class="col-12 col-md-6 fp-field">
                 <label>Ph.D. guidance</label>
@@ -802,16 +960,65 @@ body.fp-page-scope .main-content {
   <script>
   (function () {
     var input = document.getElementById('fpProfilePhotoInput');
-    if (!input) { return; }
-    var maxKb = {% if profile_photo_max_kb %}{{ profile_photo_max_kb }}{% else %}200{% endif %};
-    input.addEventListener('change', function () {
-      var f = input.files && input.files[0];
-      if (!f) { return; }
-      if (f.size > maxKb * 1024) {
-        alert('Photo must be ' + maxKb + ' KB or smaller. This file is about ' + Math.round(f.size / 1024) + ' KB.');
-        input.value = '';
-      }
+    if (input) {
+      var maxKb = {% if profile_photo_max_kb %}{{ profile_photo_max_kb }}{% else %}200{% endif %};
+      input.addEventListener('change', function () {
+        var f = input.files && input.files[0];
+        if (!f) { return; }
+        if (f.size > maxKb * 1024) {
+          alert('Photo must be ' + maxKb + ' KB or smaller. This file is about ' + Math.round(f.size / 1024) + ' KB.');
+          input.value = '';
+        }
+      });
+    }
+
+    var list = document.getElementById('fpPapersList');
+    var tpl = document.getElementById('fpPaperTemplate');
+    var addBtn = document.getElementById('fpAddPaperBtn');
+    if (!list || !tpl || !addBtn) { return; }
+
+    function renumber() {
+      var cards = list.querySelectorAll('[data-paper-card]');
+      cards.forEach(function (card, i) {
+        var badge = card.querySelector('.fp-paper-badge');
+        if (badge) { badge.textContent = 'Paper ' + (i + 1); }
+      });
+    }
+
+    function addPaper() {
+      var node = tpl.content.firstElementChild.cloneNode(true);
+      list.appendChild(node);
+      renumber();
+      var first = node.querySelector('input[name="research_paper_title"]');
+      if (first) { first.focus(); }
+    }
+
+    addBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      addPaper();
     });
+
+    list.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-remove-paper]');
+      if (!btn) { return; }
+      e.preventDefault();
+      var card = btn.closest('[data-paper-card]');
+      if (!card) { return; }
+      var cards = list.querySelectorAll('[data-paper-card]');
+      if (cards.length <= 1) {
+        card.querySelectorAll('input').forEach(function (inp) { inp.value = ''; });
+        renumber();
+        return;
+      }
+      card.remove();
+      renumber();
+    });
+
+    if (!list.querySelector('[data-paper-card]')) {
+      addPaper();
+    } else {
+      renumber();
+    }
   })();
   </script>
   {% endif %}

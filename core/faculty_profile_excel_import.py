@@ -285,7 +285,23 @@ def apply_profile_row_to_faculty(faculty: Faculty, row: dict[str, str]) -> list[
     set_char('ljiet_role', row.get('ljiet_role', ''), 80)
     set_char('current_hod_name', row.get('current_hod_name', ''), 30)
     set_char('specialization', row.get('specialization', ''), 200)
-    set_char('research_paper_publication', row.get('research_paper_publication', ''), 300)
+    research_text = (row.get('research_paper_publication') or '').strip()
+    if research_text:
+        set_char('research_paper_publication', research_text, 300)
+        papers = [
+            {
+                'title': research_text[:300],
+                'journal': '',
+                'issn_isbn': '',
+                'publication_link': '',
+                'year': '',
+                'h_index': '',
+                'i_index': '',
+            }
+        ]
+        if faculty.research_papers != papers:
+            faculty.research_papers = papers
+            updated.append('research_papers')
     set_char('phd_guidance', row.get('phd_guidance', ''), 50)
     set_char('faculty_receiving_phd', row.get('faculty_receiving_phd', ''), 50)
     set_char('email', row.get('email', ''), 254)

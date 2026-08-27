@@ -222,6 +222,8 @@
                     <span class="nt-chip nt-chip-sif{% if r.bd.sif %} is-on{% endif %}">SIF <b>{{ r.bd.sif|creditformat }}</b></span>
                     <span class="nt-chip nt-chip-ewh{% if r.bd.ewh %} is-on{% endif %}">Extra <b>{{ r.bd.ewh|creditformat }}</b></span>
                     <span class="nt-chip nt-chip-aoa{% if r.bd.aoa %} is-on{% endif %}">Other <b>{{ r.bd.aoa|creditformat }}</b></span>
+                    <span class="nt-chip nt-chip-bos{% if r.bd.bos %} is-on{% endif %}">Begin <b>{{ r.bd.bos|creditformat }}</b></span>
+                    <span class="nt-chip nt-chip-eos{% if r.bd.eos %} is-on{% endif %}">End <b>{{ r.bd.eos|creditformat }}</b></span>
                     <span class="nt-chip nt-chip-hod{% if r.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ r.bd.hod_credit|creditformat }}</b></span>
                     {% if r.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ r.hod_attributed_plus|creditformat }}</span>{% endif %}
                 </span>
