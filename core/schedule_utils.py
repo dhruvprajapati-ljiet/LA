@@ -50,3 +50,14 @@ def get_all_schedule_days(dept):
         .values_list('day', flat=True)
         .distinct()
     ) - {None, ''}
+
+
+def get_all_schedule_days_for_faculty(dept, faculty_ids):
+    """Weekday names this faculty has in ANY schedule version for the department."""
+    if not dept or not faculty_ids:
+        return set()
+    return set(
+        ScheduleSlot.objects.filter(department=dept, faculty_id__in=list(faculty_ids))
+        .values_list('day', flat=True)
+        .distinct()
+    ) - {None, ''}

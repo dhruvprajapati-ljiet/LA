@@ -1228,7 +1228,9 @@ def _dates_for_lecture_cancellation(dept):
     if dates:
         return dates
     # Fallback when no term phases: wide range (past 6 months + next 18 months), weekdays with schedule
-    day_set = _effective_day_set_for_dept(dept, datetime.now().date())
+    from core.schedule_utils import get_all_schedule_days
+
+    day_set = get_all_schedule_days(dept) or _effective_day_set_for_dept(dept, datetime.now().date())
     day_set = {d.lower() for d in day_set if d}
     if not day_set:
         return []
@@ -13736,8 +13738,15 @@ def faculty_attendance_entry(request):
         if not tp:
             return []
         holidays = get_all_holiday_dates(dept)
-        entries = _effective_slots_for_faculty_on_date(faculty, dept, datetime.now().date())
-        day_set = {e.day.lower() for e in entries if e.day}
+        from core.schedule_utils import get_all_schedule_days_for_faculty
+
+        # Any timetable version for this faculty (not only today's effective version),
+        # matching Daily Absent / admin Manual Attendance date logic.
+        day_set = get_all_schedule_days_for_faculty(dept, portal_faculty_ids)
+        if not day_set:
+            entries = _effective_slots_for_faculty_on_date(faculty, dept, datetime.now().date())
+            day_set = {e.day for e in entries if e.day}
+        day_set = {d.lower() for d in day_set if d}
         out = []
         for i in range(1, 5):
             start = getattr(tp, f't{i}_start', None)
@@ -17464,12 +17473,19 @@ def admin_batchwise_attendance_excel(request):
 # ---------- Admin: Manual Attendance (mark on behalf of faculty) ----------
 
 def _dates_for_department(dept):
-    """Return sorted list of dates that have lectures in this department (from term phases, excluding holidays)."""
+    """Return sorted list of dates that have lectures in this department (from term phases, excluding holidays).
+
+    Uses weekdays from ANY timetable version (same as Daily Absent), not only the version
+    effective today — otherwise Manual Attendance dates stay empty when the uploaded
+    timetable's effective_from is after today, or when an older version had different days.
+    """
     tp = TermPhase.objects.filter(department=dept).first()
     if not tp:
         return []
     holidays = get_all_holiday_dates(dept)
-    day_set = _effective_day_set_for_dept(dept, datetime.now().date())
+    from core.schedule_utils import get_all_schedule_days
+
+    day_set = get_all_schedule_days(dept) or _effective_day_set_for_dept(dept, datetime.now().date())
     day_set = {d.lower() for d in day_set if d}
     out = []
     for i in range(1, 5):
