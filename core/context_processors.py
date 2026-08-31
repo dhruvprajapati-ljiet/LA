@@ -299,7 +299,18 @@ def sidebar_links(request):
                         'admin_sif_student_pdf',
                         'admin_sif_student_view',
                         'admin_sif_lock_settings',
+                        'admin_sif_data_management_password',
                     ),
+                ),
+            )
+            links.insert(
+                4,
+                _make_link(
+                    request,
+                    'SIF Data Mgmt Password',
+                    'core:admin_sif_data_management_password',
+                    'fa-key',
+                    'admin_sif_data_management_password',
                 ),
             )
         if is_super_admin:
@@ -1277,6 +1288,12 @@ def sidebar_links(request):
                     active_name_extra=(
                         'faculty_sif_student_detail',
                         'faculty_sif_student_view',
+                        'faculty_sif_data_management',
+                        'faculty_sif_import_personal',
+                        'faculty_sif_import_mooc',
+                        'faculty_sif_import_project_titles',
+                        'faculty_sif_import_misc_semester',
+                        'faculty_sif_import_less_attendance',
                     ),
                 )
             )

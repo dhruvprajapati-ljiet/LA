@@ -84,6 +84,30 @@ class InstituteSifUnlockSetting(models.Model):
         return obj
 
 
+class InstituteSifDataManagementSetting(models.Model):
+    """Singleton row (pk=1): institute-wide default password for faculty SIF Data Management uploads."""
+
+    access_password_hash = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text='Default password for SIF Data Management (bulk/import). HOD may override per department.',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Institute SIF data management password (default)'
+        verbose_name_plural = 'Institute SIF data management password (default)'
+
+    def __str__(self):
+        return 'Institute SIF data management password (default)'
+
+    @classmethod
+    def get_singleton(cls):
+        obj, _ = cls.objects.get_or_create(pk=1, defaults={'access_password_hash': ''})
+        return obj
+
+
 class AdmissionYear(models.Model):
     """
     Named admission intake (e.g. Admission 2026 Regular). Standalone — not tied to an academic semester;
@@ -383,6 +407,15 @@ class Department(models.Model):
         default='',
         help_text=(
             'Optional department override. If blank, uses semester override or institute common password.'
+        ),
+    )
+    sif_data_management_password_hash = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text=(
+            'Optional department override for faculty SIF Data Management (uploads). '
+            'If blank, uses institute default password.'
         ),
     )
 

@@ -174,6 +174,11 @@ urlpatterns = [
         name='admin_sif_students_erp_excel',
     ),
     path('admin/sif-lock-settings/', views.admin_sif_lock_settings, name='admin_sif_lock_settings'),
+    path(
+        'admin/sif-data-management-password/',
+        views.admin_sif_data_management_password,
+        name='admin_sif_data_management_password',
+    ),
     path('admin/sif-students/<int:student_id>/', views.admin_sif_student_detail, name='admin_sif_student_detail'),
     path(
         'admin/sif-students/<int:student_id>/signature/',
@@ -928,6 +933,11 @@ urlpatterns = [
         name='faculty_student_credentials_generate_one',
     ),
     path('faculty/mentorship/sif/', views.faculty_sif_students, name='faculty_sif_students'),
+    path(
+        'faculty/mentorship/sif/data-management/',
+        views.faculty_sif_data_management,
+        name='faculty_sif_data_management',
+    ),
     path(
         'faculty/mentorship/sif/export-list.csv',
         views.faculty_sif_students_export_csv,

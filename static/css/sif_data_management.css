@@ -1,0 +1,19 @@
+.sif-data-management-card .card-header {
+    background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+    border-bottom: 1px solid #e2e8f0;
+}
+.sif-dm-section {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 1rem 1.1rem 1.1rem;
+    margin-bottom: 1rem;
+    background: #fff;
+}
+.sif-dm-section:last-child { margin-bottom: 0; }
+.sif-dm-section-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 0.35rem;
+}
+.sif-preview-table { font-size: 0.85rem; }

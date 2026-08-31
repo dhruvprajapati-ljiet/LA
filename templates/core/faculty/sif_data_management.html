@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}SIF Data Management - LJIET_Attendance{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/sif_data_management.css' %}">
+{% endblock %}
+{% block content %}
+<div class="sif-list-hero d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div class="d-flex align-items-center gap-3">
+        <img src="{% static 'images/ljiet-logo-sif.png' %}" alt="LJIET" class="admin-logo" style="height:52px;max-width:100px;">
+        <div>
+            <h1 class="page-title mb-1">SIF · Data Management</h1>
+            <p class="mb-0">{{ faculty.full_name }} · bulk actions and Excel imports for mentorship students</p>
+        </div>
+    </div>
+    <a href="{% url 'core:faculty_sif_students' %}?{{ request.GET.urlencode }}" class="btn btn-light btn-sm fw-bold shadow-sm">
+        <i class="fas fa-arrow-left me-1"></i>Back to SIF students
+    </a>
+</div>
+
+{% if not access_password_configured %}
+<div class="alert alert-warning border-0 shadow-sm rounded-3">
+    <i class="fas fa-exclamation-triangle me-2"></i>
+    Data Management password is not configured yet. Ask your <strong>HOD</strong> or <strong>super admin</strong> to set it from
+    <strong>SIF Data Mgmt Password</strong> in the admin sidebar.
+</div>
+{% elif not access_unlocked %}
+<div class="card border-0 shadow-sm rounded-3 mb-4" style="max-width: 480px;">
+    <div class="card-body p-4">
+        <h2 class="h5 mb-2"><i class="fas fa-lock text-primary me-2"></i>Enter password</h2>
+        <p class="small text-secondary mb-3">Required to open bulk SIF actions and Excel uploads. Uses your department password if set; otherwise the institute default.</p>
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="unlock">
+            <div class="mb-3">
+                <label class="form-label small fw-semibold">Password</label>
+                <input type="password" name="access_password" class="form-control" required autofocus>
+            </div>
+            <button type="submit" class="btn btn-primary"><i class="fas fa-unlock me-1"></i>Unlock</button>
+        </form>
+    </div>
+</div>
+{% else %}
+<form method="get" class="card border-0 shadow-sm rounded-3 mb-3 sif-list-toolbar" action="{% url 'core:faculty_sif_data_management' %}">
+    <div class="card-body py-3">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label small fw-semibold mb-1">Search</label>
+                <input type="search" name="q" value="{{ filter_q }}" class="form-control form-control-sm" placeholder="Name, roll, enrollment…" autocomplete="off">
+            </div>
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label small fw-semibold mb-1">Batch</label>
+                <select name="batch" class="form-select form-select-sm">
+                    <option value="">All batches</option>
+                    {% for b in batch_choices %}
+                    <option value="{{ b.id }}" {% if filter_batch == b.id|stringformat:"s" %}selected{% endif %}>{{ b.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label small fw-semibold mb-1">Sort</label>
+                <select name="sort" class="form-select form-select-sm">
+                    <option value="roll" {% if filter_sort == 'roll' %}selected{% endif %}>Roll (batch)</option>
+                    <option value="name" {% if filter_sort == 'name' %}selected{% endif %}>Name A–Z</option>
+                    <option value="batch" {% if filter_sort == 'batch' %}selected{% endif %}>Batch name</option>
+                    <option value="updated" {% if filter_sort == 'updated' %}selected{% endif %}>Last SIF activity</option>
+                </select>
+            </div>
+            <div class="col-md-auto d-flex gap-2">
+                <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-filter me-1"></i>Apply</button>
+                <a href="{% url 'core:faculty_sif_data_management' %}" class="btn btn-outline-secondary btn-sm">Reset</a>
+            </div>
+        </div>
+    </div>
+</form>
+
+<div class="card border-0 shadow-sm rounded-3 mb-4 overflow-hidden sif-data-management-card">
+    <div class="card-header border-0 py-3">
+        <h2 class="h5 mb-1"><i class="fas fa-database text-primary me-2"></i>Upload &amp; bulk tools</h2>
+        <p class="small text-secondary mb-0">Applies to filtered mentees ({{ students|length }} student{{ students|length|pluralize }}).</p>
+    </div>
+    <div class="card-body pt-2">
+        {% include 'core/faculty/sif_data_management_body.inc.html' %}
+    </div>
+</div>
+{% endif %}
+{% endblock %}

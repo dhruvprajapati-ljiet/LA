@@ -76,6 +76,11 @@ from .models import (
 )
 from accounts.models import UserRole
 
+from core.sif_data_management_password import (
+    institute_sif_data_management_password_hash,
+    sif_data_management_password_hash_for_department,
+    sif_data_management_session_key,
+)
 from core.credential_email import (
     credential_from_email,
     faculty_login_targets_for_department,
@@ -18985,84 +18990,27 @@ def _sif_portal_section_choices():
     return [{'key': s.get('key') or '', 'label': s.get('label') or (s.get('key') or '')} for s in secs if s.get('key')]
 
 
-@login_required
-def faculty_sif_students(request):
-    if not user_can_faculty(request):
-        return redirect('accounts:role_redirect')
-    faculty = get_faculty_user(request)
-    if not faculty:
-        return redirect('accounts:logout')
-    dept = get_faculty_working_department(request)
-    if not dept:
-        messages.error(request, 'No department context. Use the header switcher or contact admin.')
-        return redirect('core:faculty_dashboard')
-    blocked = _faculty_portal_guard_redirect(request, 'faculty_mentorship')
-    if blocked:
-        return blocked
-    if not faculty_sif_enabled_for_department(dept):
-        messages.error(request, 'SIF is not available for this period.')
-        return redirect('core:faculty_dashboard')
-    sections = sif_template.filter_sif_sections_for_portal(sif_template.load_sif_sections())
-    if request.method == 'POST':
-        op = (request.POST.get('op') or '').strip().lower()
-        section_key = (request.POST.get('section_key') or '').strip()
-        next_qs = (request.POST.get('next_qs') or '').strip()
-        allowed_keys = {s.get('key') for s in sections if s.get('key')}
-        if section_key not in allowed_keys:
-            messages.error(request, 'Choose a valid SIF page for bulk action.')
-            return redirect(f'{reverse("core:faculty_sif_students")}?{next_qs}' if next_qs else reverse('core:faculty_sif_students'))
-        students_scope = list(_faculty_sif_students_queryset(faculty, dept, request.POST))
-        if not students_scope:
-            messages.error(request, 'No students match current filters for bulk action.')
-            return redirect(f'{reverse("core:faculty_sif_students")}?{next_qs}' if next_qs else reverse('core:faculty_sif_students'))
-        section_label = next((s.get('label') for s in sections if s.get('key') == section_key), section_key)
-        if op == 'clear_page':
-            deleted, _ = student_sif_queryset_delete_retry(
-                StudentSifRecord.objects.filter(
-                    student__in=students_scope, section_key=section_key
-                )
-            )
-            messages.success(
-                request,
-                f'Cleared page "{section_label}" for {len(students_scope)} student(s). '
-                f'{deleted} record row(s) removed.',
-            )
-        elif op == 'copy_page':
-            try:
-                src_id = int(request.POST.get('source_student_id') or '0')
-            except (TypeError, ValueError):
-                src_id = 0
-            src = next((s for s in students_scope if s.id == src_id), None)
-            if not src:
-                messages.error(request, 'Select a valid source student from current filtered list.')
-                return redirect(f'{reverse("core:faculty_sif_students")}?{next_qs}' if next_qs else reverse('core:faculty_sif_students'))
-            src_rec = StudentSifRecord.objects.filter(student=src, section_key=section_key).first()
-            src_payload = dict(src_rec.payload) if src_rec and isinstance(src_rec.payload, dict) else {}
-            if not src_payload:
-                messages.error(request, 'Source student has no saved data on that page.')
-                return redirect(f'{reverse("core:faculty_sif_students")}?{next_qs}' if next_qs else reverse('core:faculty_sif_students'))
-            touched = 0
-            for stu in students_scope:
-                student_sif_record_update_or_create_retry(
-                    student=stu,
-                    section_key=section_key,
-                    defaults={
-                        'department': stu.department,
-                        'section_label': section_label,
-                        'payload': dict(src_payload),
-                        'updated_by': faculty,
-                    },
-                )
-                touched += 1
-            messages.success(
-                request,
-                f'Applied page "{section_label}" from {src.name} to {touched} student(s).',
-            )
-        else:
-            messages.error(request, 'Unknown bulk SIF operation.')
-        return redirect(f'{reverse("core:faculty_sif_students")}?{next_qs}' if next_qs else reverse('core:faculty_sif_students'))
-    students = list(_faculty_sif_students_queryset(faculty, dept, request.GET))
-    batch_choices = _faculty_sif_batch_filter_choices(faculty, dept)
+def _faculty_sif_data_management_redirect(request, qs=None):
+    if qs is None:
+        qs = (request.POST.get('next_qs') or request.GET.urlencode() or '').strip()
+    url = reverse('core:faculty_sif_data_management')
+    if qs:
+        return redirect(f'{url}?{qs}')
+    return redirect(url)
+
+
+def _faculty_sif_data_management_guard(request, dept):
+    pwd_hash = sif_data_management_password_hash_for_department(dept)
+    if not pwd_hash:
+        messages.error(request, 'Data Management password is not configured. Contact HOD or super admin.')
+        return redirect('core:faculty_sif_data_management')
+    if not request.session.get(sif_data_management_session_key(dept.id)):
+        messages.error(request, 'Enter the Data Management password first.')
+        return redirect('core:faculty_sif_data_management')
+    return None
+
+
+def _faculty_sif_import_preview_context(request, faculty):
     preview_session = request.session.get(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY)
     import_preview_rows = None
     import_preview_path = None
@@ -19107,28 +19055,7 @@ def faculty_sif_students(request):
         less_preview_path = less_sess.get('path')
         less_preview_sem = less_sess.get('less_semester')
         less_preview_detected = less_sess.get('detected_semesters') or []
-    poor_sess = request.session.get(SIF_POOR_RESULT_IMPORT_PREVIEW_SESSION_KEY)
-    poor_preview_rows = None
-    poor_preview_path = None
-    poor_preview_sem = None
-    poor_preview_detected = None
-    if (
-        isinstance(poor_sess, dict)
-        and poor_sess.get('owner_kind') == 'faculty'
-        and poor_sess.get('owner_id') == faculty.id
-    ):
-        poor_preview_rows = poor_sess.get('rows')
-        poor_preview_path = poor_sess.get('path')
-        poor_preview_sem = poor_sess.get('poor_semester')
-        poor_preview_detected = poor_sess.get('detected_semesters') or []
-    ctx = {
-        'faculty': faculty,
-        'students': students,
-        'sif_section_count': len(sections),
-        'batch_choices': batch_choices,
-        'filter_q': (request.GET.get('q') or '').strip(),
-        'filter_batch': (request.GET.get('batch') or '').strip(),
-        'filter_sort': (request.GET.get('sort') or 'roll').strip(),
+    return {
         'import_preview_rows': import_preview_rows,
         'import_preview_ready': bool(import_preview_path),
         'mooc_preview_rows': mooc_preview_rows,
@@ -19148,7 +19075,259 @@ def faculty_sif_students(request):
         'less_preview_sem': less_preview_sem,
         'less_preview_detected': less_preview_detected,
         'sif_less_semester_choices': sif_less_attendance_excel_import.LESS_ATTENDANCE_SEM_CHOICES,
+    }
+
+
+@login_required
+def faculty_sif_data_management(request):
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context. Use the header switcher or contact admin.')
+        return redirect('core:faculty_dashboard')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_mentorship')
+    if blocked:
+        return blocked
+    if not faculty_sif_enabled_for_department(dept):
+        messages.error(request, 'SIF is not available for this period.')
+        return redirect('core:faculty_dashboard')
+
+    pwd_hash = sif_data_management_password_hash_for_department(dept)
+    session_key = sif_data_management_session_key(dept.id)
+    unlocked = bool(request.session.get(session_key))
+
+    if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip().lower()
+        if action == 'unlock':
+            if not pwd_hash:
+                messages.error(request, 'Data Management password is not configured. Contact HOD or super admin.')
+                return _faculty_sif_data_management_redirect(request)
+            entered = (request.POST.get('access_password') or '').strip()
+            if check_password(entered, pwd_hash):
+                request.session[session_key] = True
+                messages.success(request, 'Access granted for this browser session.')
+            else:
+                messages.error(request, 'Incorrect password.')
+            return _faculty_sif_data_management_redirect(request)
+
+        if not unlocked:
+            messages.error(request, 'Enter the Data Management password first.')
+            return _faculty_sif_data_management_redirect(request)
+
+        sections = sif_template.filter_sif_sections_for_portal(sif_template.load_sif_sections())
+        op = (request.POST.get('op') or '').strip().lower()
+        section_key = (request.POST.get('section_key') or '').strip()
+        next_qs = (request.POST.get('next_qs') or '').strip()
+        allowed_keys = {s.get('key') for s in sections if s.get('key')}
+        if section_key not in allowed_keys:
+            messages.error(request, 'Choose a valid SIF page for bulk action.')
+            return _faculty_sif_data_management_redirect(request, next_qs)
+        students_scope = list(_faculty_sif_students_queryset(faculty, dept, request.POST))
+        if not students_scope:
+            messages.error(request, 'No students match current filters for bulk action.')
+            return _faculty_sif_data_management_redirect(request, next_qs)
+        section_label = next((s.get('label') for s in sections if s.get('key') == section_key), section_key)
+        if op == 'clear_page':
+            deleted, _ = student_sif_queryset_delete_retry(
+                StudentSifRecord.objects.filter(student__in=students_scope, section_key=section_key)
+            )
+            messages.success(
+                request,
+                f'Cleared page "{section_label}" for {len(students_scope)} student(s). {deleted} record row(s) removed.',
+            )
+        elif op == 'copy_page':
+            try:
+                src_id = int(request.POST.get('source_student_id') or '0')
+            except (TypeError, ValueError):
+                src_id = 0
+            src = next((s for s in students_scope if s.id == src_id), None)
+            if not src:
+                messages.error(request, 'Select a valid source student from current filtered list.')
+                return _faculty_sif_data_management_redirect(request, next_qs)
+            src_rec = StudentSifRecord.objects.filter(student=src, section_key=section_key).first()
+            src_payload = dict(src_rec.payload) if src_rec and isinstance(src_rec.payload, dict) else {}
+            if not src_payload:
+                messages.error(request, 'Source student has no saved data on that page.')
+                return _faculty_sif_data_management_redirect(request, next_qs)
+            touched = 0
+            for stu in students_scope:
+                student_sif_record_update_or_create_retry(
+                    student=stu,
+                    section_key=section_key,
+                    defaults={
+                        'department': stu.department,
+                        'section_label': section_label,
+                        'payload': dict(src_payload),
+                        'updated_by': faculty,
+                    },
+                )
+                touched += 1
+            messages.success(request, f'Applied page "{section_label}" from {src.name} to {touched} student(s).')
+        else:
+            messages.error(request, 'Unknown bulk SIF operation.')
+        return _faculty_sif_data_management_redirect(request, next_qs)
+
+    students = list(_faculty_sif_students_queryset(faculty, dept, request.GET))
+    ctx = {
+        'faculty': faculty,
+        'department': dept,
+        'students': students,
+        'batch_choices': _faculty_sif_batch_filter_choices(faculty, dept),
+        'filter_q': (request.GET.get('q') or '').strip(),
+        'filter_batch': (request.GET.get('batch') or '').strip(),
+        'filter_sort': (request.GET.get('sort') or 'roll').strip(),
         'sif_section_choices': _sif_portal_section_choices(),
+        'access_unlocked': unlocked,
+        'access_password_configured': bool(pwd_hash),
+    }
+    ctx.update(_faculty_sif_import_preview_context(request, faculty))
+    return render(request, 'core/faculty/sif_data_management.html', ctx)
+
+
+@login_required
+def admin_sif_data_management_password(request):
+    """Institute default + HOD department override for faculty SIF Data Management access."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+
+    from core.models import InstituteSifDataManagementSetting
+    from core.semester_scope import (
+        departments_for_institute_semester,
+        get_active_institute_semester,
+        get_managed_institute_semester,
+        is_full_institute_super_admin,
+        is_semester_super_admin,
+    )
+
+    scope_kind = ''
+    scope_dept = None
+    scope_sem = None
+    if is_hod(request):
+        scope_kind = 'department'
+        scope_dept = get_admin_department(request)
+        scope_sem = scope_dept.institute_semester if scope_dept else None
+    elif is_super_admin(request) or is_semester_super_admin(request):
+        scope_kind = 'semester'
+        managed_sem = get_managed_institute_semester(request)
+        if managed_sem and not is_full_institute_super_admin(request):
+            scope_sem = managed_sem
+        else:
+            scope_sem = get_active_institute_semester(request)
+    else:
+        messages.error(request, 'Only HOD or super admin can manage this password.')
+        return redirect('core:admin_dashboard')
+
+    if not scope_sem:
+        messages.error(request, 'No academic semester context available.')
+        return redirect('core:admin_dashboard')
+    if scope_kind == 'department' and not scope_dept:
+        messages.error(request, 'No department assigned to this HOD.')
+        return redirect('core:admin_dashboard')
+
+    institute_password_set = bool(institute_sif_data_management_password_hash())
+    department_override_set = bool((scope_dept.sif_data_management_password_hash or '').strip()) if scope_dept else False
+    can_configure_institute_password = is_full_institute_super_admin(request)
+
+    department_password_rows = []
+    if scope_kind == 'semester':
+        for d in departments_for_institute_semester(scope_sem):
+            department_password_rows.append(
+                {
+                    'department': d,
+                    'override_set': bool((d.sif_data_management_password_hash or '').strip()),
+                }
+            )
+
+    if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip().lower()
+        if action == 'set_institute_password':
+            if not can_configure_institute_password:
+                messages.error(request, 'Only institute super admin can set the default password.')
+                return redirect('core:admin_sif_data_management_password')
+            pwd = (request.POST.get('access_password') or '').strip()
+            pwd2 = (request.POST.get('access_password_confirm') or '').strip()
+            if not pwd or len(pwd) < 4:
+                messages.error(request, 'Password must be at least 4 characters.')
+                return redirect('core:admin_sif_data_management_password')
+            if pwd != pwd2:
+                messages.error(request, 'Password confirmation does not match.')
+                return redirect('core:admin_sif_data_management_password')
+            inst = InstituteSifDataManagementSetting.get_singleton()
+            inst.access_password_hash = make_password(pwd)
+            inst.save(update_fields=['access_password_hash', 'updated_at'])
+            messages.success(request, 'Institute default Data Management password updated.')
+            return redirect('core:admin_sif_data_management_password')
+
+        if action in ('set_department_password', 'clear_department_password'):
+            if scope_kind != 'department' or not scope_dept:
+                messages.error(request, 'Department password can only be set by HOD for their department.')
+                return redirect('core:admin_sif_data_management_password')
+            if action == 'clear_department_password':
+                scope_dept.sif_data_management_password_hash = ''
+                scope_dept.save(update_fields=['sif_data_management_password_hash'])
+                messages.success(request, f'Cleared custom password for {scope_dept.name}. Institute default will be used.')
+                return redirect('core:admin_sif_data_management_password')
+            pwd = (request.POST.get('access_password') or '').strip()
+            pwd2 = (request.POST.get('access_password_confirm') or '').strip()
+            if not pwd or len(pwd) < 4:
+                messages.error(request, 'Password must be at least 4 characters.')
+                return redirect('core:admin_sif_data_management_password')
+            if pwd != pwd2:
+                messages.error(request, 'Password confirmation does not match.')
+                return redirect('core:admin_sif_data_management_password')
+            scope_dept.sif_data_management_password_hash = make_password(pwd)
+            scope_dept.save(update_fields=['sif_data_management_password_hash'])
+            messages.success(request, f'Data Management password updated for {scope_dept.name}.')
+            return redirect('core:admin_sif_data_management_password')
+
+    return render(
+        request,
+        'core/admin/sif_data_management_password.html',
+        {
+            'scope_kind': scope_kind,
+            'scope_department': scope_dept,
+            'scope_semester': scope_sem,
+            'institute_password_set': institute_password_set,
+            'department_override_set': department_override_set,
+            'can_configure_institute_password': can_configure_institute_password,
+            'department_password_rows': department_password_rows,
+        },
+    )
+
+
+@login_required
+def faculty_sif_students(request):
+    if not user_can_faculty(request):
+        return redirect('accounts:role_redirect')
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context. Use the header switcher or contact admin.')
+        return redirect('core:faculty_dashboard')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_mentorship')
+    if blocked:
+        return blocked
+    if not faculty_sif_enabled_for_department(dept):
+        messages.error(request, 'SIF is not available for this period.')
+        return redirect('core:faculty_dashboard')
+    students = list(_faculty_sif_students_queryset(faculty, dept, request.GET))
+    batch_choices = _faculty_sif_batch_filter_choices(faculty, dept)
+    sections = sif_template.filter_sif_sections_for_portal(sif_template.load_sif_sections())
+    ctx = {
+        'faculty': faculty,
+        'students': students,
+        'sif_section_count': len(sections),
+        'batch_choices': batch_choices,
+        'filter_q': (request.GET.get('q') or '').strip(),
+        'filter_batch': (request.GET.get('batch') or '').strip(),
+        'filter_sort': (request.GET.get('sort') or 'roll').strip(),
     }
     return render(request, 'core/faculty/sif_students.html', ctx)
 
@@ -19354,8 +19533,11 @@ def faculty_sif_import_personal_excel(request):
     if not faculty_sif_enabled_for_department(dept):
         messages.error(request, 'SIF is not available for this period.')
         return redirect('core:faculty_dashboard')
+    dm_guard = _faculty_sif_data_management_guard(request, dept)
+    if dm_guard:
+        return dm_guard
     if request.method != 'POST':
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
 
     action = (request.POST.get('action') or 'apply').strip().lower()
 
@@ -19367,12 +19549,12 @@ def faculty_sif_import_personal_excel(request):
         )
         if not sess_ok:
             messages.error(request, 'Import preview expired or invalid. Upload the file again.')
-            return redirect('core:faculty_sif_students')
+            return redirect('core:faculty_sif_data_management')
         path = sess.get('path')
         if not path or not os.path.isfile(path):
             request.session.pop(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY, None)
             messages.error(request, 'Temporary import file was removed. Upload again.')
-            return redirect('core:faculty_sif_students')
+            return redirect('core:faculty_sif_data_management')
         sheet_name = (sess.get('sheet_name') or '').strip()
         try:
             from openpyxl import load_workbook
@@ -19380,7 +19562,7 @@ def faculty_sif_import_personal_excel(request):
             wb = load_workbook(path, data_only=True)
         except Exception as exc:
             messages.error(request, f'Could not read stored Excel: {exc}')
-            return redirect('core:faculty_sif_students')
+            return redirect('core:faculty_sif_data_management')
         if sheet_name and sheet_name in wb.sheetnames:
             ws = wb[sheet_name]
         else:
@@ -19405,7 +19587,7 @@ def faculty_sif_import_personal_excel(request):
             f'{skipped_no_student} row(s) skipped (enrollment not in your mentorship list) · '
             f'{skipped_no_enrollment} row(s) skipped (no enrollment in row).',
         )
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
 
     if action == 'cancel_import':
         sess = request.session.pop(SIF_D2D_IMPORT_PREVIEW_SESSION_KEY, None)
@@ -19417,15 +19599,15 @@ def faculty_sif_import_personal_excel(request):
                 except OSError:
                     pass
         messages.info(request, 'Import preview cancelled.')
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
 
     up = request.FILES.get('personal_info_excel')
     if not up:
         messages.error(request, 'Choose an Excel file (.xlsx).')
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
     if not up.name.lower().endswith('.xlsx'):
         messages.error(request, 'Upload a .xlsx file only.')
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
 
     sheet_name = (request.POST.get('sheet_name') or '').strip()
     raw = up.read()
@@ -19435,7 +19617,7 @@ def faculty_sif_import_personal_excel(request):
         wb = load_workbook(BytesIO(raw), data_only=True)
     except Exception as exc:
         messages.error(request, f'Could not read Excel: {exc}')
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
 
     if sheet_name and sheet_name in wb.sheetnames:
         ws = wb[sheet_name]
@@ -19447,7 +19629,7 @@ def faculty_sif_import_personal_excel(request):
 
     if not headers or not rows:
         messages.error(request, 'No data rows found (expected headers on row 4, data from row 5).')
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
 
     sections = sif_template.load_sif_sections()
     mentees = _faculty_mentorship_students_for_dept(faculty, dept)
@@ -19475,7 +19657,7 @@ def faculty_sif_import_personal_excel(request):
         }
         request.session.modified = True
         messages.info(request, 'Review the preview below, then click Apply import to write to SIF.')
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
 
     matched, skipped_no_student, skipped_no_enrollment, sections_touched = _sif_apply_personal_d2d_rows(
         sections, headers, rows, by_enrollment, updated_by_faculty=faculty
@@ -19487,7 +19669,7 @@ def faculty_sif_import_personal_excel(request):
         f'{skipped_no_student} row(s) skipped (enrollment not in your mentorship list) · '
         f'{skipped_no_enrollment} row(s) skipped (no enrollment in row).',
     )
-    return redirect('core:faculty_sif_students')
+    return redirect('core:faculty_sif_data_management')
 
 
 @login_required
@@ -19511,19 +19693,22 @@ def faculty_sif_import_mooc_excel(request):
     if not faculty_sif_enabled_for_department(dept):
         messages.error(request, 'SIF is not available for this period.')
         return redirect('core:faculty_dashboard')
+    dm_guard = _faculty_sif_data_management_guard(request, dept)
+    if dm_guard:
+        return dm_guard
     if request.method != 'POST':
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
 
     action = (request.POST.get('action') or 'apply').strip().lower()
     sections = sif_template.load_sif_sections()
     mooc_meta = sif_mooc_excel_import.resolve_mooc_course_section_meta(sections)
     if not mooc_meta:
         messages.error(request, 'MOOC section is missing from the SIF template workbook.')
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
     section_key = mooc_meta['key']
     mentees = _faculty_mentorship_students_for_dept(faculty, dept)
     by_enrollment = _enrollment_map_from_students(mentees)
-    redirect_name = 'core:faculty_sif_students'
+    redirect_name = 'core:faculty_sif_data_management'
 
     if action == 'confirm_import':
         sess = request.session.get(SIF_MOOC_IMPORT_PREVIEW_SESSION_KEY)
@@ -19672,11 +19857,14 @@ def faculty_sif_import_project_titles_excel(request):
     if not faculty_sif_enabled_for_department(dept):
         messages.error(request, 'SIF is not available for this period.')
         return redirect('core:faculty_dashboard')
+    dm_guard = _faculty_sif_data_management_guard(request, dept)
+    if dm_guard:
+        return dm_guard
     if request.method != 'POST':
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
 
     action = (request.POST.get('action') or 'apply').strip().lower()
-    redirect_name = 'core:faculty_sif_students'
+    redirect_name = 'core:faculty_sif_data_management'
     sections = sif_template.load_sif_sections()
     mentees = _faculty_mentorship_students_for_dept(faculty, dept)
     by_enrollment = _enrollment_map_from_students(mentees)
@@ -19832,11 +20020,14 @@ def faculty_sif_import_misc_semester_excel(request):
     if not faculty_sif_enabled_for_department(dept):
         messages.error(request, 'SIF is not available for this period.')
         return redirect('core:faculty_dashboard')
+    dm_guard = _faculty_sif_data_management_guard(request, dept)
+    if dm_guard:
+        return dm_guard
     if request.method != 'POST':
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
 
     action = (request.POST.get('action') or 'apply').strip().lower()
-    redirect_name = 'core:faculty_sif_students'
+    redirect_name = 'core:faculty_sif_data_management'
     sections = sif_template.load_sif_sections()
     sec_by_key = {s['key']: s for s in sections}
     mentees = _faculty_mentorship_students_for_dept(faculty, dept)
@@ -20065,11 +20256,14 @@ def faculty_sif_import_less_attendance_excel(request):
     if not faculty_sif_enabled_for_department(dept):
         messages.error(request, 'SIF is not available for this period.')
         return redirect('core:faculty_dashboard')
+    dm_guard = _faculty_sif_data_management_guard(request, dept)
+    if dm_guard:
+        return dm_guard
     if request.method != 'POST':
-        return redirect('core:faculty_sif_students')
+        return redirect('core:faculty_sif_data_management')
 
     action = (request.POST.get('action') or 'apply').strip().lower()
-    redirect_name = 'core:faculty_sif_students'
+    redirect_name = 'core:faculty_sif_data_management'
     sections = sif_template.load_sif_sections()
     less_sec_map = _sif_less_attendance_sections_map(sections)
     if not less_sec_map:

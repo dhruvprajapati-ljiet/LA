@@ -592,6 +592,16 @@ def _risk_log_remarks_text(lg: RiskStudentMentorLog) -> str:
     return rem
 
 
+def _risk_log_remarks_for_sif(lg: RiskStudentMentorLog) -> tuple[str, str]:
+    """SIF less-attendance phone rows: col 8 = Parents Remarks, col 9 = Faculty Remarks."""
+    par = (lg.parent_remarks or '').strip()
+    fac = (lg.faculty_remarks or '').strip()
+    rem = (lg.remarks or '').strip()
+    if not par and not fac and rem:
+        par = rem
+    return par, fac
+
+
 def _sync_less_attendance_daily(
     student: Student,
     dept: Department,
@@ -677,7 +687,7 @@ def _sync_less_attendance_daily(
         if (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)]
     )
     pct = round(attended / held * 100, 2) if held else 0
-    remarks = _risk_log_remarks_text(lg)
+    parent_remarks, faculty_remarks = _risk_log_remarks_for_sif(lg)
 
     slots: list[tuple[dict, int, int]] = []
     for sec in less_secs:
@@ -767,8 +777,8 @@ def _sync_less_attendance_daily(
     set_cell(row_num, 5, lg.contact_person or '')
     set_cell(row_num, 6, gw)
     set_cell(row_num, 7, f'{pct:.2f}')
-    set_cell(row_num, 8, remarks)
-    set_cell(row_num, 9, '')
+    set_cell(row_num, 8, parent_remarks)
+    set_cell(row_num, 9, faculty_remarks)
     set_cell(row_num, 10, mentor_name)
 
     with transaction.atomic():
@@ -950,6 +960,7 @@ def _sync_less_attendance(
                     if (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)]
                 )
                 pct = round(attended / held * 100, 2) if held else 0
+                parent_remarks, faculty_remarks = _risk_log_remarks_for_sif(lg)
 
                 def set_cell(r: int, c: int, val) -> None:
                     key = f'R{r}C{c}'
@@ -962,8 +973,8 @@ def _sync_less_attendance(
                 set_cell(row_num, 5, lg.contact_person or '')
                 set_cell(row_num, 6, gw)
                 set_cell(row_num, 7, f'{pct:.2f}')
-                set_cell(row_num, 8, (lg.remarks or '').strip())
-                set_cell(row_num, 9, '')
+                set_cell(row_num, 8, parent_remarks)
+                set_cell(row_num, 9, faculty_remarks)
                 set_cell(row_num, 10, mentor_name)
 
             student_sif_record_update_or_create_retry(
