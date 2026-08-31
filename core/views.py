@@ -76,11 +76,19 @@ from .models import (
 )
 from accounts.models import UserRole
 
+from core.credential_email import (
+    credential_from_email,
+    faculty_login_targets_for_department,
+    faculty_row_export_email,
+    is_smtp_configured,
+    resolve_faculty_credential_email,
+)
 from core.faculty_scope import (
     faculty_has_department_access,
     faculty_ids_equivalent_for_portal,
     faculty_queryset_for_department_listing,
     get_faculty_working_department,
+    portal_faculty_root,
     set_faculty_working_department,
 )
 
@@ -3382,6 +3390,11 @@ def faculty_edit(request, pk):
                 else:
                     obj.portal_canonical = None
         obj.save()
+        login_user = portal_faculty_root(obj)
+        login_user = login_user.user if login_user and login_user.user_id else obj.user
+        if login_user and obj.email and login_user.email != obj.email:
+            login_user.email = obj.email
+            login_user.save(update_fields=['email'])
         if is_super_admin(request) and sem:
             raw_ids = [x for x in request.POST.getlist('extra_department_ids') if str(x).strip().isdigit()]
             want = {int(x) for x in raw_ids if int(x) != obj.department_id}
@@ -3796,22 +3809,24 @@ def faculty_generate_credentials(request):
 
     if request.method == 'POST':
         if request.POST.get('action') in ('reset_passwords', 'reset_and_send_email'):
-            faculties_with_user = Faculty.objects.filter(department=dept, user__isnull=False).select_related('user').order_by('short_name')
-            if not faculties_with_user.exists():
-                messages.warning(request, 'No faculty with credentials to reset.')
+            login_targets = faculty_login_targets_for_department(dept)
+            if not login_targets:
+                messages.warning(request, 'No faculty with login credentials in this department.')
                 return redirect('core:faculty_generate_credentials')
             rows = []
-            for faculty in faculties_with_user:
+            for target in login_targets:
+                faculty = target['faculty']
+                user = target['user']
                 password = str(random.randint(0, 9999)).zfill(4)
-                faculty.user.set_password(password)
-                faculty.user.save()
+                user.set_password(password)
+                user.save(update_fields=['password'])
                 rows.append({
                     'department': dept.name,
                     'full_name': faculty.full_name,
                     'short_name': faculty.short_name,
-                    'username': faculty.user.username,
+                    'username': user.username,
                     'password': password,
-                    'email': (faculty.email or getattr(faculty.user, 'email', '') or '').strip(),
+                    'email': faculty_row_export_email(faculty, user),
                     'status': 'password_reset',
                     'note': 'New password generated',
                 })
@@ -3840,11 +3855,12 @@ def faculty_generate_credentials(request):
             if request.POST.get('action') == 'reset_and_send_email':
                 login_url = (settings.SITE_URL + reverse('accounts:login')) if settings.SITE_URL else request.build_absolute_uri(reverse('accounts:login'))
                 sent = 0
-                skipped = []
+                skipped_no_email = []
+                failed_send = []
                 for row in rows:
-                    email = row.get('email', '').strip()
+                    email = resolve_faculty_credential_email(row, dept)
                     if not email:
-                        skipped.append(row.get('full_name', 'Unknown'))
+                        skipped_no_email.append(row.get('full_name', 'Unknown'))
                         continue
                     html = render(request, 'core/admin/email_faculty_credentials.html', {
                         'full_name': row.get('full_name', 'User'),
@@ -3857,23 +3873,41 @@ def faculty_generate_credentials(request):
                         send_mail(
                             subject='Your LJIET Attendance Portal Login Credentials',
                             message=plain_msg,
-                            from_email=settings.DEFAULT_FROM_EMAIL,
+                            from_email=credential_from_email(),
                             recipient_list=[email],
                             html_message=html,
                             fail_silently=False,
                         )
                         sent += 1
-                    except Exception:
-                        skipped.append(row.get('full_name', 'Unknown'))
+                    except Exception as exc:
+                        failed_send.append(f"{row.get('full_name', 'Unknown')} ({exc})")
                 if sent:
                     messages.success(request, f'Passwords reset. Email sent to {sent} faculty with their new username and password.')
-                if skipped:
-                    messages.warning(request, f'Could not email {len(skipped)} (no email or failed): {", ".join(skipped[:5])}{"..." if len(skipped) > 5 else ""}')
+                if skipped_no_email:
+                    messages.warning(
+                        request,
+                        f'No email on file for {len(skipped_no_email)}: '
+                        f'{", ".join(skipped_no_email[:5])}{"..." if len(skipped_no_email) > 5 else ""}. '
+                        f'Add email in Faculty list → Edit, then try again.',
+                    )
+                if failed_send:
+                    smtp_hint = ''
+                    if not is_smtp_configured():
+                        smtp_hint = (
+                            ' Email is not configured on the server — set EMAIL_BACKEND=smtp, '
+                            'EMAIL_HOST_USER, and EMAIL_HOST_PASSWORD in .env on PythonAnywhere, then reload the web app.'
+                        )
+                    messages.error(
+                        request,
+                        f'Failed to send {len(failed_send)} email(s): '
+                        f'{"; ".join(failed_send[:2])}{"..." if len(failed_send) > 2 else ""}.{smtp_hint}',
+                    )
             else:
                 messages.success(request, f'Passwords reset for {len(rows)} faculty. Download the file below — it contains the new passwords.')
             request.session['credentials_filename'] = filename
             request.session['credentials_count'] = len(rows)
             request.session['credentials_type'] = 'faculty'
+            request.session['credentials_dept_id'] = dept.pk
             return redirect('core:credentials_result')
 
         # Faculty rows in this dept that do not own a login yet (may already be linked).
@@ -3901,7 +3935,7 @@ def faculty_generate_credentials(request):
                     'short_name': faculty.short_name,
                     'username': root.user.username,
                     'password': '(existing — unchanged)',
-                    'email': (faculty.email or getattr(root.user, 'email', '') or '').strip(),
+                    'email': faculty_row_export_email(faculty, root.user),
                     'status': 'linked_existing',
                     'note': 'Already linked; same login, new department/semester assigned',
                 })
@@ -3917,7 +3951,7 @@ def faculty_generate_credentials(request):
                     'short_name': faculty.short_name,
                     'username': root.user.username,
                     'password': '(existing — unchanged)',
-                    'email': (faculty.email or getattr(root.user, 'email', '') or '').strip(),
+                    'email': faculty_row_export_email(faculty, root.user),
                     'status': 'linked_existing',
                     'note': 'Reused existing login from other department/semester',
                 })
@@ -3943,7 +3977,7 @@ def faculty_generate_credentials(request):
                 'short_name': faculty.short_name,
                 'username': username,
                 'password': password,
-                'email': faculty.email or '',
+                'email': faculty_row_export_email(faculty, user),
                 'status': 'new',
                 'note': 'New login created',
             })
@@ -3975,6 +4009,7 @@ def faculty_generate_credentials(request):
         request.session['credentials_filename'] = filename
         request.session['credentials_count'] = len(rows)
         request.session['credentials_type'] = 'faculty'
+        request.session['credentials_dept_id'] = dept.pk
         messages.success(
             request,
             f'Done for {len(rows)} faculty: {n_new} new login(s), {n_linked} reused existing login(s) '
@@ -4058,6 +4093,7 @@ def student_generate_credentials(request):
         request.session['credentials_filename'] = filename
         request.session['credentials_count'] = len(rows)
         request.session['credentials_type'] = 'student'
+        request.session['credentials_dept_id'] = dept.pk
         messages.success(request, f'Credentials generated for {len(rows)} students. Download and store the file securely.')
         return redirect('core:credentials_result')
 
@@ -4161,28 +4197,36 @@ def send_credentials_emails(request):
         messages.error(request, 'Credentials file not found.')
         return redirect('core:generate_credentials_choice')
     cred_type = 'faculty' if 'faculty' in filename.lower() else 'student'
+    dept = None
+    dept_id = request.session.get('credentials_dept_id')
+    if dept_id:
+        dept = Department.objects.filter(pk=dept_id).first()
+    if not dept:
+        dept = get_admin_department(request)
     login_url = (settings.SITE_URL + reverse('accounts:login')) if settings.SITE_URL else request.build_absolute_uri(reverse('accounts:login'))
     sent = 0
-    skipped = []
+    skipped_no_email = []
+    failed_send = []
     try:
         with open(filepath, 'r', encoding='utf-8-sig') as f:
             reader = csv.DictReader(f)
             rows = list(reader)
         for row in rows:
-            email = row.get('email', '').strip()
-            if not email and cred_type == 'faculty':
-                try:
-                    user = User.objects.get(username=row.get('username', ''))
-                    faculty = getattr(user, 'faculty_profile', None)
-                    if faculty:
-                        email = (faculty.email or getattr(user, 'email', '') or '').strip()
-                except User.DoesNotExist:
-                    pass
-            if not email:
-                skipped.append(row.get('full_name') or row.get('name', 'Unknown'))
+            username = (row.get('username') or '').strip()
+            if cred_type == 'faculty' and not username:
                 continue
             full_name = row.get('full_name') or row.get('name', 'User')
-            username = row.get('username', '')
+            if cred_type == 'faculty':
+                email = resolve_faculty_credential_email(row, dept)
+            else:
+                email = (row.get('email') or '').strip()
+                if not email and username:
+                    user = User.objects.filter(username=username).first()
+                    if user and (user.email or '').strip():
+                        email = user.email.strip()
+            if not email:
+                skipped_no_email.append(full_name)
+                continue
             password = row.get('password', '')
             status = (row.get('status') or '').strip().lower()
             linked_existing = (
@@ -4226,21 +4270,35 @@ def send_credentials_emails(request):
                 send_mail(
                     subject=subject,
                     message=plain_msg,
-                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    from_email=credential_from_email(),
                     recipient_list=[email],
                     html_message=html,
                     fail_silently=False,
                 )
                 sent += 1
-            except Exception:
-                skipped.append(full_name)
+            except Exception as exc:
+                failed_send.append(f'{full_name} ({exc.__class__.__name__})')
     except Exception as e:
         messages.error(request, f'Error: {e}')
         return redirect('core:generate_credentials_choice')
     if sent:
         messages.success(request, f'Email sent to {sent} {cred_type}(s).')
-    if skipped:
-        messages.warning(request, f'Skipped (no email or failed): {", ".join(skipped[:5])}{"..." if len(skipped) > 5 else ""}')
+    if skipped_no_email:
+        messages.warning(
+            request,
+            f'No email on file for {len(skipped_no_email)}: '
+            f'{", ".join(skipped_no_email[:5])}{"..." if len(skipped_no_email) > 5 else ""}. '
+            f'Add email in faculty/student profile, then try again.',
+        )
+    if failed_send:
+        smtp_hint = ''
+        if not is_smtp_configured():
+            smtp_hint = ' Email is not configured for production — set EMAIL_BACKEND=smtp and EMAIL_HOST_USER on the server.'
+        messages.error(
+            request,
+            f'Failed to send {len(failed_send)} email(s): '
+            f'{", ".join(failed_send[:3])}{"..." if len(failed_send) > 3 else ""}.{smtp_hint}',
+        )
     return redirect('core:faculty_generate_credentials' if cred_type == 'faculty' else 'core:student_generate_credentials')
 
 
@@ -4253,36 +4311,61 @@ def send_faculty_existing_emails(request):
     if not dept:
         messages.error(request, 'Select a department first.')
         return redirect('core:generate_credentials_choice')
-    faculties = Faculty.objects.filter(department=dept, user__isnull=False).select_related('user')
+    faculties = (
+        Faculty.objects.filter(department=dept)
+        .select_related('user', 'portal_canonical', 'portal_canonical__user')
+        .order_by('short_name')
+    )
     login_url = (settings.SITE_URL + reverse('accounts:login')) if settings.SITE_URL else request.build_absolute_uri(reverse('accounts:login'))
     sent = 0
-    skipped = []
+    skipped_no_email = []
+    skipped_no_login = []
+    failed_send = []
     for faculty in faculties:
-        email = (faculty.email or getattr(faculty.user, 'email', '') or '').strip()
+        root = portal_faculty_root(faculty)
+        if not root or not root.user_id:
+            skipped_no_login.append(faculty.full_name)
+            continue
+        email = faculty_row_export_email(faculty, root.user)
         if not email:
-            skipped.append(faculty.full_name)
+            skipped_no_email.append(faculty.full_name)
             continue
         html = render(request, 'core/admin/email_faculty_username_only.html', {
             'full_name': faculty.full_name,
-            'username': faculty.user.username,
+            'username': root.user.username,
             'login_url': login_url,
         }).content.decode('utf-8')
         try:
             send_mail(
                 subject='Your LJIET Attendance Portal Login',
                 message='Please view this email in HTML format.',
-                from_email=settings.DEFAULT_FROM_EMAIL,
+                from_email=credential_from_email(),
                 recipient_list=[email],
                 html_message=html,
                 fail_silently=False,
             )
             sent += 1
-        except Exception:
-            skipped.append(faculty.full_name)
+        except Exception as exc:
+            failed_send.append(f'{faculty.full_name} ({exc.__class__.__name__})')
     if sent:
         messages.success(request, f'Email sent to {sent} faculty.')
-    if skipped:
-        messages.warning(request, f'Skipped (no email or failed): {", ".join(skipped[:5])}{"..." if len(skipped) > 5 else ""}')
+    if skipped_no_login:
+        messages.warning(request, f'Skipped {len(skipped_no_login)} without login credentials.')
+    if skipped_no_email:
+        messages.warning(
+            request,
+            f'No email on file for {len(skipped_no_email)}: '
+            f'{", ".join(skipped_no_email[:5])}{"..." if len(skipped_no_email) > 5 else ""}.',
+        )
+    if failed_send:
+        smtp_hint = ''
+        if not is_smtp_configured():
+            smtp_hint = ' Configure SMTP on the server (EMAIL_BACKEND, EMAIL_HOST_USER).'
+        messages.error(
+            request,
+            f'Failed to send {len(failed_send)} email(s): '
+            f'{", ".join(failed_send[:3])}{"..." if len(failed_send) > 3 else ""}.{smtp_hint}',
+        )
     return redirect('core:faculty_generate_credentials')
 
 
