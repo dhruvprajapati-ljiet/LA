@@ -2616,10 +2616,9 @@ class NonTeachingDrEntry(models.Model):
     fu_other_not_received = models.PositiveIntegerField(default=0)
     fu_sms_count = models.PositiveIntegerField(default=0)
 
-    sif_counseling_count = models.PositiveIntegerField(default=0)
-    sif_hardcopy_count = models.PositiveIntegerField(default=0)
-    sif_softcopy_count = models.PositiveIntegerField(default=0)
-    sip_office_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    sif_counseling_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    sif_hardcopy_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    sif_softcopy_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
 
     ewh_description = models.TextField(blank=True, default='')
     ewh_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
@@ -2674,9 +2673,18 @@ class NonTeachingDrEntry(models.Model):
         default=0,
         help_text='No. of marks entries in GTU portal.',
     )
+    eos_weekly_attendance_weeks = models.PositiveIntegerField(
+        default=0,
+        help_text='Weekly attendance compilation: no. of weeks (15 min/week; credit = total hours ÷ 3).',
+    )
+    eos_daily_absent_report_days = models.PositiveIntegerField(
+        default=0,
+        help_text='Daily absent report: no. of teaching days (10 min/day; credit = total hours ÷ 3).',
+    )
 
     hod_on_leave = models.BooleanField(default=False)
-    hod_leave_taken = models.TextField(blank=True, default='')
+    hod_leave_count = models.PositiveIntegerField(default=0)
+    hod_leave_taken = models.TextField(blank=True, default='', help_text='Description of leave.')
     hod_leave_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
     hod_error_desc = models.TextField(blank=True, default='')
     hod_error_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)

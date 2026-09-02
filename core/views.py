@@ -970,7 +970,7 @@ def admin_dashboard(request):
         'department': dept,
         'departments': list(departments_for_admin_request(request)) if super_admin else ([dept] if dept else []),
         'batch_count': Batch.objects.filter(department=dept).count() if dept else 0,
-        'faculty_count': Faculty.objects.filter(department=dept).count() if dept else 0,
+        'faculty_count': faculty_queryset_for_department_listing(dept).count() if dept else 0,
         'student_count': Student.objects.filter(department=dept).count() if dept else 0,
         'is_super_admin': super_admin,
         'is_full_institute_super_admin': is_full_institute_super_admin(request),

@@ -10,6 +10,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from types import SimpleNamespace
+
 from core.nt_dr_credits import RULES, breakdown_from_values, hod_attributed_minus, values_from_entry
 
 
@@ -147,17 +149,10 @@ def _write_rules_sheet(wb: Workbook):
 # 22 Counsel, 23 Hard, 24 Soft, 25 SIP hrs, 26 SIF credit,
 # 27 EWH desc, 28 EWH hrs, 29 EWH credit,
 # 30 AOA defined desc, 31 AOA defined cr, 32 AOA undef desc, 33 AOA undef hrs, 34 AOA credit,
-# 35 BOS practice book cr, 36 BOS timetable cr, 37 BOS credit,
-# 38 EOS indiv projects, 39 EOS group projects,
-# 40 Softcopy load, 41 Softcopy credit (×0.02),
-# 42 Daily absent entry, 43 Daily absent credit (÷75),
-# 44 PhD/BTech cr, 45 GTU marks count, 46 EOS credit,
-# 47 Leave, 48 Error desc, 49 Error cr, 50 Delay desc, 51 Delay days, 52 Delay cr,
-# 53 Comment desc, 54 Comment cr, 55 Extra desc, 56 Extra cr,
-# 57 Other HOD initials, 58 Other minus, 59 Other plus, 60 HOD credit,
-# 61 Total NT, 62 Faculty initials
+# 35–50 Once in semester NT DR (BOS + EOS incl. weekly att. & daily absent report),
+# 51 Leave count, 52 Leave description, 53 Leave credit, 54–66 HOD …, 67 Total NT, 68 Initials
 
-NCOLS = 62
+NCOLS = 68
 
 HEADERS_ROW3 = [
     (1, 1, 'Sr', 'fac'),
@@ -166,13 +161,12 @@ HEADERS_ROW3 = [
     (6, 7, 'Load adjustment done', 'load'),
     (8, 15, 'Parent interaction', 'parent'),
     (16, 21, 'Follow up (less attendance / any other / SMS)', 'follow'),
-    (22, 26, 'SIF / SIP credit', 'sif'),
+    (22, 26, 'SIF credit', 'sif'),
     (27, 29, 'Extra working hours', 'ewh'),
     (30, 34, 'Any other activity', 'aoa'),
-    (35, 37, 'Beginning of semester (first week)', 'bos'),
-    (38, 46, 'End of semester (last week)', 'eos'),
-    (47, 60, 'HOD section', 'hod'),
-    (61, 62, 'Summary', 'total'),
+    (35, 50, 'Once in semester NT DR', 'once_sem'),
+    (51, 66, 'HOD section', 'hod'),
+    (67, 68, 'Summary', 'total'),
 ]
 
 SUB_HEADERS = [
@@ -197,11 +191,11 @@ SUB_HEADERS = [
     (19, 'Other reason\nNot received'),
     (20, 'SMS sent\n(/60)'),
     (21, 'Follow-up credit'),
-    (22, 'Counseling\n(1 = 3)'),
-    (23, 'SIF hardcopy\n(1 = 4)'),
-    (24, 'SIF softcopy\n(1 = 6)'),
-    (25, 'SIP office hrs\n(1 = 5 hrs)'),
-    (26, 'SIF/SIP credit'),
+    (22, 'Counseling\ncredit'),
+    (23, 'Hardcopy SIF\ncredit'),
+    (24, 'Softcopy SIF\ncredit'),
+    (25, ''),
+    (26, 'SIF credit'),
     (27, 'Activity description'),
     (28, 'Total hours\n(1 = 5 hrs)'),
     (29, 'Credit'),
@@ -218,26 +212,32 @@ SUB_HEADERS = [
     (40, 'Softcopy att.\neffective load'),
     (41, 'Softcopy credit\n(load × 0.02)'),
     (42, 'Daily absent\nentry value'),
-    (43, 'Daily absent credit\n(value ÷ 75)'),
-    (44, 'PhD / BE-BTech\ncredit'),
-    (45, 'GTU marks\nentries'),
-    (46, 'End-sem credit'),
-    (47, 'Leave taken\n+ credit (−1, 0, …)'),
-    (48, 'Error in work\ndescription'),
-    (49, 'Error minus credit'),
-    (50, 'Delay description'),
-    (51, 'Delay days'),
-    (52, 'Delay minus credit'),
-    (53, 'HOD comment'),
-    (54, 'Comment minus'),
-    (55, 'Extra work by HOD'),
-    (56, 'Extra plus credit'),
-    (57, 'Other HOD initials'),
-    (58, 'Other HOD minus'),
-    (59, 'Other HOD plus'),
-    (60, 'HOD net credit'),
-    (61, 'Total NT credit'),
-    (62, 'Faculty initials'),
+    (43, 'Daily absent\ncredit (÷75)'),
+    (44, 'Weekly att.\ncompile weeks'),
+    (45, 'Weekly att.\ncredit (15m/wk)'),
+    (46, 'Daily absent\nreport days'),
+    (47, 'Daily absent\nreport credit'),
+    (48, 'PhD / BE-BTech\ncredit'),
+    (49, 'GTU marks\nentries'),
+    (50, 'Once-in-sem\ncredit'),
+    (51, 'No. of\nleave'),
+    (52, 'Leave\ndescription'),
+    (53, 'Leave\ncredit'),
+    (54, 'Error in work\ndescription'),
+    (55, 'Error minus credit'),
+    (56, 'Delay description'),
+    (57, 'Delay days'),
+    (58, 'Delay minus credit'),
+    (59, 'HOD comment'),
+    (60, 'Comment minus'),
+    (61, 'Extra work by HOD'),
+    (62, 'Extra plus credit'),
+    (63, 'Other HOD initials'),
+    (64, 'Other HOD minus'),
+    (65, 'Other HOD plus'),
+    (66, 'HOD net credit'),
+    (67, 'Total NT credit'),
+    (68, 'Faculty initials'),
 ]
 
 COL_WIDTHS = {
@@ -249,14 +249,16 @@ COL_WIDTHS = {
     27: 22, 28: 12, 29: 10,
     30: 18, 31: 12, 32: 18, 33: 10, 34: 12,
     35: 12, 36: 12, 37: 12,
-    38: 12, 39: 12, 40: 12, 41: 12, 42: 12, 43: 12, 44: 12, 45: 10, 46: 12,
-    47: 10, 48: 16, 49: 12, 50: 16, 51: 10, 52: 12,
-    53: 16, 54: 12, 55: 16, 56: 12, 57: 12, 58: 12, 59: 12, 60: 12,
-    61: 14, 62: 12,
+    38: 12, 39: 12, 40: 12, 41: 12, 42: 12, 43: 12, 44: 12, 45: 12, 46: 12, 47: 12,
+    48: 12, 49: 10, 50: 12,
+    51: 10, 52: 16, 53: 10, 54: 16, 55: 12, 56: 16, 57: 10, 58: 12,
+    59: 16, 60: 12, 61: 16, 62: 12, 63: 12, 64: 12, 65: 12, 66: 12,
+    67: 14, 68: 12,
 }
 
 FILLS['bos'] = PatternFill('solid', fgColor='FDBA74')
 FILLS['eos'] = PatternFill('solid', fgColor='C4B5FD')
+FILLS['once_sem'] = PatternFill('solid', fgColor='C4B5FD')
 
 SUB_FILL_BY_COL = {}
 for a, b, _t, key in HEADERS_ROW3:
@@ -264,7 +266,112 @@ for a, b, _t, key in HEADERS_ROW3:
         SUB_FILL_BY_COL[c] = FILLS[key]
 
 
-def _write_daily_sheet(wb: Workbook, dept, report_date: date, faculties, entries_by_fid: dict, inst_label: str, attr_map: dict | None = None):
+def faculty_merge_key(fac) -> str:
+    sn = (getattr(fac, 'short_name', None) or '').strip().upper()
+    return sn if sn else f'#{getattr(fac, "pk", 0)}'
+
+
+_MERGE_INT_FIELDS = (
+    'home_visit_mother_count',
+    'home_visit_father_count',
+    'home_visit_mother_father_expired_count',
+    'ptm_count',
+    'fu_la_received',
+    'fu_la_not_received',
+    'fu_other_received',
+    'fu_other_not_received',
+    'fu_sms_count',
+    'eos_indiv_projects_count',
+    'eos_group_projects_count',
+    'eos_gtu_marks_count',
+    'eos_weekly_attendance_weeks',
+    'eos_daily_absent_report_days',
+    'hod_leave_count',
+    'hod_delay_days',
+)
+_MERGE_DEC_FIELDS = (
+    'load_adj_hours',
+    'sif_counseling_credit',
+    'sif_hardcopy_credit',
+    'sif_softcopy_credit',
+    'ewh_hours',
+    'aoa_defined_credit',
+    'aoa_undefined_hours',
+    'bos_practice_book_credit',
+    'bos_timetable_prep_credit',
+    'eos_softcopy_attendance_load',
+    'eos_daily_absent_entry',
+    'eos_phd_btech_credit',
+    'hod_leave_credit',
+    'hod_error_credit',
+    'hod_delay_credit',
+    'hod_comment_credit',
+    'hod_extra_credit',
+    'hod_other_minus',
+    'hod_other_plus',
+)
+_MERGE_TEXT_FIELDS = (
+    'pi_roll_nos',
+    'pi_student_names',
+    'pi_contacts',
+    'home_visit_details',
+    'ewh_description',
+    'aoa_defined_desc',
+    'aoa_undefined_desc',
+    'hod_leave_taken',
+    'hod_error_desc',
+    'hod_delay_desc',
+    'hod_comment_desc',
+    'hod_extra_desc',
+    'hod_other_hod_initials',
+)
+
+
+def merge_nt_dr_entries(tagged_entries: list[tuple]) -> object | None:
+    """Merge NT DR rows for the same faculty across departments (tagged_entries: [(entry, dept_name), ...])."""
+    tagged_entries = [(e, dn) for e, dn in tagged_entries if e]
+    if not tagged_entries:
+        return None
+    if len(tagged_entries) == 1:
+        return tagged_entries[0][0]
+    merged = SimpleNamespace()
+    multi = len({dn for _, dn in tagged_entries}) > 1
+    for field in _MERGE_INT_FIELDS:
+        setattr(merged, field, sum(int(getattr(e, field, 0) or 0) for e, _ in tagged_entries))
+    for field in _MERGE_DEC_FIELDS:
+        total = Decimal('0')
+        for e, _ in tagged_entries:
+            total += Decimal(str(getattr(e, field, 0) or 0))
+        setattr(merged, field, total)
+    for field in _MERGE_TEXT_FIELDS:
+        parts = []
+        for e, dept_name in tagged_entries:
+            v = (getattr(e, field, '') or '').strip()
+            if not v:
+                continue
+            parts.append(f'[{dept_name}] {v}' if multi else v)
+        setattr(merged, field, '\n'.join(parts))
+    return merged
+
+
+class _DeptTitle:
+    """Minimal department-like object for combined workbook titles."""
+
+    def __init__(self, name: str, institute_semester=None):
+        self.name = name
+        self.institute_semester = institute_semester
+
+
+def _write_daily_sheet(
+    wb: Workbook,
+    dept,
+    report_date: date,
+    faculties,
+    entries_by_fid: dict,
+    inst_label: str,
+    attr_map: dict | None = None,
+    faculty_display_names: dict | None = None,
+):
     name = _sheet_name_for_date(report_date)
     used = {ws.title for ws in wb.worksheets}
     base = name[:28]
@@ -327,9 +434,10 @@ def _write_daily_sheet(wb: Workbook, dept, report_date: date, faculties, entries
         total_with_hod = bd['total'] + attributed_plus
         fill = FILLS['alt'] if i % 2 == 0 else FILLS['white']
         doj = fac.date_of_joining.strftime('%d-%m-%Y') if fac.date_of_joining else ''
+        display_name = (faculty_display_names or {}).get(fac.pk) or fac.full_name
         vals = {
             1: i,
-            2: fac.full_name,
+            2: display_name,
             3: doj,
             4: fac.mobile_no or '',
             5: fac.short_name,
@@ -349,10 +457,10 @@ def _write_daily_sheet(wb: Workbook, dept, report_date: date, faculties, entries
             19: entry.fu_other_not_received if entry else 0,
             20: entry.fu_sms_count if entry else 0,
             21: float(bd['followup']),
-            22: entry.sif_counseling_count if entry else 0,
-            23: entry.sif_hardcopy_count if entry else 0,
-            24: entry.sif_softcopy_count if entry else 0,
-            25: float(entry.sip_office_hours) if entry else 0,
+            22: float(entry.sif_counseling_credit) if entry else 0,
+            23: float(entry.sif_hardcopy_credit) if entry else 0,
+            24: float(entry.sif_softcopy_credit) if entry else 0,
+            25: 0,
             26: float(bd['sif']),
             27: (entry.ewh_description if entry else '') or '',
             28: float(entry.ewh_hours) if entry else 0,
@@ -371,31 +479,35 @@ def _write_daily_sheet(wb: Workbook, dept, report_date: date, faculties, entries
             41: float(bd['eos_softcopy']),
             42: float(entry.eos_daily_absent_entry) if entry else 0,
             43: float(bd['eos_daily_absent']),
-            44: float(entry.eos_phd_btech_credit) if entry else 0,
-            45: entry.eos_gtu_marks_count if entry else 0,
-            46: float(bd['eos']),
-            47: ((entry.hod_leave_taken if entry else '') or '') + (
-                f' ({entry.hod_leave_credit})' if entry and entry.hod_leave_credit else ''
-            ),
-            48: (entry.hod_error_desc if entry else '') or '',
-            49: float(entry.hod_error_credit) if entry else 0,
-            50: (entry.hod_delay_desc if entry else '') or '',
-            51: entry.hod_delay_days if entry else 0,
-            52: float(entry.hod_delay_credit) if entry else 0,
-            53: (entry.hod_comment_desc if entry else '') or '',
-            54: float(entry.hod_comment_credit) if entry else 0,
-            55: (entry.hod_extra_desc if entry else '') or '',
-            56: float(entry.hod_extra_credit) if entry else 0,
-            57: (entry.hod_other_hod_initials if entry else '') or '',
-            58: float(entry.hod_other_minus) if entry else 0,
-            59: float(entry.hod_other_plus) if entry else 0,
-            60: float(bd['hod_credit']),
-            61: float(total_with_hod),
-            62: fac.short_name,
+            44: entry.eos_weekly_attendance_weeks if entry else 0,
+            45: float(bd['eos_weekly_att']),
+            46: entry.eos_daily_absent_report_days if entry else 0,
+            47: float(bd['eos_daily_report']),
+            48: float(entry.eos_phd_btech_credit) if entry else 0,
+            49: entry.eos_gtu_marks_count if entry else 0,
+            50: float(bd['once_sem']),
+            51: entry.hod_leave_count if entry else 0,
+            52: (entry.hod_leave_taken if entry else '') or '',
+            53: float(entry.hod_leave_credit) if entry else 0,
+            54: (entry.hod_error_desc if entry else '') or '',
+            55: float(entry.hod_error_credit) if entry else 0,
+            56: (entry.hod_delay_desc if entry else '') or '',
+            57: entry.hod_delay_days if entry else 0,
+            58: float(entry.hod_delay_credit) if entry else 0,
+            59: (entry.hod_comment_desc if entry else '') or '',
+            60: float(entry.hod_comment_credit) if entry else 0,
+            61: (entry.hod_extra_desc if entry else '') or '',
+            62: float(entry.hod_extra_credit) if entry else 0,
+            63: (entry.hod_other_hod_initials if entry else '') or '',
+            64: float(entry.hod_other_minus) if entry else 0,
+            65: float(entry.hod_other_plus) if entry else 0,
+            66: float(bd['hod_credit']),
+            67: float(total_with_hod),
+            68: fac.short_name,
         }
         for c, v in vals.items():
-            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 8, 9, 27, 30, 32, 48, 50, 53, 55) else WRAP)
-            if c in (7, 15, 21, 26, 29, 34, 37, 41, 43, 44, 46, 60, 61):
+            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 8, 9, 27, 30, 32, 52, 54, 56, 59, 61) else WRAP)
+            if c in (7, 15, 21, 26, 29, 34, 37, 41, 43, 45, 47, 48, 50, 66, 67):
                 cell.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
                 cell.number_format = '0.00'
         ws.row_dimensions[r].height = 32
@@ -415,8 +527,8 @@ def _write_daily_sheet(wb: Workbook, dept, report_date: date, faculties, entries
         28, 29,
         31, 33, 34,
         35, 36, 37,
-        38, 39, 40, 41, 42, 43, 44, 45, 46,
-        49, 51, 52, 54, 56, 58, 59, 60, 61,
+        38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
+        53, 55, 57, 58, 60, 62, 64, 65, 66, 67,
     }
     start_data = 5
     end_data = 4 + len(faculties)
@@ -439,7 +551,16 @@ def _week_range_label(week: dict) -> str:
     return f'{mon}  –  {sat}'
 
 
-def _write_compile_sheet(wb: Workbook, dept, week: dict, faculties, entries_map: dict, inst_label: str, attr_map_by_date: dict | None = None):
+def _write_compile_sheet(
+    wb: Workbook,
+    dept,
+    week: dict,
+    faculties,
+    entries_map: dict,
+    inst_label: str,
+    attr_map_by_date: dict | None = None,
+    faculty_display_names: dict | None = None,
+):
     """
     Compile sheet: same column structure as daily sheets (NCOLS=62),
     but values are summed / combined across all days in the week.
@@ -500,12 +621,13 @@ def _write_compile_sheet(wb: Workbook, dept, week: dict, faculties, entries_map:
             'home_visit_mother_count', 'home_visit_father_count', 'home_visit_mother_father_expired_count',
             'ptm_count',
             'fu_la_received', 'fu_la_not_received', 'fu_other_received', 'fu_other_not_received', 'fu_sms_count',
-            'sif_counseling_count', 'sif_hardcopy_count', 'sif_softcopy_count', 'sip_office_hours',
+            'sif_counseling_credit', 'sif_hardcopy_credit', 'sif_softcopy_credit',
             'ewh_hours', 'aoa_defined_credit', 'aoa_undefined_hours',
             'bos_practice_book_credit', 'bos_timetable_prep_credit',
             'eos_indiv_projects_count', 'eos_group_projects_count', 'eos_softcopy_attendance_load',
-            'eos_daily_absent_entry', 'eos_phd_btech_credit', 'eos_gtu_marks_count',
-            'hod_leave_credit', 'hod_error_credit', 'hod_delay_credit', 'hod_comment_credit',
+            'eos_daily_absent_entry', 'eos_weekly_attendance_weeks', 'eos_daily_absent_report_days',
+            'eos_phd_btech_credit', 'eos_gtu_marks_count',
+            'hod_leave_count', 'hod_leave_credit', 'hod_error_credit', 'hod_delay_credit', 'hod_comment_credit',
             'hod_extra_credit', 'hod_other_minus', 'hod_other_plus', 'hod_delay_days',
         )}
         txt: dict[str, list[str]] = {k: [] for k in (
@@ -537,9 +659,10 @@ def _write_compile_sheet(wb: Workbook, dept, week: dict, faculties, entries_map:
         )
         total_week = bd['total'] + Decimal(str(week_attr))
 
+        display_name = (faculty_display_names or {}).get(fac.pk) or fac.full_name
         vals = {
             1: i,
-            2: fac.full_name,
+            2: display_name,
             3: doj,
             4: fac.mobile_no or '',
             5: fac.short_name,
@@ -559,10 +682,10 @@ def _write_compile_sheet(wb: Workbook, dept, week: dict, faculties, entries_map:
             19: int(agg['fu_other_not_received']),
             20: int(agg['fu_sms_count']),
             21: float(bd['followup']),
-            22: int(agg['sif_counseling_count']),
-            23: int(agg['sif_hardcopy_count']),
-            24: int(agg['sif_softcopy_count']),
-            25: float(agg['sip_office_hours']),
+            22: float(agg['sif_counseling_credit']),
+            23: float(agg['sif_hardcopy_credit']),
+            24: float(agg['sif_softcopy_credit']),
+            25: 0,
             26: float(bd['sif']),
             27: t('ewh_description'),
             28: float(agg['ewh_hours']),
@@ -581,30 +704,36 @@ def _write_compile_sheet(wb: Workbook, dept, week: dict, faculties, entries_map:
             41: float(bd['eos_softcopy']),
             42: float(agg['eos_daily_absent_entry']),
             43: float(bd['eos_daily_absent']),
-            44: float(agg['eos_phd_btech_credit']),
-            45: int(agg['eos_gtu_marks_count']),
-            46: float(bd['eos']),
-            47: t('hod_leave_taken') + (f' ({float(agg["hod_leave_credit"])})' if agg['hod_leave_credit'] else ''),
-            48: t('hod_error_desc'),
-            49: float(agg['hod_error_credit']),
-            50: t('hod_delay_desc'),
-            51: int(agg['hod_delay_days']),
-            52: float(agg['hod_delay_credit']),
-            53: t('hod_comment_desc'),
-            54: float(agg['hod_comment_credit']),
-            55: t('hod_extra_desc'),
-            56: float(agg['hod_extra_credit']),
-            57: t('hod_other_hod_initials'),
-            58: float(agg['hod_other_minus']),
-            59: float(agg['hod_other_plus']),
-            60: float(bd['hod_credit']),
-            61: float(total_week),
-            62: fac.short_name,
+            44: int(agg['eos_weekly_attendance_weeks']),
+            45: float(bd['eos_weekly_att']),
+            46: int(agg['eos_daily_absent_report_days']),
+            47: float(bd['eos_daily_report']),
+            48: float(agg['eos_phd_btech_credit']),
+            49: int(agg['eos_gtu_marks_count']),
+            50: float(bd['once_sem']),
+            51: int(agg['hod_leave_count']),
+            52: t('hod_leave_taken'),
+            53: float(agg['hod_leave_credit']),
+            54: t('hod_error_desc'),
+            55: float(agg['hod_error_credit']),
+            56: t('hod_delay_desc'),
+            57: int(agg['hod_delay_days']),
+            58: float(agg['hod_delay_credit']),
+            59: t('hod_comment_desc'),
+            60: float(agg['hod_comment_credit']),
+            61: t('hod_extra_desc'),
+            62: float(agg['hod_extra_credit']),
+            63: t('hod_other_hod_initials'),
+            64: float(agg['hod_other_minus']),
+            65: float(agg['hod_other_plus']),
+            66: float(bd['hod_credit']),
+            67: float(total_week),
+            68: fac.short_name,
         }
 
         for c, v in vals.items():
-            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 8, 9, 27, 30, 32, 48, 50, 53, 55) else WRAP)
-            if c in (7, 15, 21, 26, 29, 34, 37, 41, 43, 44, 46, 60, 61):
+            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 8, 9, 27, 30, 32, 52, 54, 56, 59, 61) else WRAP)
+            if c in (7, 15, 21, 26, 29, 34, 37, 41, 43, 45, 47, 48, 50, 66, 67):
                 cell.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
                 cell.number_format = '0.00'
         ws.row_dimensions[r].height = 36
@@ -624,8 +753,8 @@ def _write_compile_sheet(wb: Workbook, dept, week: dict, faculties, entries_map:
         28, 29,
         31, 33, 34,
         35, 36, 37,
-        38, 39, 40, 41, 42, 43, 44, 45, 46,
-        49, 51, 52, 54, 56, 58, 59, 60, 61,
+        38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
+        53, 55, 57, 58, 60, 62, 64, 65, 66, 67,
     }
     start_data = 5
     end_data = 4 + len(faculties)
@@ -640,6 +769,106 @@ def _write_compile_sheet(wb: Workbook, dept, week: dict, faculties, entries_map:
             cell.alignment = WRAP
     ws.auto_filter.ref = f'A4:{get_column_letter(NCOLS)}{end_data if faculties else 4}'
     return ws
+
+
+def build_nt_dr_combined_workbook(
+    departments,
+    faculty_groups: list[dict],
+    entries,
+    days: list[date],
+    week: dict | None = None,
+) -> Workbook:
+    """Single workbook: all departments on one sheet per day + weekly compile (faculty merged by short name)."""
+    inst = ''
+    if departments:
+        sem = getattr(departments[0], 'institute_semester', None)
+        if sem:
+            inst = sem.label
+    dept_title = _DeptTitle('ALL DEPARTMENTS — COMBINED', getattr(departments[0], 'institute_semester', None) if departments else None)
+
+    entries_list = list(entries)
+    entries_by_key_date: dict[tuple[str, date], list[tuple]] = {}
+    for e in entries_list:
+        fac = getattr(e, 'faculty', None)
+        if not fac:
+            continue
+        key = faculty_merge_key(fac)
+        dept_name = e.department.name if getattr(e, 'department', None) else ''
+        entries_by_key_date.setdefault((key, e.report_date), []).append((e, dept_name))
+
+    display_names: dict[int, str] = {}
+    rep_faculties = []
+    for g in faculty_groups:
+        rep = g['rep']
+        rep_faculties.append(rep)
+        if len(g['dept_names']) > 1:
+            display_names[rep.pk] = f"{rep.full_name}\n({', '.join(g['dept_names'])})"
+        else:
+            display_names[rep.pk] = rep.full_name
+
+    attr_map_by_date: dict[tuple[int, date], Decimal] = {}
+    try:
+        from core.models import NonTeachingDrPeriod
+
+        for dept in departments:
+            period = NonTeachingDrPeriod.objects.filter(department=dept).first()
+            default_hod_id = period.assigned_hod_id if period else None
+            for d in days:
+                day_entries = [e for e in entries_list if e.department_id == dept.pk and e.report_date == d]
+                day_map = _build_attribution_map(day_entries, default_hod_id)
+                for fac_id, plus in day_map.items():
+                    fac_obj = next((f for g in faculty_groups for f in g['faculties'] if f.pk == fac_id), None)
+                    if not fac_obj:
+                        continue
+                    rep = next(g['rep'] for g in faculty_groups if g['key'] == faculty_merge_key(fac_obj))
+                    attr_map_by_date[(rep.pk, d)] = attr_map_by_date.get((rep.pk, d), Decimal('0')) + plus
+    except Exception:
+        pass
+
+    entries_map: dict[tuple, object] = {}
+    for g in faculty_groups:
+        rep = g['rep']
+        for d in days:
+            tagged = entries_by_key_date.get((g['key'], d), [])
+            tagged = [(e, dn) for e, dn in tagged if e.faculty_id in g['faculty_ids']]
+            merged = merge_nt_dr_entries(tagged)
+            if merged:
+                entries_map[(rep.pk, d)] = merged
+
+    wb = Workbook()
+    _write_rules_sheet(wb)
+    for d in days:
+        entries_by_fid = {}
+        for g in faculty_groups:
+            rep = g['rep']
+            tagged = entries_by_key_date.get((g['key'], d), [])
+            tagged = [(e, dn) for e, dn in tagged if e.faculty_id in g['faculty_ids']]
+            merged = merge_nt_dr_entries(tagged)
+            if merged:
+                entries_by_fid[rep.pk] = merged
+        day_attr = {rep_pk: plus for (rep_pk, day), plus in attr_map_by_date.items() if day == d}
+        _write_daily_sheet(
+            wb,
+            dept_title,
+            d,
+            rep_faculties,
+            entries_by_fid,
+            inst,
+            attr_map=day_attr,
+            faculty_display_names=display_names,
+        )
+    if week is not None:
+        _write_compile_sheet(
+            wb,
+            dept_title,
+            week,
+            rep_faculties,
+            entries_map,
+            inst,
+            attr_map_by_date=attr_map_by_date,
+            faculty_display_names=display_names,
+        )
+    return wb
 
 
 def build_nt_dr_workbook(dept, faculties, entries, days: list[date], week: dict | None = None) -> Workbook:

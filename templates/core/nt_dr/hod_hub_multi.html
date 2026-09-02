@@ -38,7 +38,7 @@
 <div class="nt-card mt-2">
     <div class="nt-head"><span><i class="fas fa-file-archive me-2"></i>Bulk download</span></div>
     <div class="nt-body">
-        <p class="small text-muted">Download Excel for every department (one file per department in a ZIP). Set week on the reports page first, or use default first week per department.</p>
+        <p class="small text-muted">Download Excel for every department (one file per department in a ZIP), or use <strong>Reports → combined NT DR</strong> for one workbook with all departments on shared sheets.</p>
         <a class="btn btn-success fw-semibold" href="{% url 'core:hod_nt_dr_reports' %}?department_id=all{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">
             <i class="fas fa-file-excel me-2"></i>Go to reports (all departments)
         </a>

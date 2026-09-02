@@ -104,31 +104,22 @@
 
     <div class="nt-card sec-sif">
         <div class="nt-head">
-            <span><i class="fas fa-id-card me-2"></i>SIF / SIP credit</span>
+            <span><i class="fas fa-id-card me-2"></i>SIF credit</span>
             <span class="nt-credit-pill">Credit <span data-cr="sif">{{ bd.sif|creditformat }}</span></span>
         </div>
         <div class="nt-body">
-            <p class="nt-rule">Counseling: 1 cr = 3 · Hardcopy SIF: 1 cr = 4 · Softcopy SIF: 1 cr = 6 · SIP office work: 1 cr = 5 hours.</p>
             <div class="row g-3">
-                <div class="col-md-3 col-sm-6">
-                    <label class="form-label nt">Counseling (new admission)</label>
-                    <input type="number" min="0" name="sif_counseling_count" class="form-control nt-in" value="{{ entry.sif_counseling_count|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">1 cr = 3 sessions</div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">Counseling new admission (credit)</label>
+                    <input type="number" step="0.001" min="0" name="sif_counseling_credit" class="form-control nt-in" value="{{ entry.sif_counseling_credit|default:0 }}" placeholder="0">
                 </div>
-                <div class="col-md-3 col-sm-6">
-                    <label class="form-label nt">Hardcopy SIF filled</label>
-                    <input type="number" min="0" name="sif_hardcopy_count" class="form-control nt-in" value="{{ entry.sif_hardcopy_count|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">1 cr = 4 fillings</div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">Hardcopy SIF filling (credit)</label>
+                    <input type="number" step="0.001" min="0" name="sif_hardcopy_credit" class="form-control nt-in" value="{{ entry.sif_hardcopy_credit|default:0 }}" placeholder="0">
                 </div>
-                <div class="col-md-3 col-sm-6">
-                    <label class="form-label nt">Softcopy SIF entries</label>
-                    <input type="number" min="0" name="sif_softcopy_count" class="form-control nt-in" value="{{ entry.sif_softcopy_count|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">1 cr = 6 entries</div>
-                </div>
-                <div class="col-md-3 col-sm-6">
-                    <label class="form-label nt">SIP office work (hours)</label>
-                    <input type="number" step="0.25" min="0" name="sip_office_hours" class="form-control nt-in" value="{{ entry.sip_office_hours|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">1 cr = 5 hours</div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">Softcopy SIF filling (credit)</label>
+                    <input type="number" step="0.001" min="0" name="sif_softcopy_credit" class="form-control nt-in" value="{{ entry.sif_softcopy_credit|default:0 }}" placeholder="0">
                 </div>
             </div>
         </div>
@@ -185,66 +176,4 @@
         </div>
     </div>
 
-    <div class="nt-card sec-bos">
-        <div class="nt-head">
-            <span><i class="fas fa-flag me-2"></i>Beginning of semester <span class="sub">(first week)</span></span>
-            <span class="nt-credit-pill">Credit <span data-cr="bos">{{ bd.bos|creditformat }}</span></span>
-        </div>
-        <div class="nt-body">
-            <p class="nt-rule">Enter credit values manually (to be entered at the beginning of the semester).</p>
-            <div class="row g-3">
-                <div class="col-md-6">
-                    <label class="form-label nt">Submission of practice book credit</label>
-                    <input type="number" step="0.01" min="0" name="bos_practice_book_credit" class="form-control nt-in" value="{{ entry.bos_practice_book_credit|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">Enter credit directly</div>
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label nt">Timetable preparation credit (LJU rule)</label>
-                    <input type="number" step="0.01" min="0" name="bos_timetable_prep_credit" class="form-control nt-in" value="{{ entry.bos_timetable_prep_credit|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">Enter at beginning of semester</div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="nt-card sec-eos">
-        <div class="nt-head">
-            <span><i class="fas fa-flag-checkered me-2"></i>End of semester <span class="sub">(last week)</span></span>
-            <span class="nt-credit-pill">Credit <span data-cr="eos">{{ bd.eos|creditformat }}</span></span>
-        </div>
-        <div class="nt-body">
-            <p class="nt-rule">Enter counts / load / credits at the end of the semester. Softcopy credit = load × 0.02. Daily absent credit = entered value ÷ 75.</p>
-            <div class="row g-3">
-                <div class="col-md-4 col-sm-6">
-                    <label class="form-label nt">No. of individual projects handled</label>
-                    <input type="number" step="1" min="0" name="eos_indiv_projects_count" class="form-control nt-in" value="{{ entry.eos_indiv_projects_count|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">0.025 credit per student</div>
-                </div>
-                <div class="col-md-4 col-sm-6">
-                    <label class="form-label nt">No. of group projects handled</label>
-                    <input type="number" step="1" min="0" name="eos_group_projects_count" class="form-control nt-in" value="{{ entry.eos_group_projects_count|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">0.025 credit per group</div>
-                </div>
-                <div class="col-md-4 col-sm-6">
-                    <label class="form-label nt">Softcopy attendance · effective teaching load</label>
-                    <input type="number" step="0.25" min="0" name="eos_softcopy_attendance_load" class="form-control nt-in" value="{{ entry.eos_softcopy_attendance_load|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">Credit = load × 0.02 · without doubt solving &amp; project load</div>
-                </div>
-                <div class="col-md-4 col-sm-6">
-                    <label class="form-label nt">Daily absent number entry</label>
-                    <input type="number" step="0.25" min="0" name="eos_daily_absent_entry" class="form-control nt-in" value="{{ entry.eos_daily_absent_entry|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">Credit = entered value ÷ 75</div>
-                </div>
-                <div class="col-md-4 col-sm-6">
-                    <label class="form-label nt">PhD completed / pursuing, BE/BTech credit</label>
-                    <input type="number" step="0.01" min="0" name="eos_phd_btech_credit" class="form-control nt-in" value="{{ entry.eos_phd_btech_credit|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">Latest semester fees must be paid</div>
-                </div>
-                <div class="col-md-4 col-sm-6">
-                    <label class="form-label nt">No. of marks entry in GTU portal</label>
-                    <input type="number" step="1" min="0" name="eos_gtu_marks_count" class="form-control nt-in" value="{{ entry.eos_gtu_marks_count|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">Count only (no auto credit)</div>
-                </div>
-            </div>
-        </div>
-    </div>
+    {% include 'core/nt_dr/_once_semester_fields.inc.html' %}

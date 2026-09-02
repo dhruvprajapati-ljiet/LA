@@ -42,8 +42,12 @@
     </div>
     <div class="nt-body">
         <div class="row g-3">
-            <div class="col-md-8">
-                <label class="form-label nt">Leave taken</label>
+            <div class="col-md-2">
+                <label class="form-label nt">No. of leave</label>
+                <input type="number" min="0" step="1" name="hod_leave_count" class="form-control" value="{{ entry.hod_leave_count|default:0 }}" placeholder="0">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label nt">Description of leave</label>
                 <input type="text" name="hod_leave_taken" class="form-control" value="{{ entry.hod_leave_taken|default:'' }}" placeholder="e.g. CL / SL / half day">
             </div>
             <div class="col-md-4">

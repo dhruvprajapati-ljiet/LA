@@ -24,7 +24,13 @@ from core.nt_dr_credits import (
     hod_attributed_minus,
     values_from_entry,
 )
-from core.nt_dr_excel import build_nt_dr_workbook, iso_weeks_in_range, workbook_response
+from core.nt_dr_excel import (
+    build_nt_dr_combined_workbook,
+    build_nt_dr_workbook,
+    faculty_merge_key,
+    iso_weeks_in_range,
+    workbook_response,
+)
 
 IST = zoneinfo.ZoneInfo('Asia/Kolkata')
 
@@ -38,16 +44,17 @@ FACULTY_INT_FIELDS = (
     'fu_other_received',
     'fu_other_not_received',
     'fu_sms_count',
-    'sif_counseling_count',
-    'sif_hardcopy_count',
-    'sif_softcopy_count',
     'eos_indiv_projects_count',
     'eos_group_projects_count',
     'eos_gtu_marks_count',
+    'eos_weekly_attendance_weeks',
+    'eos_daily_absent_report_days',
 )
 FACULTY_DEC_FIELDS = (
     'load_adj_hours',
-    'sip_office_hours',
+    'sif_counseling_credit',
+    'sif_hardcopy_credit',
+    'sif_softcopy_credit',
     'ewh_hours',
     'aoa_defined_credit',
     'aoa_undefined_hours',
@@ -355,6 +362,57 @@ def _dept_faculties(dept):
     return faculty_queryset_for_department_listing(dept)
 
 
+def _nt_dr_combined_faculty_groups(departments) -> list[dict]:
+    """Merge faculty across departments by short name (same person → one row in combined export)."""
+    groups_by_key: dict[str, dict] = {}
+    for dept in departments:
+        for fac in _dept_faculties(dept):
+            key = faculty_merge_key(fac)
+            if key not in groups_by_key:
+                groups_by_key[key] = {
+                    'key': key,
+                    'faculties': [],
+                    'faculty_ids': set(),
+                    'dept_ids': set(),
+                    'dept_names': [],
+                }
+            g = groups_by_key[key]
+            if fac.pk not in g['faculty_ids']:
+                g['faculties'].append(fac)
+                g['faculty_ids'].add(fac.pk)
+            if dept.pk not in g['dept_ids']:
+                g['dept_ids'].add(dept.pk)
+                g['dept_names'].append(dept.name)
+    out = []
+    for g in groups_by_key.values():
+        g['dept_names'] = sorted(g['dept_names'])
+        g['rep'] = min(g['faculties'], key=lambda f: ((f.full_name or '').lower(), f.pk))
+        out.append(g)
+    return sorted(out, key=lambda g: ((g['rep'].full_name or '').lower(), g['rep'].short_name or '', g['key']))
+
+
+def _resolve_nt_dr_week(scope: dict, request) -> tuple[dict | None, list]:
+    """Resolve selected ISO week and its days for all-departments NT DR export."""
+    departments = scope.get('departments') or []
+    if not departments:
+        return None, []
+    period = get_or_create_period(sorted(departments, key=lambda d: d.name)[0])
+    if not period.start_date or not period.end_date:
+        return None, []
+    weeks = iso_weeks_in_range(period.start_date, period.end_date)
+    yw = (request.GET.get('week') or '').strip()
+    sel_week = None
+    if yw and '-' in yw:
+        try:
+            y, w = yw.split('-', 1)
+            sel_week = next((x for x in weeks if x['year'] == int(y) and x['week'] == int(w)), None)
+        except ValueError:
+            sel_week = None
+    if sel_week is None and weeks:
+        sel_week = weeks[0]
+    return sel_week, weeks
+
+
 def _faculty_in_dept(dept, faculty_id):
     try:
         fid = int(faculty_id)
@@ -373,12 +431,17 @@ def _apply_faculty_post(entry, post):
 
 
 def _apply_hod_post(entry, post, user, period: NonTeachingDrPeriod | None = None):
+    entry.hod_leave_count = _int(post.get('hod_leave_count'))
     entry.hod_delay_days = _int(post.get('hod_delay_days'))
     for f in HOD_DEC_FIELDS:
         setattr(entry, f, _dec(post.get(f)))
     for f in HOD_TEXT_FIELDS:
         setattr(entry, f, (post.get(f) or '').strip())
-    entry.hod_on_leave = bool((entry.hod_leave_taken or '').strip() or entry.hod_leave_credit)
+    entry.hod_on_leave = bool(
+        entry.hod_leave_count
+        or (entry.hod_leave_taken or '').strip()
+        or entry.hod_leave_credit
+    )
     raw_hod = (post.get('attributed_hod_id') or '').strip()
     attributed = None
     if raw_hod.isdigit():
@@ -583,13 +646,12 @@ def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decima
     )
 
     add_section(
-        'SIF / SIP credit',
+        'SIF credit',
         bd.get('sif'),
         [
-            ('Counseling new admission (count)', get('sif_counseling_count', 0), bd.get('counsel')),
-            ('Hardcopy SIF filling (count)', get('sif_hardcopy_count', 0), bd.get('hard')),
-            ('Softcopy SIF filling (count)', get('sif_softcopy_count', 0), bd.get('soft')),
-            ('Work in app / SIP office (hours)', get('sip_office_hours', 0), bd.get('sip')),
+            ('Counseling new admission (credit)', get('sif_counseling_credit', 0), get('sif_counseling_credit', 0)),
+            ('Hardcopy SIF filling (credit)', get('sif_hardcopy_credit', 0), get('sif_hardcopy_credit', 0)),
+            ('Softcopy SIF filling (credit)', get('sif_softcopy_credit', 0), get('sif_softcopy_credit', 0)),
         ],
         'sif',
     )
@@ -616,8 +678,8 @@ def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decima
     )
 
     add_section(
-        'Beginning of semester (first week)',
-        bd.get('bos'),
+        'Once in semester NT DR',
+        bd.get('once_sem'),
         [
             ('Submission of practice book credit', get('bos_practice_book_credit', 0), get('bos_practice_book_credit', 0)),
             (
@@ -625,14 +687,6 @@ def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decima
                 get('bos_timetable_prep_credit', 0),
                 get('bos_timetable_prep_credit', 0),
             ),
-        ],
-        'bos',
-    )
-
-    add_section(
-        'End of semester (last week)',
-        bd.get('eos'),
-        [
             ('No. of individual projects (0.025 each)', get('eos_indiv_projects_count', 0), bd.get('eos_indiv')),
             ('No. of group projects (0.025 each)', get('eos_group_projects_count', 0), bd.get('eos_group')),
             (
@@ -646,22 +700,35 @@ def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decima
                 bd.get('eos_daily_absent'),
             ),
             (
+                'Weekly attendance compilation · no. of weeks (15 min/week; hours ÷ 3)',
+                get('eos_weekly_attendance_weeks', 0),
+                bd.get('eos_weekly_att'),
+            ),
+            (
+                'Daily absent report · no. of teaching days (10 min/day; hours ÷ 3)',
+                get('eos_daily_absent_report_days', 0),
+                bd.get('eos_daily_report'),
+            ),
+            (
                 'PhD completed / pursuing, BE/BTech credit',
                 get('eos_phd_btech_credit', 0),
                 bd.get('eos_phd'),
             ),
             ('No. of marks entry in GTU portal', get('eos_gtu_marks_count', 0), ''),
         ],
-        'eos',
+        'once-sem',
     )
 
     if e:
         from core.nt_dr_credits import hod_field_credit
 
         hod_rows = []
-        if get('hod_leave_taken') or _has_detail_value(get('hod_leave_credit', 0)):
+        if get('hod_leave_count') or get('hod_leave_taken') or _has_detail_value(get('hod_leave_credit', 0)):
             lc = hod_field_credit('hod_leave_credit', get('hod_leave_credit', 0))
-            hod_rows.append(('Leave taken', get('hod_leave_taken') or '—', lc))
+            leave_label = get('hod_leave_count', 0)
+            if get('hod_leave_taken'):
+                leave_label = f'{leave_label} — {get("hod_leave_taken")}' if leave_label else get('hod_leave_taken')
+            hod_rows.append(('Leave taken', leave_label or '—', lc))
         if get('hod_error_desc') or _has_detail_value(get('hod_error_credit', 0)):
             ec = hod_field_credit('hod_error_credit', get('hod_error_credit', 0))
             hod_rows.append(('Error in work description', get('hod_error_desc') or '—', ec))
@@ -1123,8 +1190,11 @@ def hod_nt_dr_excel(request):
         messages.error(request, 'Access denied.')
         return redirect('accounts:role_redirect')
     scope = _nt_dr_scope(request)
-    if scope.get('all_departments') and (request.GET.get('scope') or '').strip() == 'all_departments':
+    scope_kind = (request.GET.get('scope') or 'week').strip()
+    if scope.get('all_departments') and scope_kind == 'all_departments':
         return _hod_nt_dr_excel_all_departments(request, scope)
+    if scope.get('all_departments') and scope_kind == 'combine_all_departments':
+        return _hod_nt_dr_excel_combine_all_departments(request, scope)
     dept, scope = _resolve_admin_dept(request, scope)
     if not dept:
         return _redirect_nt('core:hod_nt_dr_reports', scope)
@@ -1220,6 +1290,45 @@ def _hod_nt_dr_excel_all_departments(request, scope: dict) -> HttpResponse:
     resp = HttpResponse(buf.getvalue(), content_type='application/zip')
     resp['Content-Disposition'] = f'attachment; filename="{zip_name}"'
     return resp
+
+
+def _hod_nt_dr_excel_combine_all_departments(request, scope: dict) -> HttpResponse:
+    """Single Excel: all departments on shared daily + compile sheets (faculty merged by short name)."""
+    departments = list(scope.get('departments') or [])
+    if not departments:
+        messages.error(request, 'No departments in scope.')
+        return _redirect_nt('core:hod_nt_dr_reports', scope)
+
+    sel_week, _weeks = _resolve_nt_dr_week(scope, request)
+    if not sel_week:
+        messages.error(request, 'Set start and end date in Non-teaching DR management first, then select a week.')
+        return _redirect_nt('core:hod_nt_dr_reports', scope)
+
+    scope_kind = (request.GET.get('scope') or 'week').strip()
+    one_date = _parse_date(request.GET.get('date'))
+    if scope_kind == 'date' and one_date:
+        if one_date not in sel_week['days']:
+            messages.error(request, 'That date is not in the selected week.')
+            return _redirect_nt('core:hod_nt_dr_reports', scope)
+        days = [one_date]
+        week_meta = None
+        fname = f'NT_DR_ALL_COMBINED_{one_date.strftime("%d-%m-%Y")}.xlsx'
+    else:
+        days = list(sel_week['days'])
+        week_meta = sel_week
+        fname = (
+            f'NT_DR_ALL_COMBINED_WK{sel_week["week"]}_{sel_week["monday"].strftime("%d-%m-%Y")}.xlsx'
+        )
+
+    dept_ids = [d.pk for d in departments]
+    faculty_groups = _nt_dr_combined_faculty_groups(departments)
+    entries = list(
+        NonTeachingDrEntry.objects.filter(department_id__in=dept_ids, report_date__in=days).select_related(
+            'faculty', 'department'
+        )
+    )
+    wb = build_nt_dr_combined_workbook(departments, faculty_groups, entries, days, week=week_meta)
+    return workbook_response(wb, fname.replace(' ', '_'))
 
 
 def _period_bounds(departments) -> tuple:

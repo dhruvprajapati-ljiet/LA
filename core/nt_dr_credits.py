@@ -23,13 +23,13 @@ RULES = [
     {'n': 4, 'name': 'Received Phone Call', 'logic': '(Number of calls received) / 20'},
     {'n': 5, 'name': 'Not Received Phone Call', 'logic': '(Number of calls not received) / 100'},
     {'n': 6, 'name': 'No. of SMS done', 'logic': '(Number of SMS done) / 60'},
-    {'n': 7, 'name': 'Counseling New admission', 'logic': '1 credit = 3 counselings (includes SIF filling).'},
-    {'n': 8, 'name': 'Hardcopy SIF filling New admission', 'logic': '1 credit = 4 SIF hard-copy fillings.'},
-    {'n': 9, 'name': 'Softcopy SIF filling New admission', 'logic': '1 credit = 6 SIF soft-copy entries.'},
+    {'n': 7, 'name': 'Counseling New admission', 'logic': 'Enter SIF counseling credit directly.'},
+    {'n': 8, 'name': 'Hardcopy SIF filling New admission', 'logic': 'Enter hardcopy SIF credit directly.'},
+    {'n': 9, 'name': 'Softcopy SIF filling New admission', 'logic': 'Enter softcopy SIF credit directly.'},
     {'n': 10, 'name': 'Stayback / Extra working hours', 'logic': '1 credit = 5 hours.'},
     {
         'n': 11,
-        'name': 'Beginning of semester',
+        'name': 'Once in semester — beginning',
         'logic': (
             'Submission of practice book credit (manual). '
             'Timetable preparation credit as per LJU rule (manual, beginning of semester).'
@@ -37,12 +37,14 @@ RULES = [
     },
     {
         'n': 12,
-        'name': 'End of semester',
+        'name': 'Once in semester — end',
         'logic': (
             'Individual projects: 0.025 per student. '
             'Group projects: 0.025 per group. '
-            'Softcopy attendance: enter effective teaching load (credit = load × 0.02). '
-            'Daily absent number entry: enter value (credit = value ÷ 75). '
+            'Softcopy attendance: effective teaching load (credit = load × 0.02). '
+            'Daily absent number entry: credit = value ÷ 75. '
+            'Weekly attendance compilation: 15 min per week; credit = (weeks × 15 min as hours) ÷ 3. '
+            'Daily absent report: 10 min per teaching day; credit = (days × 10 min as hours) ÷ 3. '
             'PhD completed/pursuing, BE/BTech: manual credit (fees paid). '
             'GTU portal marks entry: count (record only).'
         ),
@@ -68,6 +70,20 @@ def _i(val) -> int:
 
 def _q(val: Decimal) -> Decimal:
     return val.quantize(Q, rounding=ROUND_HALF_UP)
+
+
+def _hours_credit_from_minutes(count, minutes_per_unit: str) -> Decimal:
+    """Total hours from count × minutes per unit, then credit = total hours ÷ 3."""
+    hours = D(_i(count)) * D(minutes_per_unit) / D('60')
+    return _q(hours / D('3'))
+
+
+def eos_weekly_attendance_credit(weeks) -> Decimal:
+    return _hours_credit_from_minutes(weeks, '15')
+
+
+def eos_daily_absent_report_credit(days) -> Decimal:
+    return _hours_credit_from_minutes(days, '10')
 
 
 HOD_MINUS_FIELDS = frozenset(
@@ -109,10 +125,9 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
     calls_recv = _q(D(recv) / D('20'))
     calls_not = _q(D(nrecv) / D('100'))
     sms = _q(D(_i(data.get('fu_sms_count'))) / D('60'))
-    counsel = _q(D(_i(data.get('sif_counseling_count'))) / D('3'))
-    hard = _q(D(_i(data.get('sif_hardcopy_count'))) / D('4'))
-    soft = _q(D(_i(data.get('sif_softcopy_count'))) / D('6'))
-    sip = _q(_d(data.get('sip_office_hours')) / D('5'))
+    counsel = _q(_d(data.get('sif_counseling_credit')))
+    hard = _q(_d(data.get('sif_hardcopy_credit')))
+    soft = _q(_d(data.get('sif_softcopy_credit')))
     ewh = _q(_d(data.get('ewh_hours')) / D('5'))
     aoa = _q(_d(data.get('aoa_defined_credit')) + (_d(data.get('aoa_undefined_hours')) / D('5')))
 
@@ -121,8 +136,12 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
     eos_group = _q(D(_i(data.get('eos_group_projects_count'))) * D('0.025'))
     eos_softcopy = _q(_d(data.get('eos_softcopy_attendance_load')) * D('0.02'))
     eos_daily_absent = _q(_d(data.get('eos_daily_absent_entry')) / D('75'))
+    eos_weekly_att = eos_weekly_attendance_credit(data.get('eos_weekly_attendance_weeks'))
+    eos_daily_report = eos_daily_absent_report_credit(data.get('eos_daily_absent_report_days'))
     eos_phd = _q(_d(data.get('eos_phd_btech_credit')))
-    eos = _q(eos_indiv + eos_group + eos_softcopy + eos_daily_absent + eos_phd)
+    eos = _q(
+        eos_indiv + eos_group + eos_softcopy + eos_daily_absent + eos_weekly_att + eos_daily_report + eos_phd
+    )
 
     faculty_credit = _q(
         load
@@ -134,7 +153,6 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
         + counsel
         + hard
         + soft
-        + sip
         + ewh
         + aoa
         + bos
@@ -162,7 +180,6 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
         'counsel': counsel,
         'hard': hard,
         'soft': soft,
-        'sip': sip,
         'ewh': ewh,
         'aoa': aoa,
         'bos': bos,
@@ -170,10 +187,13 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
         'eos_group': eos_group,
         'eos_softcopy': eos_softcopy,
         'eos_daily_absent': eos_daily_absent,
+        'eos_weekly_att': eos_weekly_att,
+        'eos_daily_report': eos_daily_report,
         'eos_phd': eos_phd,
         'eos': eos,
+        'once_sem': _q(bos + eos),
         'followup': _q(calls_recv + calls_not + sms),
-        'sif': _q(counsel + hard + soft + sip),
+        'sif': _q(counsel + hard + soft),
         'parent': _q(home + ptm),
         'faculty_credit': faculty_credit,
         'hod_credit': hod_credit,
@@ -193,10 +213,9 @@ def values_from_entry(entry) -> dict[str, Any]:
         'fu_other_received',
         'fu_other_not_received',
         'fu_sms_count',
-        'sif_counseling_count',
-        'sif_hardcopy_count',
-        'sif_softcopy_count',
-        'sip_office_hours',
+        'sif_counseling_credit',
+        'sif_hardcopy_credit',
+        'sif_softcopy_credit',
         'ewh_hours',
         'aoa_defined_credit',
         'aoa_undefined_hours',
@@ -206,6 +225,8 @@ def values_from_entry(entry) -> dict[str, Any]:
         'eos_group_projects_count',
         'eos_softcopy_attendance_load',
         'eos_daily_absent_entry',
+        'eos_weekly_attendance_weeks',
+        'eos_daily_absent_report_days',
         'eos_phd_btech_credit',
         'eos_gtu_marks_count',
         'hod_leave_credit',

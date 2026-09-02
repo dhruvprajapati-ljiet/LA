@@ -53,14 +53,13 @@
             <span class="nt-chip nt-chip-load{% if row.bd.load %} is-on{% endif %}">Load <b>{{ row.bd.load|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-parent{% if row.bd.parent %} is-on{% endif %}">Parent <b>{{ row.bd.parent|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-follow{% if row.bd.followup %} is-on{% endif %}">Follow up <b>{{ row.bd.followup|default:0|creditformat }}</b></span>
-            <span class="nt-chip nt-chip-sif{% if row.bd.sif %} is-on{% endif %}">SIF / SIP <b>{{ row.bd.sif|default:0|creditformat }}</b></span>
+            <span class="nt-chip nt-chip-sif{% if row.bd.sif %} is-on{% endif %}">SIF <b>{{ row.bd.sif|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-ewh{% if row.bd.ewh %} is-on{% endif %}">Extra hrs <b>{{ row.bd.ewh|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-aoa{% if row.bd.aoa %} is-on{% endif %}">Other act. <b>{{ row.bd.aoa|default:0|creditformat }}</b></span>
-            <span class="nt-chip nt-chip-bos{% if row.bd.bos %} is-on{% endif %}">Begin sem. <b>{{ row.bd.bos|default:0|creditformat }}</b></span>
-            <span class="nt-chip nt-chip-eos{% if row.bd.eos %} is-on{% endif %}">End sem. <b>{{ row.bd.eos|default:0|creditformat }}</b></span>
+            <span class="nt-chip nt-chip-once-sem{% if row.bd.once_sem %} is-on{% endif %}">Once in sem. <b>{{ row.bd.once_sem|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-hod{% if row.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ row.bd.hod_credit|default:0|creditformat }}</b></span>
-            {% if row.entry and row.entry.hod_leave_taken %}
-            <span class="nt-chip nt-chip-leave is-on">Leave <b>{{ row.entry.hod_leave_taken }}{% if row.entry.hod_leave_credit %} ({{ row.entry.hod_leave_credit }}){% endif %}</b></span>
+            {% if row.entry and row.entry.hod_leave_count or row.entry.hod_leave_taken or row.entry.hod_leave_credit %}
+            <span class="nt-chip nt-chip-leave is-on">Leave <b>{% if row.entry.hod_leave_count %}{{ row.entry.hod_leave_count }} · {% endif %}{{ row.entry.hod_leave_taken|default:"—" }}{% if row.entry.hod_leave_credit %} ({{ row.entry.hod_leave_credit }}){% endif %}</b></span>
             {% endif %}
         </span>
         <span class="nt-fac-total">

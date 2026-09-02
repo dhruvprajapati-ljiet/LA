@@ -52,6 +52,10 @@
         <a class="btn btn-success fw-semibold me-2 mb-2" href="{% url 'core:hod_nt_dr_excel' %}?week={{ sel_week.year }}-{{ sel_week.week }}&scope=all_departments{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}&department_id=all">
             <i class="fas fa-file-archive me-2"></i>Download all departments (ZIP)
         </a>
+        <a class="btn btn-primary fw-semibold me-2 mb-2" href="{% url 'core:hod_nt_dr_excel' %}?week={{ sel_week.year }}-{{ sel_week.week }}&scope=combine_all_departments{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}&department_id=all">
+            <i class="fas fa-file-excel me-2"></i>Download combined NT DR (single Excel)
+        </a>
+        <p class="small text-muted mb-0">Combined Excel puts every department on the same daily sheets. Faculty in more than one department appear once with department names; their credits are merged.</p>
         {% else %}
         <a class="btn btn-success fw-semibold me-2 mb-2" href="{% url 'core:hod_nt_dr_excel' %}?week={{ sel_week.year }}-{{ sel_week.week }}&scope=week{% if scope.selected_department_id %}&department_id={{ scope.selected_department_id }}{% endif %}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">
             <i class="fas fa-file-excel me-2"></i>Download full week + compile
