@@ -54,7 +54,7 @@
                 <select name="faculty_id" class="form-select" onchange="this.form.submit()">
                     <option value="all" {% if selected_faculty_id == 'all' %}selected{% endif %}>All faculty</option>
                     {% for f in faculty_choices %}
-                    <option value="{{ f.pk }}" {% if selected_faculty_id == f.pk|stringformat:"s" %}selected{% endif %}>{{ f.full_name }} ({{ f.short_name }}){% if not department and f.department %} · {{ f.department.name }}{% endif %}</option>
+                    <option value="{{ f.pk }}" {% if selected_faculty_id == f.pk|stringformat:"s" %}selected{% endif %}>{{ f.short_name }} — {{ f.full_name }}{% if not department and f.department %} · {{ f.department.name }}{% endif %}</option>
                     {% endfor %}
                 </select>
             </div>

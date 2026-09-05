@@ -59,10 +59,10 @@
                 <select name="assigned_hod_id" class="form-select">
                     <option value="">— Select HOD —</option>
                     {% for h in hod_choices %}
-                    <option value="{{ h.pk }}" {% if period.assigned_hod_id == h.pk %}selected{% endif %}>{{ h.full_name }} ({{ h.short_name }})</option>
+                    <option value="{{ h.pk }}" {% if period.assigned_hod_id == h.pk %}selected{% endif %}>{{ h.short_name }} — {{ h.full_name }}</option>
                     {% endfor %}
                 </select>
-                <div class="small text-muted mt-1">Minus credits from faculty HOD sections are attributed to this name in reports.</div>
+                <div class="small text-muted mt-1">Choose any faculty from this department as the NT DR HOD. Minus credits on faculty rows are attributed as plus to this name by default (or another assigned dept HOD in the HOD section dropdown).</div>
             </div>
         </div>
         <div class="mt-3">

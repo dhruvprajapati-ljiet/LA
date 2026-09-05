@@ -35,6 +35,7 @@ from core.admission_sif_excel_export import (
 )
 
 ERP_FORMAT_FILENAME = 'ERP FORMAT WITH R-SIF & E-SIF COLUMN  NAME.xlsx'
+APPLICATION_NUMBER_HEADER = 'Application Number'
 
 
 def _erp_format_path() -> Path:
@@ -50,6 +51,7 @@ class ErpColumnSpec:
     source_label: str
     call_from_col: int | None  # 1-based ERP column to copy, if any
     serial_parts: tuple[int, ...]  # empty if call-from or blank
+    is_application_number: bool = False
 
 
 def _col_letters_to_index(letters: str) -> int | None:
@@ -130,6 +132,38 @@ def load_erp_column_specs() -> list[ErpColumnSpec]:
     path = _erp_format_path()
     stamp = f'{path.stat().st_mtime_ns}:{path.stat().st_size}' if path.exists() else 'missing'
     return list(_load_erp_column_specs(stamp))
+
+
+def _specs_with_application_number_first(specs: list[ErpColumnSpec]) -> list[ErpColumnSpec]:
+    """
+    Insert Application Number as column A and shift template columns right by 1.
+    Call-from references are adjusted to the new column indexes.
+    """
+    app_col = ErpColumnSpec(
+        col_index=1,
+        header=APPLICATION_NUMBER_HEADER,
+        source='',
+        serial_raw='',
+        source_label='ACPC Application Number / merit_number',
+        call_from_col=None,
+        serial_parts=(),
+        is_application_number=True,
+    )
+    shifted: list[ErpColumnSpec] = []
+    for s in specs:
+        shifted.append(
+            ErpColumnSpec(
+                col_index=s.col_index + 1,
+                header=s.header,
+                source=s.source,
+                serial_raw=s.serial_raw,
+                source_label=s.source_label,
+                call_from_col=(s.call_from_col + 1) if s.call_from_col else None,
+                serial_parts=s.serial_parts,
+                is_application_number=False,
+            )
+        )
+    return [app_col, *shifted]
 
 
 def _rsif_value(payloads: dict, cols: list[AdmissionExportColumn], serial: int) -> str:
@@ -288,6 +322,7 @@ def _apply_erp_header_style(ws, specs: list[ErpColumnSpec]) -> None:
 
     # Required-looking headers (red in the format template)
     red_headers = {
+        APPLICATION_NUMBER_HEADER,
         'Board',
         'Medium',
         'Standard',
@@ -322,6 +357,8 @@ def _apply_erp_header_style(ws, specs: list[ErpColumnSpec]) -> None:
 
     for spec in specs:
         width = 14
+        if spec.is_application_number:
+            width = 18
         if 'Address' in spec.header or 'Name' in spec.header:
             width = 22
         if 'Birth' in spec.header or 'Date' in spec.header:
@@ -333,7 +370,7 @@ def admission_erp_excel_bytes(drafts: Iterable[object]) -> bytes:
     if not _erp_format_path().exists():
         raise FileNotFoundError(f'ERP format file missing: {ERP_FORMAT_FILENAME}')
 
-    specs = load_erp_column_specs()
+    specs = _specs_with_application_number_first(load_erp_column_specs())
     rsif_cols = build_admission_personal_four_page_columns()
     col_aadhar, col_abc, col_father_email = _resolve_personal_reference_columns(rsif_cols)
 
@@ -359,9 +396,13 @@ def admission_erp_excel_bytes(drafts: Iterable[object]) -> bytes:
         raw_pl = getattr(draft, 'payloads', None)
         payloads = raw_pl if isinstance(raw_pl, dict) else {}
         computed: dict[int, str] = {}
+        app_no = str(getattr(draft, 'merit_number', None) or '').strip()
 
         # First pass: mapped values (not call-from)
         for spec in ordered:
+            if spec.is_application_number:
+                computed[spec.col_index] = app_no
+                continue
             if spec.call_from_col:
                 continue
             if not spec.serial_parts:

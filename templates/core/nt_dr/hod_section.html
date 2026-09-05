@@ -14,8 +14,10 @@
     <a href="{% url 'core:hod_nt_dr_details' %}?date={{ selected_date|date:'Y-m-d' }}{% if scope_qs %}&{{ scope_qs|cut:'?' }}{% endif %}" class="btn btn-outline-light btn-sm rounded-pill">Back to details</a>
 </div>
 
-{% if period.assigned_hod %}
-<div class="alert alert-info py-2 small">Department HOD: <strong>{{ period.assigned_hod.full_name }}</strong> — when you enter <strong>minus</strong> credit (e.g. <strong>-10</strong>) on a faculty row, that amount becomes <strong>plus</strong> credit on the attributed HOD name.</div>
+{% if default_hod %}
+<div class="alert alert-info py-2 small">Department HOD: <strong>{{ default_hod.short_name }}</strong> — {{ default_hod.full_name }} — when you enter <strong>minus</strong> credit (e.g. <strong>-10</strong>) on a faculty row, that amount becomes <strong>plus</strong> credit on the attributed HOD name.</div>
+{% else %}
+<div class="alert alert-warning py-2 small">No department HOD set for <strong>{{ department.name }}</strong>. Open <strong>Non-teaching DR management</strong> and assign a faculty as Department HOD.</div>
 {% endif %}
 
 <div class="nt-total-banner">
@@ -94,11 +96,16 @@
             <div class="col-md-4">
                 <label class="form-label nt">Attributed HOD (receives plus from minus)</label>
                 <select name="attributed_hod_id" class="form-select">
-                    <option value="">— Default: dept HOD —</option>
+                    <option value="" {% if not entry.attributed_hod_id %}selected{% endif %}>— Default: {{ department.name }}{% if default_hod %} — {{ default_hod.short_name }} — {{ default_hod.full_name }}{% else %} — HOD not assigned{% endif %} —</option>
                     {% for h in hod_choices %}
-                    <option value="{{ h.pk }}" {% if entry.attributed_hod_id == h.pk %}selected{% elif not entry and period.assigned_hod_id == h.pk %}selected{% endif %}>{{ h.full_name }} ({{ h.short_name }})</option>
+                    {% if h.assigned %}
+                    <option value="{{ h.pk }}" {% if entry.attributed_hod_id == h.pk %}selected{% endif %}>{{ h.label }}</option>
+                    {% else %}
+                    <option value="" disabled>{{ h.label }}</option>
+                    {% endif %}
                     {% endfor %}
                 </select>
+                <div class="small text-muted mt-1">Only HODs assigned in <strong>NT DR management</strong> for departments in open faculty-portal semesters. Default = this department’s assigned HOD. Faculty <strong>minus</strong> → selected HOD <strong>plus</strong>.</div>
             </div>
             <div class="col-md-4">
                 <label class="form-label nt">Other HOD note</label>

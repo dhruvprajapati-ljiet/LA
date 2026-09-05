@@ -13,6 +13,12 @@ from openpyxl.utils import get_column_letter
 from types import SimpleNamespace
 
 from core.nt_dr_credits import RULES, breakdown_from_values, hod_attributed_minus, values_from_entry
+from core.nt_dr_faculty import (
+    dedupe_faculties_by_short_name,
+    faculty_ids_by_short_name,
+    faculty_merge_key,
+    pick_faculty_rep,
+)
 
 
 def _build_attribution_map(entries: list, default_hod_id: int | None) -> dict[int, Decimal]:
@@ -28,6 +34,7 @@ def _build_attribution_map(entries: list, default_hod_id: int | None) -> dict[in
             continue
         totals[hod_id] = totals.get(hod_id, Decimal('0')) + minus
     return totals
+
 
 THIN = Border(
     left=Side(style='thin', color='334155'),
@@ -175,7 +182,7 @@ SUB_HEADERS = [
     (3, 'DOJ'),
     (4, 'Mobile'),
     (5, 'Initials'),
-    (6, 'Hours\n(0.1 / hour)'),
+    (6, 'No. of lecture\nadjustment\n(0.1 each)'),
     (7, 'Credit'),
     (8, 'Division / Roll No.\nof Home Visit / PTM'),
     (9, 'Name of student'),
@@ -202,7 +209,7 @@ SUB_HEADERS = [
     (30, 'Defined (LJU rules)\ndescription'),
     (31, 'Defined credit'),
     (32, 'Not defined\ndescription'),
-    (33, 'Hours\n(1 = 5 hrs)'),
+    (33, 'Hours\n(1 = 3 hrs)'),
     (34, 'Activity credit'),
     (35, 'Practice book\ncredit'),
     (36, 'Timetable prep\ncredit (LJU)'),
@@ -264,11 +271,6 @@ SUB_FILL_BY_COL = {}
 for a, b, _t, key in HEADERS_ROW3:
     for c in range(a, b + 1):
         SUB_FILL_BY_COL[c] = FILLS[key]
-
-
-def faculty_merge_key(fac) -> str:
-    sn = (getattr(fac, 'short_name', None) or '').strip().upper()
-    return sn if sn else f'#{getattr(fac, "pk", 0)}'
 
 
 _MERGE_INT_FIELDS = (
@@ -809,18 +811,26 @@ def build_nt_dr_combined_workbook(
     attr_map_by_date: dict[tuple[int, date], Decimal] = {}
     try:
         from core.models import NonTeachingDrPeriod
+        from core.nt_dr_hod import default_hod_faculty_id
 
         for dept in departments:
             period = NonTeachingDrPeriod.objects.filter(department=dept).first()
-            default_hod_id = period.assigned_hod_id if period else None
+            default_hod_id = default_hod_faculty_id(dept, period)
             for d in days:
                 day_entries = [e for e in entries_list if e.department_id == dept.pk and e.report_date == d]
                 day_map = _build_attribution_map(day_entries, default_hod_id)
                 for fac_id, plus in day_map.items():
                     fac_obj = next((f for g in faculty_groups for f in g['faculties'] if f.pk == fac_id), None)
                     if not fac_obj:
+                        from core.models import Faculty as FacModel
+
+                        fac_obj = FacModel.objects.filter(pk=fac_id).only('pk', 'short_name').first()
+                        if not fac_obj:
+                            continue
+                    key = faculty_merge_key(fac_obj)
+                    rep = next((g['rep'] for g in faculty_groups if g['key'] == key), None)
+                    if not rep:
                         continue
-                    rep = next(g['rep'] for g in faculty_groups if g['key'] == faculty_merge_key(fac_obj))
                     attr_map_by_date[(rep.pk, d)] = attr_map_by_date.get((rep.pk, d), Decimal('0')) + plus
     except Exception:
         pass
@@ -876,14 +886,14 @@ def build_nt_dr_workbook(dept, faculties, entries, days: list[date], week: dict 
     if getattr(dept, 'institute_semester', None):
         inst = dept.institute_semester.label
 
-    # Resolve default HOD id from period
-    default_hod_id = None
+    period = None
     try:
         from core.models import NonTeachingDrPeriod
+        from core.nt_dr_hod import build_hod_attribution_for_date
+
         period = NonTeachingDrPeriod.objects.filter(department=dept).first()
-        default_hod_id = period.assigned_hod_id if period else None
     except Exception:
-        pass
+        build_hod_attribution_for_date = None  # type: ignore
 
     entries_by_date_fid: dict[date, dict] = {}
     entries_map: dict[tuple, object] = {}
@@ -893,17 +903,29 @@ def build_nt_dr_workbook(dept, faculties, entries, days: list[date], week: dict 
         entries_map[(e.faculty_id, e.report_date)] = e
         entries_by_date.setdefault(e.report_date, []).append(e)
 
-    # Per-date attribution maps: faculty_id → attributed plus for that date
+    # Per-date attribution maps: faculty_id → attributed plus (incl. cross-dept)
     attr_map_by_date: dict[tuple, Decimal] = {}
-    for d, day_entries in entries_by_date.items():
-        day_map = _build_attribution_map(day_entries, default_hod_id)
-        for fac_id, plus in day_map.items():
-            attr_map_by_date[(fac_id, d)] = plus
+    if build_hod_attribution_for_date:
+        for d in days:
+            day_map, _ = build_hod_attribution_for_date(dept, d, period)
+            for fac_id, plus in day_map.items():
+                attr_map_by_date[(fac_id, d)] = plus
+    else:
+        default_hod_id = None
+        try:
+            from core.nt_dr_hod import default_hod_faculty_id
+
+            default_hod_id = default_hod_faculty_id(dept, period)
+        except Exception:
+            pass
+        for d, day_entries in entries_by_date.items():
+            day_map = _build_attribution_map(day_entries, default_hod_id)
+            for fac_id, plus in day_map.items():
+                attr_map_by_date[(fac_id, d)] = plus
 
     wb = Workbook()
     _write_rules_sheet(wb)
     for d in days:
-        # Build per-day attr_map (faculty_id → plus) for this date
         day_attr = {fac_id: plus for (fac_id, day), plus in attr_map_by_date.items() if day == d}
         _write_daily_sheet(wb, dept, d, faculties, entries_by_date_fid.get(d, {}), inst, attr_map=day_attr)
     if week is not None:

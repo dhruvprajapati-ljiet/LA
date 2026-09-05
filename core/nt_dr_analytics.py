@@ -5,8 +5,10 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
-from core.models import NonTeachingDrEntry, NonTeachingDrPeriod
+from core.models import Faculty, NonTeachingDrEntry, NonTeachingDrPeriod
 from core.nt_dr_credits import breakdown_from_values, hod_attributed_minus, values_from_entry
+from core.nt_dr_faculty import faculty_merge_key
+from core.nt_dr_hod import _active_semester_department_ids, default_hod_faculty_id
 
 ZERO = Decimal('0')
 CAT_KEYS = (
@@ -90,7 +92,13 @@ def build_nt_dr_analytics(
         p.department_id: p
         for p in NonTeachingDrPeriod.objects.filter(department_id__in=dept_ids)
     }
-    hod_by_dept = {did: p.assigned_hod_id for did, p in periods.items()}
+    hod_by_dept = {
+        did: default_hod_faculty_id(
+            next((d for d in departments if d.pk == did), None),
+            periods.get(did),
+        )
+        for did in dept_ids
+    }
 
     qs = (
         NonTeachingDrEntry.objects.filter(
@@ -102,12 +110,58 @@ def build_nt_dr_analytics(
         .order_by('report_date', 'faculty__full_name')
     )
 
+    # Also pull explicit cross-department attributions into scoped HODs
+    # (e.g. FY2 minus attributed to FY1 HOD while analytics is scoped to FY1).
+    active_ids = _active_semester_department_ids()
+    cross_qs = NonTeachingDrEntry.objects.filter(
+        report_date__gte=start,
+        report_date__lte=end,
+        attributed_hod_id__isnull=False,
+    ).exclude(department_id__in=dept_ids).select_related('faculty', 'department', 'attributed_hod')
+    if active_ids:
+        cross_qs = cross_qs.filter(department_id__in=active_ids)
+
     attr: dict[tuple[int, date], Decimal] = defaultdict(lambda: ZERO)
     attr_total: dict[int, Decimal] = defaultdict(lambda: ZERO)
     entries = list(qs)
     bd_by_entry: dict[int, dict] = {}
 
-    for e in entries:
+    # Map short_name → faculty ids in the analytics faculty list (for matching cross-dept HOD)
+    sn_to_fac_ids: dict[str, set[int]] = defaultdict(set)
+    for f in faculties:
+        sn_to_fac_ids[faculty_merge_key(f)].add(f.pk)
+    hid_sn_cache: dict[int, str] = {}
+    missing_hids: set[int] = set()
+
+    def _credit_to_scoped_hods(hid: int, report_date: date, minus: Decimal) -> None:
+        if hid in allowed_ids:
+            attr[(hid, report_date)] += minus
+            attr_total[hid] += minus
+            return
+        sn = hid_sn_cache.get(hid)
+        if sn is None:
+            missing_hids.add(hid)
+            return
+        for fid in sn_to_fac_ids.get(sn) or ():
+            attr[(fid, report_date)] += minus
+            attr_total[fid] += minus
+
+    # Preload short names for attributed HODs that are outside the faculty list
+    pending_cross = list(cross_qs)
+    pending_entries = list(entries)
+    need_ids = set()
+    for e in pending_entries:
+        hid = e.attributed_hod_id or hod_by_dept.get(e.department_id)
+        if hid and hid not in allowed_ids:
+            need_ids.add(hid)
+    for e in pending_cross:
+        if e.attributed_hod_id and e.attributed_hod_id not in allowed_ids:
+            need_ids.add(e.attributed_hod_id)
+    if need_ids:
+        for f in Faculty.objects.filter(pk__in=need_ids).only('pk', 'short_name'):
+            hid_sn_cache[f.pk] = faculty_merge_key(f)
+
+    for e in pending_entries:
         vals = values_from_entry(e)
         bd = breakdown_from_values(vals)
         bd_by_entry[e.pk] = bd
@@ -117,8 +171,16 @@ def build_nt_dr_analytics(
         hid = e.attributed_hod_id or hod_by_dept.get(e.department_id)
         if not hid:
             continue
-        attr[(hid, e.report_date)] += minus
-        attr_total[hid] += minus
+        _credit_to_scoped_hods(hid, e.report_date, minus)
+
+    for e in pending_cross:
+        minus = hod_attributed_minus(values_from_entry(e))
+        if minus <= 0:
+            continue
+        hid = e.attributed_hod_id
+        if not hid:
+            continue
+        _credit_to_scoped_hods(hid, e.report_date, minus)
 
     fac_totals: dict[int, dict] = {}
     for f in faculties:

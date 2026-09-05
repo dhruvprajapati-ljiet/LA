@@ -129,7 +129,7 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
     hard = _q(_d(data.get('sif_hardcopy_credit')))
     soft = _q(_d(data.get('sif_softcopy_credit')))
     ewh = _q(_d(data.get('ewh_hours')) / D('5'))
-    aoa = _q(_d(data.get('aoa_defined_credit')) + (_d(data.get('aoa_undefined_hours')) / D('5')))
+    aoa = _q(_d(data.get('aoa_defined_credit')) + (_d(data.get('aoa_undefined_hours')) / D('3')))
 
     bos = _q(_d(data.get('bos_practice_book_credit')) + _d(data.get('bos_timetable_prep_credit')))
     eos_indiv = _q(D(_i(data.get('eos_indiv_projects_count'))) * D('0.025'))

@@ -740,20 +740,29 @@ def _sync_less_attendance_daily(
     occupied_idx = {m['idx'] for m in slot_meta if m['filled']}
     last_filled_idx = max(occupied_idx) if occupied_idx else -1
     free_after = [m for m in slot_meta if m['idx'] > last_filled_idx and not m['filled']]
-    slot_by_week = {m['week']: m for m in slot_meta if m['week'] is not None}
 
-    chosen = slot_by_week.get(gw)
-    used_slot_idx = set()
+    def row_call_signature(payload: dict, row_num: int) -> tuple[str, str]:
+        date_s = str(payload.get(f'R{row_num}C3') or '').strip()
+        time_s = str(payload.get(f'R{row_num}C4') or '').strip()
+        return date_s, time_s
+
+    call_date_s = lg.call_date.strftime('%d-%m-%Y') if lg.call_date else ''
+    call_time_s = lg.call_time.strftime('%H:%M') if lg.call_time else ''
+    call_sig = (call_date_s, call_time_s)
+
+    # Daily calls append new SIF rows; only update when date+time already match (re-save same call).
     assignment: tuple[dict, int] | None = None
-    if chosen is not None:
-        used_slot_idx.add(chosen['idx'])
-        assignment = (chosen['sec'], chosen['row'])
-    else:
-        while free_after and free_after[0]['idx'] in used_slot_idx:
-            free_after.pop(0)
+    if call_sig != ('', ''):
+        for m in slot_meta:
+            if not m['filled']:
+                continue
+            payload = existing_payload_by_key.get(m['sec']['key']) or {}
+            if row_call_signature(payload, m['row']) == call_sig:
+                assignment = (m['sec'], m['row'])
+                break
+    if assignment is None:
         if free_after:
             chosen = free_after.pop(0)
-            used_slot_idx.add(chosen['idx'])
             assignment = (chosen['sec'], chosen['row'])
 
     if not assignment:

@@ -8,9 +8,9 @@
             <p class="nt-rule">0.1 credit for every 1 hour of load adjustment.</p>
             <div class="row g-3">
                 <div class="col-md-4 col-sm-6">
-                    <label class="form-label nt">Hours of load adjustment</label>
+                    <label class="form-label nt">No of lecture adjustment</label>
                     <input type="number" step="0.25" min="0" name="load_adj_hours" class="form-control nt-in" value="{{ entry.load_adj_hours|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">Credit = hours × 0.1</div>
+                    <div class="small text-muted mt-1">Credit = count × 0.1</div>
                 </div>
             </div>
         </div>
@@ -152,7 +152,7 @@
             <span class="nt-credit-pill">Credit <span data-cr="aoa">{{ bd.aoa|creditformat }}</span></span>
         </div>
         <div class="nt-body">
-            <p class="nt-rule">Defined as per LJU rules: enter credit directly. Not defined: enter hours (1 credit = 5 hours).</p>
+            <p class="nt-rule">Defined as per LJU rules: enter credit directly. Not defined: enter hours (1 credit = 3 hours).</p>
             <div class="row g-3">
                 <div class="col-md-7">
                     <label class="form-label nt">Defined activity description</label>
@@ -170,7 +170,7 @@
                 <div class="col-md-3 col-sm-6">
                     <label class="form-label nt">Not-defined hours</label>
                     <input type="number" step="0.25" min="0" name="aoa_undefined_hours" class="form-control nt-in" value="{{ entry.aoa_undefined_hours|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">1 cr = 5 hours</div>
+                    <div class="small text-muted mt-1">1 cr = 3 hours</div>
                 </div>
             </div>
         </div>

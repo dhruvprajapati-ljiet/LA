@@ -27,9 +27,23 @@ from core.nt_dr_credits import (
 from core.nt_dr_excel import (
     build_nt_dr_combined_workbook,
     build_nt_dr_workbook,
-    faculty_merge_key,
     iso_weeks_in_range,
     workbook_response,
+)
+from core.nt_dr_faculty import (
+    dedupe_faculties_by_short_name,
+    faculty_ids_by_short_name,
+    faculty_merge_key,
+    pick_faculty_rep,
+)
+from core.nt_dr_hod import (
+    active_semester_attributed_hod_choices,
+    attributed_hod_allowed_ids,
+    build_hod_attribution_for_date,
+    build_hod_attribution_for_faculty_range,
+    default_hod_faculty,
+    default_hod_faculty_id,
+    department_hod_faculty_choices,
 )
 
 IST = zoneinfo.ZoneInfo('Asia/Kolkata')
@@ -362,6 +376,11 @@ def _dept_faculties(dept):
     return faculty_queryset_for_department_listing(dept)
 
 
+def _dept_faculty_list(dept) -> list:
+    """Department faculty for NT DR UI/exports — one row per short_name."""
+    return dedupe_faculties_by_short_name(list(_dept_faculties(dept)))
+
+
 def _nt_dr_combined_faculty_groups(departments) -> list[dict]:
     """Merge faculty across departments by short name (same person → one row in combined export)."""
     groups_by_key: dict[str, dict] = {}
@@ -386,9 +405,16 @@ def _nt_dr_combined_faculty_groups(departments) -> list[dict]:
     out = []
     for g in groups_by_key.values():
         g['dept_names'] = sorted(g['dept_names'])
-        g['rep'] = min(g['faculties'], key=lambda f: ((f.full_name or '').lower(), f.pk))
+        g['rep'] = pick_faculty_rep(g['faculties'])
         out.append(g)
-    return sorted(out, key=lambda g: ((g['rep'].full_name or '').lower(), g['rep'].short_name or '', g['key']))
+    return sorted(
+        out,
+        key=lambda g: (
+            (g['rep'].short_name or '').upper(),
+            (g['rep'].full_name or '').lower(),
+            g['key'],
+        ),
+    )
 
 
 def _resolve_nt_dr_week(scope: dict, request) -> tuple[dict | None, list]:
@@ -430,7 +456,16 @@ def _apply_faculty_post(entry, post):
         setattr(entry, f, (post.get(f) or '').strip())
 
 
-def _apply_hod_post(entry, post, user, period: NonTeachingDrPeriod | None = None):
+def _apply_hod_post(
+    entry,
+    post,
+    user,
+    period: NonTeachingDrPeriod | None = None,
+    *,
+    scope: dict | None = None,
+):
+    from core.models import Faculty
+
     entry.hod_leave_count = _int(post.get('hod_leave_count'))
     entry.hod_delay_days = _int(post.get('hod_delay_days'))
     for f in HOD_DEC_FIELDS:
@@ -443,36 +478,29 @@ def _apply_hod_post(entry, post, user, period: NonTeachingDrPeriod | None = None
         or entry.hod_leave_credit
     )
     raw_hod = (post.get('attributed_hod_id') or '').strip()
+    allowed_ids = attributed_hod_allowed_ids(scope or {})
     attributed = None
     if raw_hod.isdigit():
-        attributed = _faculty_in_dept(entry.department, int(raw_hod))
+        fid = int(raw_hod)
+        if fid in allowed_ids:
+            attributed = Faculty.objects.filter(pk=fid).first()
     if attributed:
         entry.attributed_hod = attributed
-    elif period and period.assigned_hod_id:
-        entry.attributed_hod = period.assigned_hod
+    else:
+        entry.attributed_hod = default_hod_faculty(entry.department, period)
     entry.hod_updated_by = user
     entry.hod_updated_at = timezone.now()
 
 
 def _hod_attribution_map(dept, report_date, period: NonTeachingDrPeriod) -> dict[int, Decimal]:
-    """Plus credits earned by each HOD from minus applied to other faculty rows."""
-    totals: dict[int, Decimal] = {}
-    if not report_date:
-        return totals
-    qs = NonTeachingDrEntry.objects.filter(department=dept, report_date=report_date).select_related(
-        'attributed_hod'
-    )
-    default_hod_id = period.assigned_hod_id
-    for e in qs:
-        vals = values_from_entry(e)
-        minus = hod_attributed_minus(vals)
-        if minus <= 0:
-            continue
-        hod_id = e.attributed_hod_id or default_hod_id
-        if not hod_id:
-            continue
-        totals[hod_id] = totals.get(hod_id, Decimal('0')) + minus
+    """Plus credits earned by each HOD (includes cross-department attributions)."""
+    totals, _sources = build_hod_attribution_for_date(dept, report_date, period)
     return totals
+
+
+def _hod_attribution_sources_map(dept, report_date, period: NonTeachingDrPeriod) -> dict[int, list]:
+    _totals, sources = build_hod_attribution_for_date(dept, report_date, period)
+    return sources
 
 
 def _hod_attribution_for_faculty_by_date(
@@ -482,23 +510,35 @@ def _hod_attribution_for_faculty_by_date(
     start,
     end,
 ) -> dict:
-    """Plus credits this faculty earned as HOD from minus on other rows, grouped by date."""
-    result: dict = {}
-    default_hod_id = period.assigned_hod_id
-    qs = NonTeachingDrEntry.objects.filter(
-        department=dept,
-        report_date__gte=start,
-        report_date__lte=end,
-    ).select_related('attributed_hod')
-    for e in qs:
-        minus = hod_attributed_minus(values_from_entry(e))
-        if minus <= 0:
-            continue
-        hid = e.attributed_hod_id or default_hod_id
-        if hid != fac.pk:
-            continue
-        result[e.report_date] = result.get(e.report_date, Decimal('0')) + minus
-    return result
+    """Plus credits this faculty earned as HOD from minus on other rows (any active dept)."""
+    return build_hod_attribution_for_faculty_range(fac, start=start, end=end, home_dept=dept)
+
+
+def _attribution_plus_for_faculty_ids(attr_map: dict[int, Decimal], twin_ids: set[int]) -> Decimal:
+    """Pick the attributed amount once for a short-name group (no double-count)."""
+    for oid in twin_ids:
+        amt = attr_map.get(oid)
+        if amt:
+            return amt
+    return Decimal('0')
+
+
+def _attribution_source_rows_for_faculty_ids(sources_map: dict[int, list], twin_ids: set[int]) -> list:
+    rows = []
+    seen = set()
+    for oid in twin_ids:
+        for src in sources_map.get(oid) or []:
+            key = (
+                src.get('department_id'),
+                src.get('faculty_short'),
+                str(src.get('minus')),
+                src.get('reason'),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append(src)
+    return rows
 
 
 def build_faculty_cumulative_credit_history(fac, dept, period: NonTeachingDrPeriod, today) -> dict:
@@ -593,7 +633,13 @@ def _fmt_detail_credit(val) -> str:
     return format_credit(n)
 
 
-def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decimal('0')) -> list[dict]:
+def _detail_sections_for_row(
+    entry,
+    bd,
+    *,
+    hod_attributed_plus: Decimal = Decimal('0'),
+    hod_attribution_sources: list | None = None,
+) -> list[dict]:
     """Grouped sections with only entered data — labels match DR form / Excel columns."""
     e = entry
     get = lambda name, default='': getattr(e, name, default) if e else default
@@ -612,7 +658,7 @@ def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decima
     add_section(
         'Load adjustment done',
         bd.get('load'),
-        [('Hours of load adjustment (0.1 / hour)', get('load_adj_hours', 0), bd.get('load'))],
+        [('No. of lecture adjustment (0.1 / unit)', get('load_adj_hours', 0), bd.get('load'))],
         'load',
     )
 
@@ -672,7 +718,7 @@ def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decima
         [
             ('Defined (LJU rules) description', get('aoa_defined_desc'), get('aoa_defined_credit', 0)),
             ('Not defined description', get('aoa_undefined_desc'), ''),
-            ('Not-defined hours (1 = 5 hrs)', get('aoa_undefined_hours', 0), ''),
+            ('Not-defined hours (1 = 3 hrs)', get('aoa_undefined_hours', 0), ''),
         ],
         'aoa',
     )
@@ -757,12 +803,21 @@ def _detail_sections_for_row(entry, bd, *, hod_attributed_plus: Decimal = Decima
         add_section('HOD section', bd.get('hod_credit'), hod_rows, 'hod')
 
     if hod_attributed_plus and hod_attributed_plus > 0:
+        src_rows = []
+        for src in hod_attribution_sources or []:
+            who = src.get('faculty_short') or src.get('faculty_name') or 'Faculty'
+            dept_nm = src.get('department_name') or ''
+            reason = src.get('reason') or 'Faculty minus -> HOD plus'
+            label = f'{who} ({dept_nm})' if dept_nm else who
+            src_rows.append((label, reason, f'+{format_credit(src.get("minus") or 0)}'))
+        if not src_rows:
+            src_rows = [('From faculty minus credits', 'Credited to this HOD name', f'+{format_credit(hod_attributed_plus)}')]
         sections.append(
             {
-                'title': 'HOD name credit',
+                'title': 'HOD name credit (plus from attributed minus)',
                 'credit': hod_attributed_plus,
                 'theme': 'total',
-                'rows': [('From faculty minus credits', 'Credited to this HOD name', f'+{format_credit(hod_attributed_plus)}')],
+                'rows': src_rows,
             }
         )
 
@@ -887,7 +942,7 @@ def hod_nt_dr_hub(request):
         return redirect('core:admin_dashboard')
     period = get_or_create_period(dept)
     weeks = iso_weeks_in_range(period.start_date, period.end_date) if period.start_date and period.end_date else []
-    n_fac = _dept_faculties(dept).count()
+    n_fac = len(_dept_faculty_list(dept))
     n_rows = NonTeachingDrEntry.objects.filter(department=dept).count()
     return render(
         request,
@@ -915,7 +970,7 @@ def hod_nt_dr_management(request):
     if not dept:
         return redirect('core:admin_dashboard')
     period = get_or_create_period(dept)
-    hod_choices = list(_dept_faculties(dept))
+    hod_choices = department_hod_faculty_choices(dept)
     if request.method == 'POST':
         start = _parse_date(request.POST.get('start_date'))
         end = _parse_date(request.POST.get('end_date'))
@@ -931,8 +986,9 @@ def hod_nt_dr_management(request):
         except (TypeError, ValueError):
             pass
         raw_hod = (request.POST.get('assigned_hod_id') or '').strip()
-        if raw_hod.isdigit():
-            period.assigned_hod = _faculty_in_dept(dept, int(raw_hod))
+        allowed_hod_ids = {h.pk for h in hod_choices}
+        if raw_hod.isdigit() and int(raw_hod) in allowed_hod_ids:
+            period.assigned_hod_id = int(raw_hod)
         else:
             period.assigned_hod = None
         period.updated_by = request.user
@@ -966,7 +1022,9 @@ def _details_page(request, dept, *, template: str, is_hod: bool, scope: dict | N
     today = timezone.now().astimezone(IST).date()
     if selected is None and dates:
         selected = today if today in dates else dates[-1]
-    faculties = list(_dept_faculties(dept))
+    faculties_raw = list(_dept_faculties(dept))
+    faculties = dedupe_faculties_by_short_name(faculties_raw)
+    ids_by_sn = faculty_ids_by_short_name(faculties_raw)
     entries = {}
     if selected:
         entries = {
@@ -976,18 +1034,29 @@ def _details_page(request, dept, *, template: str, is_hod: bool, scope: dict | N
             ).select_related('faculty', 'attributed_hod')
         }
     attr_map = _hod_attribution_map(dept, selected, period) if selected else {}
+    sources_map = _hod_attribution_sources_map(dept, selected, period) if selected else {}
     rows = []
     for f in faculties:
+        twin_ids = ids_by_sn.get(faculty_merge_key(f), {f.pk})
         e = entries.get(f.pk)
+        if e is None:
+            for oid in twin_ids:
+                if oid in entries:
+                    e = entries[oid]
+                    break
         bd = breakdown_from_values(values_from_entry(e) if e else {})
-        attributed_plus = attr_map.get(f.pk, Decimal('0'))
+        attributed_plus = _attribution_plus_for_faculty_ids(attr_map, twin_ids)
+        attr_sources = _attribution_source_rows_for_faculty_ids(sources_map, twin_ids)
         rows.append(
             {
                 'faculty': f,
                 'entry': e,
                 'bd': bd,
                 'detail_sections': _detail_sections_for_row(
-                    e, bd, hod_attributed_plus=attributed_plus
+                    e,
+                    bd,
+                    hod_attributed_plus=attributed_plus,
+                    hod_attribution_sources=attr_sources,
                 ),
                 'hod_attributed_plus': attributed_plus,
                 'total_with_hod': bd['total'] + attributed_plus,
@@ -1043,11 +1112,12 @@ def hod_nt_dr_hod_section(request):
         messages.error(request, 'Pick a date inside the Non-teaching DR period.')
         return _redirect_nt('core:hod_nt_dr_details', scope)
     entry = NonTeachingDrEntry.objects.filter(faculty=fac, department=dept, report_date=selected).first()
-    hod_choices = list(_dept_faculties(dept))
+    hod_choices = active_semester_attributed_hod_choices(scope)
+    default_hod = default_hod_faculty(dept, period)
     if request.method == 'POST':
         if entry is None:
             entry = NonTeachingDrEntry(faculty=fac, department=dept, report_date=selected)
-        _apply_hod_post(entry, request.POST, request.user, period)
+        _apply_hod_post(entry, request.POST, request.user, period, scope=scope)
         apply_credits(entry)
         entry.save()
         messages.success(
@@ -1071,6 +1141,7 @@ def hod_nt_dr_hod_section(request):
             'entry': entry,
             'bd': bd,
             'hod_choices': hod_choices,
+            'default_hod': default_hod,
             'scope': scope,
             'scope_qs': _scope_query_suffix(scope),
         },
@@ -1231,7 +1302,7 @@ def hod_nt_dr_excel(request):
             ' ', '_'
         )
 
-    faculties = list(_dept_faculties(dept))
+    faculties = _dept_faculty_list(dept)
     entries = list(
         NonTeachingDrEntry.objects.filter(department=dept, report_date__in=days).select_related('faculty')
     )
@@ -1273,7 +1344,7 @@ def _hod_nt_dr_excel_all_departments(request, scope: dict) -> HttpResponse:
                 days = list(sel_week['days'])
                 week_meta = sel_week
                 fname = f'NT_DR_{dept.name}_WK{sel_week["week"]}.xlsx'.replace(' ', '_')
-            faculties = list(_dept_faculties(dept))
+            faculties = _dept_faculty_list(dept)
             entries = list(
                 NonTeachingDrEntry.objects.filter(department=dept, report_date__in=days).select_related('faculty')
             )
@@ -1427,20 +1498,20 @@ def hod_nt_dr_analytics(request):
         return redirect('core:admin_dashboard')
 
     faculties = []
-    seen = set()
+    seen_keys: set[str] = set()
     for d in departments:
-        for f in _dept_faculties(d):
-            if f.pk in seen:
+        for f in _dept_faculty_list(d):
+            key = faculty_merge_key(f)
+            if key in seen_keys:
                 continue
-            seen.add(f.pk)
+            seen_keys.add(key)
             faculties.append(f)
-    faculties.sort(key=lambda x: x.full_name)
 
     raw_fid = (request.GET.get('faculty_id') or 'all').strip()
     selected_faculty_id = None
     if raw_fid.isdigit():
         fid = int(raw_fid)
-        if fid in seen:
+        if any(f.pk == fid for f in faculties):
             selected_faculty_id = fid
 
     p_start, p_end = _period_bounds(departments)

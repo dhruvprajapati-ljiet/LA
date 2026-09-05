@@ -84,7 +84,7 @@
             <p class="nt-rule mb-3">0.1 credit for every 1 hour of load adjustment.</p>
             <div class="row g-3">
                 <div class="col-md-4">
-                    <label class="form-label nt">Hours</label>
+                    <label class="form-label nt">No of lecture adjustment</label>
                     <input type="number" step="0.25" min="0" name="load_adj_hours" class="form-control nt-in" value="{{ entry.load_adj_hours|default:0 }}">
                 </div>
             </div>
@@ -217,7 +217,7 @@
             <span class="nt-credit-pill">Credit <span data-cr="aoa">{{ bd.aoa|creditformat }}</span></span>
         </div>
         <div class="nt-body">
-            <p class="nt-rule mb-3">Defined as per LJU rules: enter credit. Not defined: enter hours (1 credit = 5 hours).</p>
+            <p class="nt-rule mb-3">Defined as per LJU rules: enter credit. Not defined: enter hours (1 credit = 3 hours).</p>
             <div class="row g-3">
                 <div class="col-md-8">
                     <label class="form-label nt">Defined activity description</label>
@@ -234,6 +234,7 @@
                 <div class="col-md-4">
                     <label class="form-label nt">Not-defined hours</label>
                     <input type="number" step="0.25" min="0" name="aoa_undefined_hours" class="form-control nt-in" value="{{ entry.aoa_undefined_hours|default:0 }}">
+                    <div class="small text-muted mt-1">1 cr = 3 hours</div>
                 </div>
             </div>
         </div>
@@ -345,7 +346,7 @@
     var follow=round(recv/20 + nrecv/100 + n('fu_sms_count')/60);
     var sif=round(n('sif_counseling_credit') + n('sif_hardcopy_credit') + n('sif_softcopy_credit'));
     var ewh=round(n('ewh_hours')/5);
-    var aoa=round(n('aoa_defined_credit') + n('aoa_undefined_hours')/5);
+    var aoa=round(n('aoa_defined_credit') + n('aoa_undefined_hours')/3);
     var bos=round(n('bos_practice_book_credit') + n('bos_timetable_prep_credit'));
     var eosSoft=round(n('eos_softcopy_attendance_load')*0.02);
     var eosDaily=round(n('eos_daily_absent_entry')/75);
