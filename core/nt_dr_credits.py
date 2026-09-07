@@ -8,7 +8,14 @@ D = Decimal
 from core.credit_display import CREDIT_QUANT as Q
 
 RULES = [
-    {'n': 1, 'name': 'Load Adjustment Done', 'logic': '0.1 credit for every 1 hour of load adjustment.'},
+    {
+        'n': 1,
+        'name': 'Load Adjustment Done',
+        'logic': (
+            '0.1 credit per lecture (load adjustment). '
+            '0.01 credit per lecture (on portal).'
+        ),
+    },
     {
         'n': 2,
         'name': 'Home Visit',
@@ -113,7 +120,10 @@ def normalize_hod_credits_on_entry(entry) -> None:
 
 
 def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
-    load = _q(_d(data.get('load_adj_hours')) * D('0.1'))
+    load = _q(
+        _d(data.get('load_adj_hours')) * D('0.1')
+        + _d(data.get('load_adj_portal_hours')) * D('0.01')
+    )
     home = _q(
         D(_i(data.get('home_visit_mother_count'))) * D('1')
         + D(_i(data.get('home_visit_father_count'))) * D('1.5')
@@ -204,6 +214,7 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
 def values_from_entry(entry) -> dict[str, Any]:
     fields = (
         'load_adj_hours',
+        'load_adj_portal_hours',
         'home_visit_mother_count',
         'home_visit_father_count',
         'home_visit_mother_father_expired_count',

@@ -2599,7 +2599,18 @@ class NonTeachingDrEntry(models.Model):
     department = models.ForeignKey(Department, on_delete=models.CASCADE, related_name='nt_dr_entries')
     report_date = models.DateField()
 
-    load_adj_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    load_adj_hours = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        default=0,
+        help_text='No. of lecture adjustment (load adjustment); credit = count × 0.1.',
+    )
+    load_adj_portal_hours = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        default=0,
+        help_text='No. of lecture adjustment (on portal); credit = count × 0.01.',
+    )
 
     pi_roll_nos = models.TextField(blank=True, default='')
     pi_student_names = models.TextField(blank=True, default='')

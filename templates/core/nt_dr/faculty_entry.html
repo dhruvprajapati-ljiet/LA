@@ -81,11 +81,17 @@
             <span class="nt-credit-pill">Credit <span data-cr="load">{{ bd.load|creditformat }}</span></span>
         </div>
         <div class="nt-body">
-            <p class="nt-rule mb-3">0.1 credit for every 1 hour of load adjustment.</p>
+            <p class="nt-rule mb-3">Load adjustment: 0.1 credit per lecture. On portal: 0.01 credit per lecture.</p>
             <div class="row g-3">
                 <div class="col-md-4">
-                    <label class="form-label nt">No of lecture adjustment</label>
+                    <label class="form-label nt">No of lecture adjustment (load adjustment)</label>
                     <input type="number" step="0.25" min="0" name="load_adj_hours" class="form-control nt-in" value="{{ entry.load_adj_hours|default:0 }}">
+                    <div class="small text-muted mt-1">Credit = count × 0.1</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label nt">No of lecture adjustment (on portal)</label>
+                    <input type="number" step="0.25" min="0" name="load_adj_portal_hours" class="form-control nt-in" value="{{ entry.load_adj_portal_hours|default:0 }}">
+                    <div class="small text-muted mt-1">Credit = count × 0.01</div>
                 </div>
             </div>
         </div>
@@ -338,7 +344,7 @@
   function round(v){ return Math.round(v*10000)/10000; }
   function set(k,v){ var el=document.querySelector('[data-cr="'+k+'"]'); if(el) el.textContent=v.toFixed(4); }
   function recalc(){
-    var load=round(n('load_adj_hours')*0.1);
+    var load=round(n('load_adj_hours')*0.1 + n('load_adj_portal_hours')*0.01);
     var home=round(n('home_visit_mother_count')*1 + n('home_visit_father_count')*1.5 + n('home_visit_mother_father_expired_count')*1.5);
     var ptm=round(n('ptm_count')*0.25);
     var recv=n('fu_la_received')+n('fu_other_received');

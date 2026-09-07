@@ -23,6 +23,8 @@ from core.nt_dr_credits import (
     breakdown_from_values,
     hod_attributed_minus,
     values_from_entry,
+    _d as _credit_d,
+    _q as _credit_q,
 )
 from core.nt_dr_excel import (
     build_nt_dr_combined_workbook,
@@ -66,6 +68,7 @@ FACULTY_INT_FIELDS = (
 )
 FACULTY_DEC_FIELDS = (
     'load_adj_hours',
+    'load_adj_portal_hours',
     'sif_counseling_credit',
     'sif_hardcopy_credit',
     'sif_softcopy_credit',
@@ -655,10 +658,23 @@ def _detail_sections_for_row(
         if filtered or cr:
             sections.append({'title': title, 'credit': cr, 'rows': filtered, 'theme': theme})
 
+    load_hours_cr = _credit_q(_credit_d(get('load_adj_hours', 0)) * Decimal('0.1'))
+    load_portal_cr = _credit_q(_credit_d(get('load_adj_portal_hours', 0)) * Decimal('0.01'))
     add_section(
         'Load adjustment done',
         bd.get('load'),
-        [('No. of lecture adjustment (0.1 / unit)', get('load_adj_hours', 0), bd.get('load'))],
+        [
+            (
+                'No. of lecture adjustment (load adjustment) (0.1 / unit)',
+                get('load_adj_hours', 0),
+                load_hours_cr,
+            ),
+            (
+                'No. of lecture adjustment (on portal) (0.01 / unit)',
+                get('load_adj_portal_hours', 0),
+                load_portal_cr,
+            ),
+        ],
         'load',
     )
 
