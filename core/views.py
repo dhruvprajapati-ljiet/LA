@@ -5404,26 +5404,66 @@ def _normalize_time_slot(val):
     return str(val).strip()
 
 
+def _time_slot_start_minutes(ts) -> int:
+    """
+    Start time of a slot as minutes from midnight for chronological sorting.
+    Handles '8:45-9:45', '08:45-09:45', '12:30-1:30', '12:30-13:30'.
+    """
+    raw = (ts or '').strip()
+    if not raw:
+        return 10**9
+    s = raw.replace('to', '-').replace('–', '-').replace('—', '-').replace(' ', '')
+    start = s.split('-', 1)[0].strip()
+    m = re.match(r'^(\d{1,2}):(\d{2})$', start)
+    if not m:
+        return 10**9
+    try:
+        hh, mm = int(m.group(1)), int(m.group(2))
+    except ValueError:
+        return 10**9
+    if not (0 <= hh <= 23 and 0 <= mm <= 59):
+        return 10**9
+    return hh * 60 + mm
+
+
+def _time_slot_sort_key(ts):
+    """Sort key: real clock order first, then stable string (never lexical '11:30' before '8:45')."""
+    return (_time_slot_start_minutes(ts), (ts or '').strip())
+
+
 def _batch_date_lecture_labels(dept, batch, d):
-    """Map time_slot -> 'Lec N' — same ordering as Lecture Adjustment (that weekday's slots for batch, sorted by time_slot), then ExtraLecture times."""
+    """
+    Map time_slot -> 'Lec N' using department-wide periods for that weekday,
+    ordered by clock time (Lec 1 = earliest period, e.g. 8:45).
+    Batch-only string order was wrong: '11:30' sorted before '8:45' → afternoon
+    classes showed as Lec 1/2 instead of 3/4.
+    ExtraLecture times not on the timetable continue after the last period.
+    """
     weekday = d.strftime('%A')
-    base_slots = sorted(
-        [s for s in _effective_slots_for_date(dept, d, extra_filters={'batch': batch}) if s.day == weekday],
-        key=lambda s: s.time_slot or ''
-    )
-    labels = {}
-    for i, s in enumerate(base_slots, start=1):
+    seen = set()
+    dept_times = []
+    for s in _effective_slots_for_date(dept, d):
+        if s.day != weekday:
+            continue
         ts = (s.time_slot or '').strip()
-        if ts:
-            labels[ts] = f'Lec {i}'
+        if not ts or ts in seen:
+            continue
+        seen.add(ts)
+        dept_times.append(ts)
+    dept_times.sort(key=_time_slot_sort_key)
+    labels = {ts: f'Lec {i}' for i, ts in enumerate(dept_times, start=1)}
     scheduled = set(labels.keys())
     extra_times = sorted(
-        set(ExtraLecture.objects.filter(date=d, batch=batch).values_list('time_slot', flat=True))
-        - scheduled
+        {
+            (ts or '').strip()
+            for ts in ExtraLecture.objects.filter(date=d, batch=batch).values_list('time_slot', flat=True)
+            if (ts or '').strip()
+        }
+        - scheduled,
+        key=_time_slot_sort_key,
     )
     n = len(labels)
     for j, ts in enumerate(extra_times):
-        ts = (ts or '').strip()
         if ts:
             labels[ts] = f'Lec {n + j + 1}'
     return labels
@@ -5575,7 +5615,7 @@ def _dr_slots_for_batch_on_date(dept, batch, d, *, extras_by_batch_id=None):
         seen.add(ts)
         virtual = type('S', (), {'time_slot': ex.time_slot, 'subject': ex.subject, 'faculty': ex.faculty})()
         slots.append(virtual)
-    slots.sort(key=lambda s: (s.time_slot or ''))
+    slots.sort(key=lambda s: _time_slot_sort_key(s.time_slot))
     return [s for s in slots if (d, batch.id, s.time_slot) not in cancelled]
 
 
@@ -8328,6 +8368,20 @@ def _valid_dates(dept, term_phase):
     return sorted(out)
 
 
+def _default_daily_absent_date(valid_dates):
+    """Prefer today (IST); else nearest past lecture day; else nearest future; else None."""
+    if not valid_dates:
+        return None
+    ist = zoneinfo.ZoneInfo('Asia/Kolkata')
+    today = timezone.now().astimezone(ist).date()
+    if today in valid_dates:
+        return today
+    past = [d for d in valid_dates if d < today]
+    if past:
+        return past[-1]
+    return valid_dates[0]
+
+
 def _global_week_no_for_department_date(dept, d):
     """1-based global week index (T1 weeks, then T2, …) if ``d`` falls in a configured phase week; else None."""
     phases = ['T1', 'T2', 'T3', 'T4']
@@ -8349,7 +8403,7 @@ def _daily_absent_lectures_for_date(dept, selected_date):
     cancelled_set = get_cancelled_lectures_set(dept)
     weekday = selected_date.strftime('%A')
     slots = [s for s in _effective_slots_for_date(dept, selected_date) if s.day == weekday]
-    slots = sorted(slots, key=lambda s: (s.batch.name if s.batch else '', s.time_slot or ''))
+    slots = sorted(slots, key=lambda s: (s.batch.name if s.batch else '', _time_slot_sort_key(s.time_slot)))
     seen = set()
     for s in slots:
         if (selected_date, s.batch_id, s.time_slot) not in cancelled_set:
@@ -8363,6 +8417,8 @@ def _daily_absent_lectures_for_date(dept, selected_date):
         seen.add((ex.batch_id, ex.time_slot))
         virtual = type('Slot', (), {'batch': ex.batch, 'time_slot': ex.time_slot, 'subject': ex.subject, 'faculty': ex.faculty})()
         lectures_by_batch[ex.batch.name].append(virtual)
+    for name in lectures_by_batch:
+        lectures_by_batch[name].sort(key=lambda s: _time_slot_sort_key(getattr(s, 'time_slot', '')))
     return dict(lectures_by_batch)
 
 
@@ -8521,11 +8577,11 @@ def daily_absent(request):
         try:
             selected_date = datetime.strptime(date_str, '%Y-%m-%d').date()
             if selected_date not in valid_dates:
-                selected_date = valid_dates[0] if valid_dates else None
+                selected_date = _default_daily_absent_date(valid_dates)
         except Exception:
-            selected_date = valid_dates[0] if valid_dates else None
+            selected_date = _default_daily_absent_date(valid_dates)
     else:
-        selected_date = valid_dates[0] if valid_dates else None
+        selected_date = _default_daily_absent_date(valid_dates)
 
     lectures_by_batch = _daily_absent_lectures_for_date(dept, selected_date) if selected_date else {}
 
