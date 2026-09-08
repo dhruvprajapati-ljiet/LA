@@ -28,6 +28,8 @@ Then go to **Web** tab → click **Reload** to restart the app.
 
 If the site shows **Something went wrong**, see `docs/PYTHONANYWHERE_LJIET_FIX.md` and check **Web** → **Log files** → error log.
 
+**SQLite keeps corrupting / manual DB upload again?** → follow **`docs/PYTHONANYWHERE_SQLITE_PERMANENT_FIX.md`** (DELETE journal + auto-backup/restore). Long-term: switch to PostgreSQL.
+
 ---
 
 ## 0.1 Private GitHub repository (after you switched the repo to private)

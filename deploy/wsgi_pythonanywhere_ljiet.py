@@ -44,6 +44,11 @@ def _apply_database_env() -> None:
     os.environ.pop('DATABASE_URL', None)
     if not (os.environ.get('SQLITE_PATH') or '').strip():
         os.environ['SQLITE_PATH'] = str(Path(project_home) / 'db.sqlite3')
+    # Permanent SQLite safety defaults for PythonAnywhere (avoid WAL corruption).
+    os.environ.setdefault('SQLITE_JOURNAL_MODE', 'DELETE')
+    os.environ.setdefault('SQLITE_SYNCHRONOUS', 'FULL')
+    os.environ.setdefault('SQLITE_AUTO_RESTORE', '1')
+    os.environ.setdefault('SQLITE_BACKUP_DIR', str(Path(project_home) / 'backups'))
 
 
 _apply_database_env()

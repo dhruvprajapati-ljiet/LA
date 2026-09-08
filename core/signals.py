@@ -1,6 +1,8 @@
 from django.db.backends.signals import connection_created
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
+import logging
+import os
 
 from .models import (
     ExtraLecture,
@@ -9,6 +11,8 @@ from .models import (
     FacultyCombineDrCache,
     FacultyDepartmentMembership,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @receiver(post_save, sender=Faculty)
@@ -70,12 +74,26 @@ def faculty_attendance_delete_combine_cache(sender, instance, **kwargs):
 @receiver(connection_created)
 def sqlite_connection_pragmas(sender, connection, **kwargs):
     """
-    Reduce SQLite lock contention for concurrent web requests.
-    Applies per DB connection (dev/local SQLite only).
+    SQLite connection tuning.
+
+    Default journal_mode=DELETE (not WAL). WAL + multiple PythonAnywhere web
+    workers has repeatedly corrupted live db.sqlite3 (zeroed header).
+    Override with SQLITE_JOURNAL_MODE=WAL only if you know you need it.
     """
     if connection.vendor != 'sqlite':
         return
-    with connection.cursor() as cursor:
-        cursor.execute('PRAGMA journal_mode=WAL;')
-        cursor.execute('PRAGMA synchronous=NORMAL;')
-        cursor.execute('PRAGMA busy_timeout=60000;')
+    mode = (os.environ.get('SQLITE_JOURNAL_MODE') or 'DELETE').strip().upper()
+    if mode not in ('DELETE', 'TRUNCATE', 'PERSIST', 'MEMORY', 'WAL', 'OFF'):
+        mode = 'DELETE'
+    sync = (os.environ.get('SQLITE_SYNCHRONOUS') or 'FULL').strip().upper()
+    if sync not in ('OFF', 'NORMAL', 'FULL', 'EXTRA'):
+        sync = 'FULL'
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(f'PRAGMA journal_mode={mode};')
+            cursor.execute(f'PRAGMA synchronous={sync};')
+            cursor.execute('PRAGMA busy_timeout=60000;')
+            cursor.execute('PRAGMA foreign_keys=ON;')
+    except Exception as exc:  # noqa: BLE001
+        # Never crash the whole web worker on a bad/corrupt file during connect hooks.
+        logger.exception('SQLite pragma setup failed: %s', exc)

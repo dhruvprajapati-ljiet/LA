@@ -211,8 +211,14 @@ elif _sif_disk_raw in ('0', 'false', 'no', 'off'):
 else:
     SIF_PDF_DISK_CACHE = DEBUG
 
-# Optional: where ``backup_sqlite`` writes copies (default BASE_DIR/backups).
+# Optional: where ``backup_sqlite`` / auto-restore look for copies (default BASE_DIR/backups).
 SQLITE_BACKUP_DIR = Path(os.environ.get('SQLITE_BACKUP_DIR', str(BASE_DIR / 'backups')))
+# Auto-restore corrupt live SQLite from SQLITE_BACKUP_DIR (set 0 to disable).
+SQLITE_AUTO_RESTORE = os.environ.get('SQLITE_AUTO_RESTORE', '1').lower() in ('true', '1', 'yes', 'on')
+# Safer default on PythonAnywhere: DELETE (not WAL). WAL has caused zeroed-header corruption.
+# Set SQLITE_JOURNAL_MODE=WAL only if you intentionally need it.
+SQLITE_JOURNAL_MODE = (os.environ.get('SQLITE_JOURNAL_MODE', 'DELETE') or 'DELETE').strip().upper()
+SQLITE_SYNCHRONOUS = (os.environ.get('SQLITE_SYNCHRONOUS', 'FULL') or 'FULL').strip().upper()
 
 # Email (for attendance notifications and mentor reports)
 # Development: emails printed to console. Production: set EMAIL_BACKEND to smtp.

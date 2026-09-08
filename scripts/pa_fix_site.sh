@@ -15,12 +15,18 @@ source "$PA_VENV/bin/activate"
 git pull origin main
 pip install -r requirements.txt -q
 python scripts/ensure_pythonanywhere_env.py
+# Restore from backup if live DB is corrupt, then take a fresh verified backup.
+python manage.py ensure_sqlite_healthy --backup || {
+  echo "ERROR: SQLite is corrupt and no good backup exists."
+  echo "Upload a valid db.sqlite3 (or backups/db_backup_latest.sqlite3), then re-run."
+  exit 1
+}
 python scripts/repair_sqlite_schema.py
 python manage.py migrate
 python manage.py collectstatic --noinput
 python manage.py clear_sif_pdf_cache
-mkdir -p media/faculty_profile_photos
-chmod -R u+rwX media 2>/dev/null || true
+mkdir -p media/faculty_profile_photos backups
+chmod -R u+rwX media backups 2>/dev/null || true
 python manage.py show_database_path
 echo ""
 python manage.py showmigrations core | tail -n 8

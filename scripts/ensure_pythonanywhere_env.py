@@ -17,6 +17,10 @@ ENV_PATH = ROOT / '.env'
 # Keys to set only if missing (value used when key not present).
 DEFAULTS = {
     'SQLITE_PATH': '/home/LJIET/attendance_portal/db.sqlite3',
+    'SQLITE_BACKUP_DIR': '/home/LJIET/attendance_portal/backups',
+    'SQLITE_JOURNAL_MODE': 'DELETE',
+    'SQLITE_SYNCHRONOUS': 'FULL',
+    'SQLITE_AUTO_RESTORE': '1',
     'ALLOWED_HOSTS': 'ljiet.pythonanywhere.com',
     'CSRF_TRUSTED_ORIGINS': 'https://ljiet.pythonanywhere.com',
     'SITE_URL': 'https://ljiet.pythonanywhere.com',

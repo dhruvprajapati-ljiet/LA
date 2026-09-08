@@ -50,6 +50,18 @@ def repair_db(path: Path) -> int:
     if not path.is_file():
         print(f'skip (not found): {path}')
         return 0
+    # Refuse to open a zeroed/corrupt file (was crashing migrate / site).
+    try:
+        with path.open('rb') as f:
+            magic = f.read(15)
+    except OSError as exc:
+        print(f'skip (unreadable): {path} ({exc})')
+        return 0
+    if magic != b'SQLite format 3':
+        print(f'ERROR: not a valid SQLite DB (bad header): {path}')
+        print('  Run: python manage.py ensure_sqlite_healthy')
+        print('  Or restore from backups/db_backup_latest.sqlite3 / upload a good db.sqlite3')
+        return 0
     conn = sqlite3.connect(path)
     fixed = 0
     try:
@@ -67,7 +79,8 @@ def repair_db(path: Path) -> int:
             print(f'FIX {table}.{column}')
             fixed += 1
         try:
-            cur.execute('PRAGMA wal_checkpoint(FULL)')
+            cur.execute('PRAGMA journal_mode=DELETE')
+            cur.execute('PRAGMA wal_checkpoint(TRUNCATE)')
         except sqlite3.Error:
             pass
     finally:
