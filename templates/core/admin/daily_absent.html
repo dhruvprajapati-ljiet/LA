@@ -56,7 +56,7 @@
                     {% for slot in lectures %}
                     <tr>
                         <td class="fw-medium">{{ slot.time_slot }}</td>
-                        <td>{{ slot.subject.name }}</td>
+                        <td>{% if slot.subject %}{{ slot.subject.name }}{% else %}—{% endif %}</td>
                         <td class="text-secondary">{{ slot.faculty.short_name|default:slot.faculty.full_name }}</td>
                         <td class="text-secondary">{% if slot.absent_list %}{{ slot.absent_list|join:", " }}{% else %}—{% endif %}</td>
                     </tr>

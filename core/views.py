@@ -460,8 +460,30 @@ def _hydrate_attendance_slots_students(
                 slot.last_updated = attendance_updated_at.get((batch.id, slot.time_slot))
             if selected_date:
                 fac, subj = get_faculty_subject_for_slot(selected_date, batch, slot.time_slot)
-                slot.display_subject_name = subj.name if subj else (slot.subject.name if slot.subject else 'N/A')
-                slot.display_faculty_name = fac.short_name if fac else (slot.faculty.short_name if slot.faculty else '—')
+                subj_name = ''
+                if subj is not None:
+                    subj_name = subj.name or ''
+                elif getattr(slot, 'subject', None) is not None:
+                    subj_name = getattr(slot.subject, 'name', '') or ''
+                slot.display_subject_name = subj_name or 'N/A'
+                if fac is not None:
+                    slot.display_faculty_name = fac.short_name or fac.full_name or '—'
+                elif getattr(slot, 'faculty', None) is not None:
+                    slot.display_faculty_name = slot.faculty.short_name or slot.faculty.full_name or '—'
+                else:
+                    slot.display_faculty_name = '—'
+            else:
+                slot.display_subject_name = getattr(getattr(slot, 'subject', None), 'name', None) or 'N/A'
+                slot.display_faculty_name = getattr(getattr(slot, 'faculty', None), 'short_name', None) or '—'
+            # Ensure template never walks a None subject/faculty FK.
+            if getattr(slot, 'students_with_reasons', None) is None:
+                slot.students_with_reasons = []
+            if getattr(slot, 'prefill_absent_set', None) is None:
+                slot.prefill_absent_set = set()
+            if getattr(slot, 'prefill_absent_pks', None) is None:
+                slot.prefill_absent_pks = set()
+            if getattr(slot, 'prefill_reasons', None) is None:
+                slot.prefill_reasons = {}
             if is_multi:
                 slot.total_students = len(slot.students_with_reasons)
                 slot.absent_count = len(slot.prefill_absent_pks)
@@ -476,16 +498,29 @@ def _hydrate_attendance_slots_students(
 
 
 def _persist_faculty_attendance_one(faculty, selected_date, batch, lecture_slot, absent_roll_numbers, absent_reasons):
-    FacultyAttendance.objects.update_or_create(
-        faculty=faculty,
-        date=selected_date,
-        batch=batch,
-        lecture_slot=lecture_slot,
-        defaults={
-            'absent_roll_numbers': absent_roll_numbers,
-            'absent_reasons': json.dumps(absent_reasons) if absent_reasons else '',
-        },
-    )
+    """Save attendance for this faculty and every portal-equivalent profile.
+
+    Duplicate Faculty rows (same person / short name) otherwise leave a stale row
+    under the timetable faculty id; DR then reads the old absents while Manual
+    Attendance shows the newer save.
+    """
+    defaults = {
+        'absent_roll_numbers': absent_roll_numbers,
+        'absent_reasons': json.dumps(absent_reasons) if absent_reasons else '',
+    }
+    fac_ids = list(faculty_ids_equivalent_for_portal(faculty) or [])
+    if faculty and faculty.pk not in fac_ids:
+        fac_ids.append(faculty.pk)
+    if not fac_ids and faculty:
+        fac_ids = [faculty.pk]
+    for fid in fac_ids:
+        FacultyAttendance.objects.update_or_create(
+            faculty_id=fid,
+            date=selected_date,
+            batch=batch,
+            lecture_slot=lecture_slot,
+            defaults=defaults,
+        )
 
 
 def _dr_lecture_type_for_slot(dept, d, batch, time_slot, *, is_extra=None):
@@ -5898,18 +5933,17 @@ def _dr_build_prefetch_for_collect_rows(dept, d):
     )
     att_fac = {}
     att_any = {}
+    # Order by updated_at so later saves overwrite earlier duplicate/equivalent rows.
     for att in (
         FacultyAttendance.objects.filter(date=d, batch__department=dept)
         .select_related('batch', 'faculty')
-        .order_by('pk')
+        .order_by('updated_at', 'pk')
     ):
         bid = att.batch_id
         ts = _dr_norm_slot_ts(att.lecture_slot)
         fid = att.faculty_id
         att_fac[(bid, ts, fid)] = att
-        k2 = (bid, ts)
-        if k2 not in att_any:
-            att_any[k2] = att
+        att_any[(bid, ts)] = att
     adj_by_batch_ts = {}
     for adj in (
         LectureAdjustment.objects.filter(date=d, batch__department=dept)
@@ -5998,12 +6032,19 @@ def _dr_build_prefetch_for_collect_rows(dept, d):
 
 
 def _dr_pick_attendance_prefetch(pref, batch_id, ts, fac_eq):
+    """Prefer the most recently updated attendance among portal-equivalent faculty ids."""
     ts = _dr_norm_slot_ts(ts)
+    candidates = []
     if fac_eq:
-        for fid in sorted(fac_eq):
+        for fid in fac_eq:
             att = pref['att_fac'].get((batch_id, ts, fid))
             if att:
-                return att
+                candidates.append(att)
+    if candidates:
+        return max(
+            candidates,
+            key=lambda a: (a.updated_at.timestamp() if a.updated_at else 0.0, a.pk),
+        )
     return pref['att_any'].get((batch_id, ts))
 
 
@@ -14047,8 +14088,10 @@ def faculty_attendance_entry(request):
     attendance_reasons = defaultdict(lambda: defaultdict(dict))  # batch_id -> lecture_slot -> {roll_no: reason}
     attendance_updated_at = {}  # (batch_id, lecture_slot) -> updated_at
     if selected_date:
-        for a in FacultyAttendance.objects.filter(
-            faculty_id__in=portal_faculty_ids, date=selected_date
+        for a in (
+            FacultyAttendance.objects.filter(
+                faculty_id__in=portal_faculty_ids, date=selected_date
+            ).order_by('updated_at', 'pk')
         ):
             attendance_prefill[a.batch.id][a.lecture_slot] = [x.strip() for x in (a.absent_roll_numbers or '').split(',') if x.strip()]
             attendance_updated_at[(a.batch.id, a.lecture_slot)] = a.updated_at
@@ -14629,8 +14672,12 @@ def _build_faculty_combine_dr_cache_instance(dept, att, cancelled):
             att_row_b = (
                 FacultyAttendance.objects.filter(
                     date=att.date, batch_id=bid, lecture_slot=slot, faculty_id__in=fac_ids
-                ).first()
-                or FacultyAttendance.objects.filter(date=att.date, batch_id=bid, lecture_slot=slot).first()
+                )
+                .order_by('-updated_at', '-pk')
+                .first()
+                or FacultyAttendance.objects.filter(date=att.date, batch_id=bid, lecture_slot=slot)
+                .order_by('-updated_at', '-pk')
+                .first()
             )
             if not att_row_b:
                 return None
@@ -14661,10 +14708,14 @@ def _build_faculty_combine_dr_cache_instance(dept, att, cancelled):
     att_row = (
         FacultyAttendance.objects.filter(
             date=att.date, batch=att.batch, lecture_slot=slot, faculty_id__in=fac_ids
-        ).first()
+        )
+        .order_by('-updated_at', '-pk')
+        .first()
         or FacultyAttendance.objects.filter(
             date=att.date, batch=att.batch, lecture_slot=slot
-        ).first()
+        )
+        .order_by('-updated_at', '-pk')
+        .first()
     )
     if not att_row:
         return None
@@ -14696,14 +14747,21 @@ def _build_faculty_combine_dr_cache_instance(dept, att, cancelled):
 def sync_faculty_combine_cache_for_attendance(dept, faculty, day, batch, lecture_slot):
     """Align FacultyCombineDrCache with saved attendance (DR weekly combine rules)."""
     slot = (lecture_slot or '').strip()
+    fac_ids = list(faculty_ids_equivalent_for_portal(faculty) or [])
+    if faculty and faculty.pk not in fac_ids:
+        fac_ids.append(faculty.pk)
+    if not fac_ids:
+        return
     g = _linked_extra_group_batch_ids(dept, day, batch, slot)
+    # Clear all portal-equivalent faculty rows — otherwise delete misses the existing
+    # cache key and bulk_create raises UNIQUE constraint on (faculty, date, batch, slot).
     if g:
         FacultyCombineDrCache.objects.filter(
-            faculty=faculty, date=day, batch_id__in=g, lecture_slot=slot
+            faculty_id__in=fac_ids, date=day, batch_id__in=g, lecture_slot=slot
         ).delete()
     else:
         FacultyCombineDrCache.objects.filter(
-            faculty=faculty, date=day, batch=batch, lecture_slot=slot,
+            faculty_id__in=fac_ids, date=day, batch=batch, lecture_slot=slot,
         ).delete()
     cancelled = get_cancelled_lectures_set(dept)
     if g:
@@ -14715,21 +14773,35 @@ def sync_faculty_combine_cache_for_attendance(dept, faculty, day, batch, lecture
     if not canon_batch:
         return
     rf, rs = get_faculty_subject_for_slot(day, canon_batch, slot)
-    fac_ids = faculty_ids_equivalent_for_portal(faculty)
     if not rf or not rs or rf.id not in fac_ids:
         return
     att = (
         FacultyAttendance.objects.filter(
             date=day, batch=canon_batch, lecture_slot=slot, faculty_id__in=fac_ids
-        ).first()
-        or FacultyAttendance.objects.filter(date=day, batch=canon_batch, lecture_slot=slot).first()
+        )
+        .order_by('-updated_at', '-pk')
+        .first()
+        or FacultyAttendance.objects.filter(date=day, batch=canon_batch, lecture_slot=slot)
+        .order_by('-updated_at', '-pk')
+        .first()
     )
     if not att:
         return
     inst = _build_faculty_combine_dr_cache_instance(dept, att, cancelled)
     if not inst:
         return
-    FacultyCombineDrCache.objects.bulk_create([inst])
+    # Upsert so a race / leftover equivalent row cannot 500 the attendance save.
+    FacultyCombineDrCache.objects.update_or_create(
+        faculty_id=inst.faculty_id,
+        date=inst.date,
+        batch_id=inst.batch_id,
+        lecture_slot=inst.lecture_slot,
+        defaults={
+            'department_id': inst.department_id,
+            'subject_id': inst.subject_id,
+            'effective_load': inst.effective_load,
+        },
+    )
 
 
 def rebuild_faculty_combine_cache_dept(dept):
@@ -17788,8 +17860,10 @@ def admin_manual_attendance(request):
     attendance_reasons = {}  # (batch_id, lecture_slot) -> {roll_no: reason}
     attendance_updated_at = {}
     if selected_date and faculty:
-        for a in FacultyAttendance.objects.filter(
-            faculty_id__in=portal_faculty_ids, date=selected_date
+        for a in (
+            FacultyAttendance.objects.filter(
+                faculty_id__in=portal_faculty_ids, date=selected_date
+            ).order_by('updated_at', 'pk')
         ):
             attendance_prefill[a.batch.id][a.lecture_slot] = [x.strip() for x in (a.absent_roll_numbers or '').split(',') if x.strip()]
             attendance_updated_at[(a.batch.id, a.lecture_slot)] = a.updated_at
