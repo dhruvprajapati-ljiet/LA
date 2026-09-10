@@ -27,7 +27,7 @@
             <span class="nt-credit-pill">Credit <span data-cr="parent">{{ bd.parent|creditformat }}</span></span>
         </div>
         <div class="nt-body">
-            <p class="nt-rule">Home visit: Mother = 1.0 · Father = 1.5 · Mother (father expired) = 1.5. Personal discussion in institute = 0.25 per student. Max 2 faculty per home visit.</p>
+            <p class="nt-rule">Enter credit directly for each home-visit / PTM field (same as SIF credit). Max 2 faculty per home visit.</p>
             <div class="row g-3">
                 <div class="col-md-4">
                     <label class="form-label nt">Division / Roll No. of student</label>
@@ -47,24 +47,24 @@
                     <input type="text" name="home_visit_details" class="form-control" value="{{ entry.home_visit_details|default:'' }}" placeholder="Location, purpose, outcome…">
                 </div>
                 <div class="col-md-3 col-sm-6">
-                    <label class="form-label nt">Met Mother</label>
-                    <input type="number" min="0" name="home_visit_mother_count" class="form-control nt-in" value="{{ entry.home_visit_mother_count|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">+1.0 credit each</div>
+                    <label class="form-label nt">Home visit · met Mother (credit)</label>
+                    <input type="number" step="0.001" min="0" name="home_visit_mother_count" class="form-control nt-in" value="{{ entry.home_visit_mother_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">Enter credit directly</div>
                 </div>
                 <div class="col-md-3 col-sm-6">
-                    <label class="form-label nt">Met Father</label>
-                    <input type="number" min="0" name="home_visit_father_count" class="form-control nt-in" value="{{ entry.home_visit_father_count|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">+1.5 credit each</div>
+                    <label class="form-label nt">Home visit · met Father (credit)</label>
+                    <input type="number" step="0.001" min="0" name="home_visit_father_count" class="form-control nt-in" value="{{ entry.home_visit_father_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">Enter credit directly</div>
                 </div>
                 <div class="col-md-3 col-sm-6">
-                    <label class="form-label nt">Mother (Father expired)</label>
-                    <input type="number" min="0" name="home_visit_mother_father_expired_count" class="form-control nt-in" value="{{ entry.home_visit_mother_father_expired_count|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">+1.5 credit each</div>
+                    <label class="form-label nt">Mother + Father expired (credit)</label>
+                    <input type="number" step="0.001" min="0" name="home_visit_mother_father_expired_count" class="form-control nt-in" value="{{ entry.home_visit_mother_father_expired_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">Enter credit directly</div>
                 </div>
                 <div class="col-md-3 col-sm-6">
-                    <label class="form-label nt">PTM / Personal discussion</label>
-                    <input type="number" min="0" name="ptm_count" class="form-control nt-in" value="{{ entry.ptm_count|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">+0.25 credit per student</div>
+                    <label class="form-label nt">Personal discussion in institute (credit)</label>
+                    <input type="number" step="0.001" min="0" name="ptm_count" class="form-control nt-in" value="{{ entry.ptm_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">Enter credit directly</div>
                 </div>
             </div>
         </div>
@@ -72,7 +72,7 @@
 
     <div class="nt-card sec-follow">
         <div class="nt-head">
-            <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / any other reason</span>
+            <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / Poor result / any other reason</span>
             <span class="nt-credit-pill">Credit <span data-cr="followup">{{ bd.followup|creditformat }}</span></span>
         </div>
         <div class="nt-body">

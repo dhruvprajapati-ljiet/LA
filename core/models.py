@@ -2616,10 +2616,30 @@ class NonTeachingDrEntry(models.Model):
     pi_student_names = models.TextField(blank=True, default='')
     pi_contacts = models.TextField(blank=True, default='')
     home_visit_details = models.TextField(blank=True, default='')
-    home_visit_mother_count = models.PositiveIntegerField(default=0)
-    home_visit_father_count = models.PositiveIntegerField(default=0)
-    home_visit_mother_father_expired_count = models.PositiveIntegerField(default=0)
-    ptm_count = models.PositiveIntegerField(default=0)
+    home_visit_mother_count = models.DecimalField(
+        max_digits=8,
+        decimal_places=3,
+        default=0,
+        help_text='Home visit · met Mother — enter credit directly.',
+    )
+    home_visit_father_count = models.DecimalField(
+        max_digits=8,
+        decimal_places=3,
+        default=0,
+        help_text='Home visit · met Father — enter credit directly.',
+    )
+    home_visit_mother_father_expired_count = models.DecimalField(
+        max_digits=8,
+        decimal_places=3,
+        default=0,
+        help_text='Mother + Father expired — enter credit directly.',
+    )
+    ptm_count = models.DecimalField(
+        max_digits=8,
+        decimal_places=3,
+        default=0,
+        help_text='Personal discussion in institute — enter credit directly.',
+    )
 
     fu_la_received = models.PositiveIntegerField(default=0)
     fu_la_not_received = models.PositiveIntegerField(default=0)

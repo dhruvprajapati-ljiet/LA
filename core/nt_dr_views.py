@@ -51,10 +51,6 @@ from core.nt_dr_hod import (
 IST = zoneinfo.ZoneInfo('Asia/Kolkata')
 
 FACULTY_INT_FIELDS = (
-    'home_visit_mother_count',
-    'home_visit_father_count',
-    'home_visit_mother_father_expired_count',
-    'ptm_count',
     'fu_la_received',
     'fu_la_not_received',
     'fu_other_received',
@@ -69,6 +65,10 @@ FACULTY_INT_FIELDS = (
 FACULTY_DEC_FIELDS = (
     'load_adj_hours',
     'load_adj_portal_hours',
+    'home_visit_mother_count',
+    'home_visit_father_count',
+    'home_visit_mother_father_expired_count',
+    'ptm_count',
     'sif_counseling_credit',
     'sif_hardcopy_credit',
     'sif_softcopy_credit',
@@ -686,16 +686,16 @@ def _detail_sections_for_row(
             ('Name of student', get('pi_student_names'), ''),
             ('Contact No.', get('pi_contacts'), ''),
             ('Home visit details', get('home_visit_details'), ''),
-            ('Home visit · met Mother (1.0 each)', get('home_visit_mother_count', 0), ''),
-            ('Home visit · met Father (1.5 each)', get('home_visit_father_count', 0), ''),
-            ('Mother + Father expired (1.5 each)', get('home_visit_mother_father_expired_count', 0), ''),
-            ('Personal discussion in institute (0.25 each)', get('ptm_count', 0), bd.get('ptm')),
+            ('Home visit · met Mother (credit)', get('home_visit_mother_count', 0), get('home_visit_mother_count', 0)),
+            ('Home visit · met Father (credit)', get('home_visit_father_count', 0), get('home_visit_father_count', 0)),
+            ('Mother + Father expired (credit)', get('home_visit_mother_father_expired_count', 0), get('home_visit_mother_father_expired_count', 0)),
+            ('Personal discussion in institute (credit)', get('ptm_count', 0), get('ptm_count', 0)),
         ],
         'parent',
     )
 
     add_section(
-        'Follow up (less attendance / any other / SMS)',
+        'Follow up (less attendance / Poor result / any other / SMS)',
         bd.get('followup'),
         [
             ('Less attendance · received calls', get('fu_la_received', 0), ''),

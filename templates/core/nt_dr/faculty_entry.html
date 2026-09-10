@@ -103,7 +103,7 @@
             <span class="nt-credit-pill">Credit <span data-cr="parent">{{ bd.parent|creditformat }}</span></span>
         </div>
         <div class="nt-body">
-            <p class="nt-rule mb-3">Home visit: Mother = 1.0 · Father = 1.5 · Mother (father expired) = 1.5. Personal discussion in institute = 0.25 per student. Max 2 faculty per home visit.</p>
+            <p class="nt-rule mb-3">Enter credit directly for each home-visit / PTM field (same as SIF credit). Max 2 faculty per home visit.</p>
             <div class="row g-3">
                 <div class="col-md-4">
                     <label class="form-label nt">Division / Roll No. of student (Home visit / PTM)</label>
@@ -123,20 +123,24 @@
                     <input type="text" name="home_visit_details" class="form-control" value="{{ entry.home_visit_details|default:'' }}">
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label nt">Home visit · met Mother (1.0 each)</label>
-                    <input type="number" min="0" name="home_visit_mother_count" class="form-control nt-in" value="{{ entry.home_visit_mother_count|default:0 }}">
+                    <label class="form-label nt">Home visit · met Mother (credit)</label>
+                    <input type="number" step="0.001" min="0" name="home_visit_mother_count" class="form-control nt-in" value="{{ entry.home_visit_mother_count|default:0 }}">
+                    <div class="small text-muted mt-1">Enter credit directly</div>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label nt">Home visit · met Father (1.5 each)</label>
-                    <input type="number" min="0" name="home_visit_father_count" class="form-control nt-in" value="{{ entry.home_visit_father_count|default:0 }}">
+                    <label class="form-label nt">Home visit · met Father (credit)</label>
+                    <input type="number" step="0.001" min="0" name="home_visit_father_count" class="form-control nt-in" value="{{ entry.home_visit_father_count|default:0 }}">
+                    <div class="small text-muted mt-1">Enter credit directly</div>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label nt">Mother + Father expired (1.5 each)</label>
-                    <input type="number" min="0" name="home_visit_mother_father_expired_count" class="form-control nt-in" value="{{ entry.home_visit_mother_father_expired_count|default:0 }}">
+                    <label class="form-label nt">Mother + Father expired (credit)</label>
+                    <input type="number" step="0.001" min="0" name="home_visit_mother_father_expired_count" class="form-control nt-in" value="{{ entry.home_visit_mother_father_expired_count|default:0 }}">
+                    <div class="small text-muted mt-1">Enter credit directly</div>
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label nt">Personal discussion in institute (0.25 each)</label>
-                    <input type="number" min="0" name="ptm_count" class="form-control nt-in" value="{{ entry.ptm_count|default:0 }}">
+                    <label class="form-label nt">Personal discussion in institute (credit)</label>
+                    <input type="number" step="0.001" min="0" name="ptm_count" class="form-control nt-in" value="{{ entry.ptm_count|default:0 }}">
+                    <div class="small text-muted mt-1">Enter credit directly</div>
                 </div>
             </div>
         </div>
@@ -144,7 +148,7 @@
 
     <div class="nt-card sec-follow">
         <div class="nt-head">
-            <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / any other reason</span>
+            <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / Poor result / any other reason</span>
             <span class="nt-credit-pill">Credit <span data-cr="followup">{{ bd.followup|creditformat }}</span></span>
         </div>
         <div class="nt-body">
@@ -345,8 +349,8 @@
   function set(k,v){ var el=document.querySelector('[data-cr="'+k+'"]'); if(el) el.textContent=v.toFixed(4); }
   function recalc(){
     var load=round(n('load_adj_hours')*0.1 + n('load_adj_portal_hours')*0.01);
-    var home=round(n('home_visit_mother_count')*1 + n('home_visit_father_count')*1.5 + n('home_visit_mother_father_expired_count')*1.5);
-    var ptm=round(n('ptm_count')*0.25);
+    var home=round(n('home_visit_mother_count') + n('home_visit_father_count') + n('home_visit_mother_father_expired_count'));
+    var ptm=round(n('ptm_count'));
     var recv=n('fu_la_received')+n('fu_other_received');
     var nrecv=n('fu_la_not_received')+n('fu_other_not_received');
     var follow=round(recv/20 + nrecv/100 + n('fu_sms_count')/60);

@@ -20,13 +20,11 @@ RULES = [
         'n': 2,
         'name': 'Home Visit',
         'logic': (
-            'a) 1.0 credit per student if personally met Mother. '
-            'b) 1.5 credits per student if personally met Father. '
-            'c) 1.5 credits per student if personally met Mother and Father has expired. '
-            'Max 2 faculty can go for a home visit.'
+            'Enter credit directly for: met Mother, met Father, '
+            'Mother (father expired). No per-count formula.'
         ),
     },
-    {'n': 3, 'name': 'PTM / Personal discussion with parents', 'logic': '0.25 credit per student.'},
+    {'n': 3, 'name': 'PTM / Personal discussion with parents', 'logic': 'Enter credit directly.'},
     {'n': 4, 'name': 'Received Phone Call', 'logic': '(Number of calls received) / 20'},
     {'n': 5, 'name': 'Not Received Phone Call', 'logic': '(Number of calls not received) / 100'},
     {'n': 6, 'name': 'No. of SMS done', 'logic': '(Number of SMS done) / 60'},
@@ -125,11 +123,11 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
         + _d(data.get('load_adj_portal_hours')) * D('0.01')
     )
     home = _q(
-        D(_i(data.get('home_visit_mother_count'))) * D('1')
-        + D(_i(data.get('home_visit_father_count'))) * D('1.5')
-        + D(_i(data.get('home_visit_mother_father_expired_count'))) * D('1.5')
+        _d(data.get('home_visit_mother_count'))
+        + _d(data.get('home_visit_father_count'))
+        + _d(data.get('home_visit_mother_father_expired_count'))
     )
-    ptm = _q(D(_i(data.get('ptm_count'))) * D('0.25'))
+    ptm = _q(_d(data.get('ptm_count')))
     recv = _i(data.get('fu_la_received')) + _i(data.get('fu_other_received'))
     nrecv = _i(data.get('fu_la_not_received')) + _i(data.get('fu_other_not_received'))
     calls_recv = _q(D(recv) / D('20'))
