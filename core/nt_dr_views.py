@@ -1533,14 +1533,27 @@ def hod_nt_dr_analytics(request):
     p_start, p_end = _period_bounds(departments)
     today = timezone.now().astimezone(IST).date()
     start, end, preset = resolve_range(request, period_start=p_start, period_end=p_end, today=today)
-    data = build_nt_dr_analytics(
-        departments=departments,
-        faculties=faculties,
-        start=start,
-        end=end,
-        selected_faculty_id=selected_faculty_id,
-    )
-    data['day_rows'] = _analytics_day_details(data['day_rows'])
+    try:
+        data = build_nt_dr_analytics(
+            departments=departments,
+            faculties=faculties,
+            start=start,
+            end=end,
+            selected_faculty_id=selected_faculty_id,
+        )
+        data['day_rows'] = _analytics_day_details(data['day_rows'])
+    except Exception as exc:
+        from django.db.utils import OperationalError, ProgrammingError
+
+        msg = str(exc).lower()
+        if isinstance(exc, (OperationalError, ProgrammingError)) or 'no such column' in msg or 'does not exist' in msg:
+            messages.error(
+                request,
+                'NT DR analytics could not load (database schema out of date). '
+                'On the server run: python manage.py migrate   then reload the web app.',
+            )
+            return redirect('core:hod_nt_dr_hub')
+        raise
     dept = departments[0] if len(departments) == 1 else None
     return render(
         request,

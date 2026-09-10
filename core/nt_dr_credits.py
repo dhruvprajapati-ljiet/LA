@@ -248,7 +248,13 @@ def values_from_entry(entry) -> dict[str, Any]:
         'hod_other_minus',
         'hod_other_plus',
     )
-    return {f: getattr(entry, f) for f in fields}
+    out: dict[str, Any] = {}
+    for f in fields:
+        try:
+            out[f] = getattr(entry, f, 0)
+        except Exception:
+            out[f] = 0
+    return out
 
 
 def apply_credits(entry) -> dict[str, Decimal]:

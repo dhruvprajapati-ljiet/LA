@@ -279,9 +279,20 @@ def build_nt_dr_analytics(
 
     ranking = sorted(
         fac_totals.values(),
-        key=lambda r: (-(r.get('total', ZERO)), r['faculty'].full_name),
+        key=lambda r: (
+            -(r.get('total', ZERO) or ZERO),
+            ((getattr(r.get('faculty'), 'full_name', None) or '')).lower(),
+            getattr(r.get('faculty'), 'pk', 0) or 0,
+        ),
     )
-    day_rows.sort(key=lambda r: (r['date'], (r['faculty'].full_name if r['faculty'] else '')), reverse=True)
+    day_rows.sort(
+        key=lambda r: (
+            r['date'] or date.min,
+            ((getattr(r.get('faculty'), 'full_name', None) or '')).lower(),
+            getattr(r.get('faculty'), 'pk', 0) or 0,
+        ),
+        reverse=True,
+    )
 
     max_day = max((r['total_with_hod'] for r in day_rows), default=ZERO) or Decimal('1')
     max_fac = max((r.get('total', ZERO) for r in ranking), default=ZERO) or Decimal('1')
