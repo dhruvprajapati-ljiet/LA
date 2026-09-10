@@ -133,12 +133,43 @@ def resolve_d2d_header(header: Any, occurrence: int = 1) -> tuple[str, str] | No
 
 
 def normalize_enrollment(val: Any) -> str:
+    """Normalize enrollment / merit / application ids from Excel/CSV cells.
+
+    Handles float cells, trailing ``.0``, and scientific notation
+    (e.g. ``2.61190905261E+11`` → ``261190905261``) so SIF / draft matching works.
+    """
     if val is None:
         return ''
-    s = str(val).strip()
+    if isinstance(val, bool):
+        return ''
+    if isinstance(val, int):
+        return str(val)
+    if isinstance(val, float):
+        if val != val:  # NaN
+            return ''
+        if abs(val) >= 1e15:
+            # Too large for safe int round-trip; fall through via string
+            s = f'{val:.0f}'
+        elif val == int(val):
+            return str(int(val))
+        else:
+            s = str(val).strip()
+    else:
+        s = str(val).strip()
     s = re.sub(r'\s+', '', s)
-    # Excel may store float
-    if s.endswith('.0') and s[:-2].isdigit():
+    if not s or s.lower() in ('none', 'nan', '-', '—'):
+        return ''
+    # Scientific notation from CSV/Excel text export
+    if re.match(r'^-?\d+(\.\d+)?[eE][+-]?\d+$', s):
+        try:
+            f = float(s)
+            if f == int(f):
+                return str(int(f))
+            return f'{f:.0f}' if abs(f) >= 1 else s
+        except (ValueError, OverflowError):
+            pass
+    # Excel may store float as text "261190905261.0"
+    if s.endswith('.0') and s[:-2].lstrip('-').isdigit():
         s = s[:-2]
     return s
 

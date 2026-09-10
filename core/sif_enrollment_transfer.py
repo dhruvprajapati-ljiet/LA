@@ -19,8 +19,8 @@ from core.sqlite_retry import student_sif_queryset_delete_retry, student_sif_rec
 
 
 def normalize_application_id(val) -> str:
-    """Normalize merit / ACPC application number for matching."""
-    s = normalize_enrollment(val)  # strip spaces / Excel .0
+    """Normalize merit / ACPC application number for matching (incl. scientific notation)."""
+    s = normalize_enrollment(val)  # spaces, .0, scientific notation
     return s.casefold() if s else ''
 
 

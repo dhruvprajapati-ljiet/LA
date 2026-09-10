@@ -1341,7 +1341,10 @@ def student_sif_admission_first_five_pdf_bytes(
 
 
 def normalize_merit(s: str) -> str:
-    return re.sub(r'\s+', ' ', (s or '').strip())
+    """Normalize merit for display/match; coerces Excel scientific notation to digits."""
+    from core.sif_d2d_excel_import import normalize_enrollment
+
+    return normalize_enrollment(s)
 
 
 def find_admission_draft(department: Department, merit_raw: str) -> AdmissionSifDraft | None:
@@ -1361,6 +1364,15 @@ def find_admission_draft(department: Department, merit_raw: str) -> AdmissionSif
     d = qs.filter(department__isnull=True, institute_semester_id=sid).first()
     if d:
         return d
+    # Fallback: drafts stored with scientific-notation merit strings
+    from core.sif_d2d_excel_import import normalize_enrollment
+
+    for cand in (
+        AdmissionSifDraft.objects.filter(department_id=did, institute_semester_id=sid)
+        .order_by('-updated_at')[:500]
+    ):
+        if normalize_enrollment(cand.merit_number).casefold() == merit.casefold():
+            return cand
     return qs.filter(department__isnull=True, institute_semester__isnull=True).first()
 
 

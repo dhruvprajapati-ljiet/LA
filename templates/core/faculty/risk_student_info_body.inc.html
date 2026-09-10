@@ -208,7 +208,7 @@
         <div class="bulk-title"><i class="fas fa-calendar-day me-2 text-primary"></i>Calling date for all rows (this view)</div>
         <div class="bulk-hint mt-1">
             {% if mode == 'introduction' %}
-            Introduction call: optionally set one <strong>date</strong> (and duration in each row) for all students, then <strong>Apply to all</strong> for dates only — save each row you need. <strong>Save to SIF</strong> writes saved introduction calls into SIF page 5 (mentor introduction) on the Sem row matching this department’s Roman semester name (e.g. III → Sem-3).
+            Introduction call: optionally set one <strong>date</strong> (and duration in each row) for all students, then <strong>Apply to all</strong> for dates only — then <strong>Save</strong> each row. Saving a row also writes it into <strong>SIF page 5</strong> (Mentor details) on the Sem row for this department’s Roman semester (e.g. III → Sem-3). <strong>Save to SIF</strong> can still push all saved introduction calls in bulk.
             {% elif dual_attendance_mode and mode == 'marks' %}
             {% if admin_all_mentors_view %}Showing at-risk marks for <strong>all mentors</strong> in this department. {% endif %}
             <span class="risk-flag-badge risk-flag-badge--phase">Phase</span> = mark in {{ phase }} below <strong>{{ marks_dual_phase_threshold|floatformat:-2 }}</strong>.

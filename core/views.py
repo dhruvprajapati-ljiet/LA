@@ -4636,7 +4636,7 @@ def student_upload(request):
                         'roll_no': rn,
                         'name': nm,
                         'enrollment_no': en,
-                        'merit_number': (merit or '')[:64],
+                        'merit_number': normalize_enrollment(merit or '')[:64],
                         'branch': (br or '')[:80],
                         'mentor': mentor,
                         'student_phone_number': student_phone,
@@ -24767,7 +24767,17 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
                 'parent_remarks': '',
             },
         )
-        return True, q_fallback, False
+        # Row Save must also push Sem-N on SIF page 5 (faculty often never click Save to SIF).
+        from core.sif_risk_sync import sync_sif_from_risk_save
+
+        sif_ok = sync_sif_from_risk_save(
+            student,
+            dept,
+            mentor_f,
+            kind=RiskStudentMentorLog.KIND_INTRODUCTION_CALL,
+            phase=intro_ph,
+        )
+        return True, q_fallback, bool(sif_ok)
 
     phases = {'T1', 'T2', 'T3', 'T4'}
     if phase not in phases:
@@ -26119,10 +26129,30 @@ def faculty_risk_student_info_save(request):
 
     messages.success(request, 'Saved contact log.')
     if sif_synced:
-        messages.info(
-            request,
-            'The same contact details were also written to this student’s SIF phone-call pages (less attendance / poor marks), in order across the relevant sheets.',
-        )
+        if k == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
+            messages.info(
+                request,
+                'Introduction call was also written to this student’s SIF page 5 '
+                '(Mentor details) on the Sem row for this department’s semester (e.g. III → Sem-3).',
+            )
+        else:
+            messages.info(
+                request,
+                'The same contact details were also written to this student’s SIF phone-call pages (less attendance / poor marks), in order across the relevant sheets.',
+            )
+    elif k == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
+        from core.sif_risk_sync import mentor_intro_excel_row_for_department
+
+        if not mentor_intro_excel_row_for_department(dept):
+            messages.warning(
+                request,
+                'Log saved, but SIF page 5 was not updated: set departmental admin semester name to I–VIII.',
+            )
+        else:
+            messages.warning(
+                request,
+                'Log saved, but SIF page 5 was not updated (check faculty SIF is enabled for this semester).',
+            )
     q = request.POST.get('next_qs') or ''
     return _redirect_risk_student_info_after_save(k, q, dual=from_dual)
 
@@ -26181,10 +26211,30 @@ def admin_risk_student_info_save(request):
 
     messages.success(request, 'Saved contact log.')
     if sif_synced:
-        messages.info(
-            request,
-            'The same contact details were also written to this student’s SIF phone-call pages (less attendance / poor marks), in order across the relevant sheets.',
-        )
+        if kind == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
+            messages.info(
+                request,
+                'Introduction call was also written to this student’s SIF page 5 '
+                '(Mentor details) on the Sem row for this department’s semester (e.g. III → Sem-3).',
+            )
+        else:
+            messages.info(
+                request,
+                'The same contact details were also written to this student’s SIF phone-call pages (less attendance / poor marks), in order across the relevant sheets.',
+            )
+    elif kind == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
+        from core.sif_risk_sync import mentor_intro_excel_row_for_department
+
+        if not mentor_intro_excel_row_for_department(dept):
+            messages.warning(
+                request,
+                'Log saved, but SIF page 5 was not updated: set departmental admin semester name to I–VIII.',
+            )
+        else:
+            messages.warning(
+                request,
+                'Log saved, but SIF page 5 was not updated (check faculty SIF is enabled for this semester).',
+            )
     q = request.POST.get('next_qs') or ''
     return _redirect_risk_student_info_after_save(kind, q, is_admin=True, dual=from_dual)
 

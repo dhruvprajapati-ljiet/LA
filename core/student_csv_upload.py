@@ -64,8 +64,8 @@ def resolve_faculty_mentor(
 
 def _apply_row_to_student(student: Student, row: dict) -> None:
     student.name = row['name']
-    student.enrollment_no = row.get('enrollment_no', '') or ''
-    student.merit_number = row.get('merit_number') or ''
+    student.enrollment_no = normalize_enrollment(row.get('enrollment_no', '') or '')
+    student.merit_number = normalize_enrollment(row.get('merit_number') or '')[:64]
     student.branch = row.get('branch', '') or ''
     # Only change mentor when CSV provided a matched faculty. Blank mentor column
     # must not clear an existing assignment (preserves mentorship + related SIF work).
@@ -149,8 +149,8 @@ def upsert_students_for_batch(
             batch=batch,
             roll_no=roll,
             name=row['name'],
-            enrollment_no=row.get('enrollment_no', '') or '',
-            merit_number=row.get('merit_number') or '',
+            enrollment_no=normalize_enrollment(row.get('enrollment_no', '') or ''),
+            merit_number=normalize_enrollment(row.get('merit_number') or '')[:64],
             branch=row.get('branch', '') or '',
             mentor=row.get('mentor'),
             student_phone_number=row.get('student_phone_number', '') or '',
