@@ -173,6 +173,11 @@ urlpatterns = [
         views.admin_sif_students_erp_excel,
         name='admin_sif_students_erp_excel',
     ),
+    path(
+        'admin/sif-students/export-pagewise-excel/',
+        views.admin_sif_students_pagewise_excel,
+        name='admin_sif_students_pagewise_excel',
+    ),
     path('admin/sif-lock-settings/', views.admin_sif_lock_settings, name='admin_sif_lock_settings'),
     path(
         'admin/sif-data-management-password/',
@@ -957,6 +962,11 @@ urlpatterns = [
         'faculty/mentorship/sif/export-erp-excel/',
         views.faculty_sif_students_erp_excel,
         name='faculty_sif_students_erp_excel',
+    ),
+    path(
+        'faculty/mentorship/sif/export-pagewise-excel/',
+        views.faculty_sif_students_pagewise_excel,
+        name='faculty_sif_students_pagewise_excel',
     ),
     path(
         'faculty/mentorship/sif/import-personal/',

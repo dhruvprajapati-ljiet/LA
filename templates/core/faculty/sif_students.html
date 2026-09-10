@@ -191,6 +191,13 @@ body.sif-list-layout--table .sif-layout-table-wrap { display: block; }
                    data-report-export-detail="Preparing ERP export for your mentees. Please keep this tab open until the download starts.">
                     <i class="fas fa-file-excel me-1"></i>ERP Excel
                 </a>
+                <a href="{% url 'core:faculty_sif_students_pagewise_excel' %}?{{ request.GET.urlencode }}"
+                   class="btn btn-warning btn-sm report-export-busy"
+                   title="One sheet per SIF page from page 5 onward for your mentees."
+                   data-report-export-title="Building page-wise SIF Excel…"
+                   data-report-export-detail="Creating one colorful sheet per SIF page (skipping pages 1–4). Keep this tab open until download starts.">
+                    <i class="fas fa-layer-group me-1"></i>Page-wise SIF report
+                </a>
                 <a href="{% url 'core:faculty_sif_students_export_csv' %}?{{ request.GET.urlencode }}" class="btn btn-outline-primary btn-sm">
                     <i class="fas fa-file-csv me-1"></i>Export CSV
                 </a>

@@ -19643,6 +19643,37 @@ def faculty_sif_students_erp_excel(request):
 
 
 @login_required
+def faculty_sif_students_pagewise_excel(request):
+    """Multi-sheet Excel: portal SIF pages 5+ for this mentor's filtered mentees."""
+    ctx = _faculty_sif_excel_context(request)
+    if not isinstance(ctx, tuple):
+        return ctx
+    faculty, dept, students = ctx
+
+    from core.sif_pagewise_excel_export import (
+        pagewise_sif_excel_bytes,
+        pagewise_sif_export_cache_stamp,
+        pagewise_section_keys,
+    )
+
+    student_ids = [s.id for s in students]
+    stamp = pagewise_sif_export_cache_stamp(student_ids, pagewise_section_keys())
+    filter_suffix = _faculty_sif_excel_filter_suffix(request)
+    cache_key = (
+        f'fac_sif_pagewise:v1:f:{faculty.id}:d:{dept.id}:{filter_suffix}:'
+        f'n:{len(student_ids)}:ts:{stamp}'
+    )
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        data = pagewise_sif_excel_bytes(students)
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
+    filename = f'SIF_Mentorship_Pagewise_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    return _admin_sif_excel_http_response(data, filename)
+
+
+@login_required
 def faculty_sif_import_personal_excel(request):
     """
     Upload D2D-style Excel (Personal Info pages 1–4). Match mentees by enrollment number only;
@@ -23675,6 +23706,46 @@ def admin_sif_students_erp_excel(request):
     else:
         data = bytes(data)
     filename = f'SIF_ERP_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
+    return _admin_sif_excel_http_response(data, filename)
+
+
+@login_required
+def admin_sif_students_pagewise_excel(request):
+    """Multi-sheet Excel: portal SIF pages 5+ for filtered mentored students."""
+    if not user_can_admin(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    students = _admin_sif_students_mentored_for_excel(request)
+    if students is None:
+        messages.error(request, 'No department in your admin scope.')
+        return redirect('core:admin_dashboard')
+    if not students:
+        messages.error(
+            request,
+            'No mentored students match current filters. Assign mentors or adjust filters.',
+        )
+        return redirect('core:admin_sif_students')
+
+    from core.sif_pagewise_excel_export import (
+        pagewise_sif_excel_bytes,
+        pagewise_sif_export_cache_stamp,
+        pagewise_section_keys,
+    )
+
+    student_ids = [s.id for s in students]
+    section_keys = pagewise_section_keys()
+    stamp = pagewise_sif_export_cache_stamp(student_ids, section_keys)
+    filter_suffix = _admin_sif_excel_filter_suffix(request)
+    cache_key = (
+        f'admin_sif_pagewise:v1:{request.user.id}:{filter_suffix}:n:{len(student_ids)}:ts:{stamp}'
+    )
+    data = cache.get(cache_key)
+    if not isinstance(data, (bytes, bytearray)):
+        data = pagewise_sif_excel_bytes(students)
+        cache.set(cache_key, bytes(data), timeout=900)
+    else:
+        data = bytes(data)
+    filename = f'SIF_Pagewise_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx'
     return _admin_sif_excel_http_response(data, filename)
 
 

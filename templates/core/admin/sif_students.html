@@ -33,6 +33,13 @@
            data-report-export-detail="Preparing ERP export for mentored students. Please keep this tab open until the download starts.">
             <i class="fas fa-file-excel me-1"></i>ERP Excel
         </a>
+        <a href="{% url 'core:admin_sif_students_pagewise_excel' %}{% if sif_excel_query %}?{{ sif_excel_query }}{% endif %}"
+           class="btn btn-warning btn-sm fw-semibold report-export-busy"
+           title="One sheet per SIF page from page 5 onward (mentor, marksheets, phone calls, etc.) for filtered mentored students."
+           data-report-export-title="Building page-wise SIF Excel…"
+           data-report-export-detail="Creating one colorful sheet per SIF page (skipping pages 1–4). This can take a minute for large filters — keep this tab open.">
+            <i class="fas fa-layer-group me-1"></i>Page-wise SIF report
+        </a>
         <a href="{% url 'core:admin_sif_bulk_import' %}" class="btn btn-outline-light btn-sm fw-semibold">Bulk import</a>
         <a href="{% url 'core:admin_dashboard' %}" class="btn btn-light btn-sm fw-semibold">Dashboard</a>
     </div>
