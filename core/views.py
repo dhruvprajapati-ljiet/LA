@@ -89,6 +89,8 @@ from core.credential_email import (
     resolve_faculty_credential_email,
 )
 from core.faculty_scope import (
+    faculties_are_portal_equivalent,
+    faculty_equivalent_id_set,
     faculty_has_department_access,
     faculty_ids_equivalent_for_portal,
     faculty_queryset_for_department_listing,
@@ -14698,9 +14700,12 @@ def _build_faculty_combine_dr_cache_instance(dept, att, cancelled):
     if (att.date, att.batch_id, slot) in cancelled:
         return None
     rf, rs = get_faculty_subject_for_slot(att.date, att.batch, slot)
-    fac_ids = faculty_ids_equivalent_for_portal(att.faculty)
-    if not rf or not rs or rf.id not in fac_ids:
+    if not rf or not rs:
         return None
+    # Equivalence is not always symmetric across duplicate Faculty profiles — use intersection.
+    if not faculties_are_portal_equivalent(att.faculty, rf):
+        return None
+    fac_ids = faculty_equivalent_id_set(att.faculty) | faculty_equivalent_id_set(rf)
     g = _linked_extra_group_batch_ids(dept, att.date, att.batch, slot)
     if g and att.batch_id != min(g):
         return None
@@ -14735,7 +14740,7 @@ def _build_faculty_combine_dr_cache_instance(dept, att, cancelled):
             )
         now = timezone.now()
         return FacultyCombineDrCache(
-            faculty_id=att.faculty_id,
+            faculty_id=rf.id,
             date=att.date,
             batch_id=min(g),
             lecture_slot=slot,
@@ -14772,7 +14777,7 @@ def _build_faculty_combine_dr_cache_instance(dept, att, cancelled):
         )
     now = timezone.now()
     return FacultyCombineDrCache(
-        faculty_id=att.faculty_id,
+        faculty_id=rf.id,
         date=att.date,
         batch_id=att.batch_id,
         lecture_slot=slot,
@@ -14786,37 +14791,44 @@ def _build_faculty_combine_dr_cache_instance(dept, att, cancelled):
 def sync_faculty_combine_cache_for_attendance(dept, faculty, day, batch, lecture_slot):
     """Align FacultyCombineDrCache with saved attendance (DR weekly combine rules)."""
     slot = (lecture_slot or '').strip()
-    fac_ids = list(faculty_ids_equivalent_for_portal(faculty) or [])
-    if faculty and faculty.pk not in fac_ids:
-        fac_ids.append(faculty.pk)
+    fac_ids = list(faculty_equivalent_id_set(faculty))
     if not fac_ids:
         return
     g = _linked_extra_group_batch_ids(dept, day, batch, slot)
-    # Clear all portal-equivalent faculty rows — otherwise delete misses the existing
-    # cache key and bulk_create raises UNIQUE constraint on (faculty, date, batch, slot).
-    if g:
-        FacultyCombineDrCache.objects.filter(
-            faculty_id__in=fac_ids, date=day, batch_id__in=g, lecture_slot=slot
-        ).delete()
-    else:
-        FacultyCombineDrCache.objects.filter(
-            faculty_id__in=fac_ids, date=day, batch=batch, lecture_slot=slot,
-        ).delete()
     cancelled = get_cancelled_lectures_set(dept)
     if g:
         if any((day, bid, slot) in cancelled for bid in g):
+            FacultyCombineDrCache.objects.filter(
+                faculty_id__in=fac_ids, date=day, batch_id__in=g, lecture_slot=slot
+            ).delete()
             return
     elif (day, batch.id, slot) in cancelled:
+        FacultyCombineDrCache.objects.filter(
+            faculty_id__in=fac_ids, date=day, batch=batch, lecture_slot=slot,
+        ).delete()
         return
     canon_batch = Batch.objects.filter(pk=min(g), department=dept).first() if g else batch
     if not canon_batch:
         return
     rf, rs = get_faculty_subject_for_slot(day, canon_batch, slot)
-    if not rf or not rs or rf.id not in fac_ids:
+    if not rf or not rs:
         return
+    if not faculties_are_portal_equivalent(faculty, rf):
+        return
+    clear_ids = list(faculty_equivalent_id_set(faculty) | faculty_equivalent_id_set(rf))
+    # Clear all portal-equivalent faculty rows — otherwise delete misses the existing
+    # cache key and bulk_create raises UNIQUE constraint on (faculty, date, batch, slot).
+    if g:
+        FacultyCombineDrCache.objects.filter(
+            faculty_id__in=clear_ids, date=day, batch_id__in=g, lecture_slot=slot
+        ).delete()
+    else:
+        FacultyCombineDrCache.objects.filter(
+            faculty_id__in=clear_ids, date=day, batch=batch, lecture_slot=slot,
+        ).delete()
     att = (
         FacultyAttendance.objects.filter(
-            date=day, batch=canon_batch, lecture_slot=slot, faculty_id__in=fac_ids
+            date=day, batch=canon_batch, lecture_slot=slot, faculty_id__in=clear_ids
         )
         .order_by('-updated_at', '-pk')
         .first()

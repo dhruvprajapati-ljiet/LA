@@ -170,6 +170,29 @@ def faculty_ids_equivalent_for_portal(portal_faculty) -> set[int]:
     return ids
 
 
+def faculty_equivalent_id_set(faculty) -> set[int]:
+    """Portal equivalents plus the faculty's own PK (never empty when faculty is set)."""
+    if not faculty:
+        return set()
+    ids = set(faculty_ids_equivalent_for_portal(faculty) or [])
+    ids.add(faculty.pk)
+    return ids
+
+
+def faculties_are_portal_equivalent(fac_a, fac_b) -> bool:
+    """
+    True if two Faculty rows are the same person.
+
+    ``faculty_ids_equivalent_for_portal`` is not always symmetric across duplicate
+    profiles (e.g. SY_4 stub vs SY_1 ODD root), so callers must use intersection.
+    """
+    if not fac_a or not fac_b:
+        return False
+    if fac_a.pk == fac_b.pk:
+        return True
+    return bool(faculty_equivalent_id_set(fac_a) & faculty_equivalent_id_set(fac_b))
+
+
 def _faculty_portal_department_ids(faculty) -> set[int]:
     from core.models import Faculty, FacultyDepartmentMembership
 
