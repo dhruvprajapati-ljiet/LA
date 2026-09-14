@@ -5672,6 +5672,36 @@ def _dr_lec_no_from_label(lec_label):
 DR_FIXED_LECTURE_ROWS = 5
 
 
+def _dr_representative_faculty_for_department(faculty, dept):
+    """
+    One Faculty row for DR grouping among portal-linked duplicates.
+
+    Extra lectures / attendance are sometimes saved on a stub profile (full_name == short_name)
+    while timetable rows use the department profile with the real name — without this, daily DR
+    shows two blocks (e.g. \"Zalak Patel\" + \"ZPP\") for the same person.
+    """
+    if not faculty:
+        return faculty
+    eq = faculty_equivalent_id_set(faculty)
+    if len(eq) <= 1:
+        return faculty
+    candidates = list(Faculty.objects.filter(pk__in=eq))
+    if not candidates:
+        return faculty
+    dept_id = getattr(dept, 'id', None)
+
+    def sort_key(f):
+        name = (f.full_name or '').strip()
+        sn = (f.short_name or '').strip()
+        name_u = name.upper()
+        sn_u = sn.upper()
+        name_is_code = (not name) or name_u == sn_u or name_u.replace(' ', '') == sn_u
+        in_dept = 0 if (dept_id and f.department_id == dept_id) else 1
+        return (in_dept, 1 if name_is_code else 0, -len(name), f.pk)
+
+    return min(candidates, key=sort_key)
+
+
 def _dr_vacated_timetable_lec_nums_by_faculty(dept, d, pref):
     """Faculty ids whose timetable slot in this dept/date is taught elsewhere (adjustment or guest-merge)."""
     from collections import defaultdict
@@ -6096,6 +6126,7 @@ def _dr_collect_rows_for_date(dept, d):
             fac, subj = _dr_get_faculty_subject_slot_prefetch(d, batch, ts, pref)
             if not fac or not subj:
                 continue
+            fac = _dr_representative_faculty_for_department(fac, dept)
             lec_label = labels.get(ts) or _lecture_label_for_slot(dept, batch, d, ts)
             lec_no = _dr_lec_no_from_label(lec_label)
             is_extra = (batch.id, ts) in pref['extra_by_batch_ts']
@@ -6227,20 +6258,28 @@ def _dr_collect_rows_for_date(dept, d):
                 })
     # Every department faculty appears on the DR, even with zero teaching rows that day
     # (e.g. timetable slot adjusted away and no other classes).
-    fac_ids_present = {r['faculty'].id for r in rows if r.get('faculty')}
+    covered_fac_ids: set[int] = set()
+    for r in rows:
+        fac_row = r.get('faculty')
+        if fac_row:
+            covered_fac_ids |= faculty_equivalent_id_set(fac_row)
     for fac in Faculty.objects.filter(department=dept).order_by('full_name', 'pk'):
-        if fac.id in fac_ids_present:
+        if fac.id in covered_fac_ids:
             continue
+        rep = _dr_representative_faculty_for_department(fac, dept)
+        if rep.id in covered_fac_ids:
+            continue
+        covered_fac_ids |= faculty_equivalent_id_set(fac)
         for i in range(1, DR_FIXED_LECTURE_ROWS + 1):
             rows.append({
-                'faculty': fac,
-                'assigned_faculty': fac,
+                'faculty': rep,
+                'assigned_faculty': rep,
                 'batch': None,
                 'subject': None,
                 'lec_no': i,
                 'dr_timetable_lec_no': i,
                 'lec_label': f'Lec {i}',
-                'initials': fac.short_name,
+                'initials': rep.short_name,
                 'course': '',
                 'dept': dept_label,
                 'sem': sem,
@@ -14705,6 +14744,7 @@ def _build_faculty_combine_dr_cache_instance(dept, att, cancelled):
     # Equivalence is not always symmetric across duplicate Faculty profiles — use intersection.
     if not faculties_are_portal_equivalent(att.faculty, rf):
         return None
+    rf = _dr_representative_faculty_for_department(rf, dept)
     fac_ids = faculty_equivalent_id_set(att.faculty) | faculty_equivalent_id_set(rf)
     g = _linked_extra_group_batch_ids(dept, att.date, att.batch, slot)
     if g and att.batch_id != min(g):
