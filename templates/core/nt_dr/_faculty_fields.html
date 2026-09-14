@@ -72,7 +72,7 @@
 
     <div class="nt-card sec-follow">
         <div class="nt-head">
-            <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / Poor result / any other reason</span>
+            <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / any other reason</span>
             <span class="nt-credit-pill">Credit <span data-cr="followup">{{ bd.followup|creditformat }}</span></span>
         </div>
         <div class="nt-body">
@@ -101,6 +101,37 @@
                 <div class="col-md-3 col-sm-6">
                     <label class="form-label nt">No. of SMS sent</label>
                     <input type="number" min="0" name="fu_sms_count" class="form-control nt-in" value="{{ entry.fu_sms_count|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">÷ 60 for credit</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-follow">
+        <div class="nt-head">
+            <span><i class="fas fa-phone-volume me-2"></i>Follow up — Poor result / any other reason</span>
+            <span class="nt-credit-pill">Credit <span data-cr="followup_pr">{{ bd.followup_pr|creditformat }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule">Same as less attendance: Received ÷ 20 · Not received ÷ 100 · SMS ÷ 60.</p>
+            <div class="row g-3">
+                <div class="col-md-12">
+                    <label class="form-label nt">Phone call description</label>
+                    <input type="text" name="fu_pr_description" class="form-control" value="{{ entry.fu_pr_description|default:'' }}" placeholder="Poor result phone-call notes…">
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">Received phone call (Poor result)</label>
+                    <input type="number" min="0" name="fu_pr_received" class="form-control nt-in" value="{{ entry.fu_pr_received|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">÷ 20 for credit</div>
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">Not received phone call (Poor result)</label>
+                    <input type="number" min="0" name="fu_pr_not_received" class="form-control nt-in" value="{{ entry.fu_pr_not_received|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">÷ 100 for credit</div>
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">No. of SMS done (Poor result)</label>
+                    <input type="number" min="0" name="fu_pr_sms_count" class="form-control nt-in" value="{{ entry.fu_pr_sms_count|default:0 }}" placeholder="0">
                     <div class="small text-muted mt-1">÷ 60 for credit</div>
                 </div>
             </div>

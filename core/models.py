@@ -2647,6 +2647,21 @@ class NonTeachingDrEntry(models.Model):
     fu_other_not_received = models.PositiveIntegerField(default=0)
     fu_sms_count = models.PositiveIntegerField(default=0)
 
+    # Follow up — Poor result (same credit rules as less-attendance calls)
+    fu_pr_description = models.TextField(blank=True, default='')
+    fu_pr_received = models.PositiveIntegerField(
+        default=0,
+        help_text='No. of phone calls (Poor Result) — received; credit = count ÷ 20.',
+    )
+    fu_pr_not_received = models.PositiveIntegerField(
+        default=0,
+        help_text='No. of phone calls (Poor Result) — not received; credit = count ÷ 100.',
+    )
+    fu_pr_sms_count = models.PositiveIntegerField(
+        default=0,
+        help_text='No. of SMS done (Poor Result); credit = count ÷ 60.',
+    )
+
     sif_counseling_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
     sif_hardcopy_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
     sif_softcopy_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)

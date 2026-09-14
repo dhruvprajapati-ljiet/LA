@@ -6259,6 +6259,7 @@ def _dr_collect_rows_for_date(dept, d):
     rows.sort(
         key=lambda r: (
             r['faculty'].full_name.lower(),
+            r['faculty'].id,
             int(r.get('dr_timetable_lec_no') or r.get('lec_no') or 0) or 999,
             1 if r.get('is_merged_lecture') else 0,
             (r['batch'].name if r.get('batch') else ''),
@@ -6268,10 +6269,10 @@ def _dr_collect_rows_for_date(dept, d):
 
 
 def _dr_doubt_timing_and_hours_for_day(dept, d, faculty):
-    """HOD-accepted doubt sessions for this department/date (portal faculty equivalents)."""
+    """HOD-accepted doubt sessions for this department/date (portal / same-short-name IDs)."""
     if not dept or not faculty or not d:
         return {'timing': '', 'hours': 0.0}
-    fac_ids = list(faculty_ids_equivalent_for_portal(faculty))
+    fac_ids = _dr_faculty_pks_merged_in_scope(faculty, {dept.id})
     if not fac_ids:
         fac_ids = [faculty.pk]
     qs = (
@@ -6327,7 +6328,7 @@ def _dr_doubt_hours_for_faculty_on_dates(dept, faculty, dates):
     """Sum nominal DS hours (HOD-accepted) for faculty across dates."""
     if not dept or not faculty or not dates:
         return 0.0
-    fac_ids = list(faculty_ids_equivalent_for_portal(faculty))
+    fac_ids = _dr_faculty_pks_merged_in_scope(faculty, {dept.id})
     if not fac_ids:
         fac_ids = [faculty.pk]
     s = 0.0
@@ -6414,10 +6415,10 @@ def _dr_doubt_hours_for_faculty_group_prefetched(drs, faculty_id_set: set[int], 
 
 
 def _dr_project_timing_and_hours_for_day(dept, d, faculty):
-    """HOD-accepted project sessions for this department/date (portal faculty equivalents)."""
+    """HOD-accepted project sessions for this department/date (portal / same-short-name IDs)."""
     if not dept or not faculty or not d:
         return {'timing': '', 'hours': 0.0}
-    fac_ids = list(faculty_ids_equivalent_for_portal(faculty))
+    fac_ids = _dr_faculty_pks_merged_in_scope(faculty, {dept.id})
     if not fac_ids:
         fac_ids = [faculty.pk]
     qs = (
@@ -6443,7 +6444,7 @@ def _dr_project_hours_for_faculty_on_dates(dept, faculty, dates):
     """Sum project hours (HOD-accepted) for faculty across dates."""
     if not dept or not faculty or not dates:
         return 0.0
-    fac_ids = list(faculty_ids_equivalent_for_portal(faculty))
+    fac_ids = _dr_faculty_pks_merged_in_scope(faculty, {dept.id})
     if not fac_ids:
         fac_ids = [faculty.pk]
     s = 0.0
@@ -6677,17 +6678,32 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
     )
     support_ids = sorted(doubt_ids | project_ids)
     if support_ids:
+        # Only add a Lec 1–5 block when this person is not already on the sheet
+        # (portal-linked / same short-name IDs count as the same faculty).
+        # Otherwise doubt/project fills cols N–Q on the existing name block.
         sem = _dr_semester_for_department(dept)
         dept_label = (dept.name or '')[:80]
-        existing_faculty_ids = {r['faculty'].id for r in rows if r.get('faculty')}
-        missing_support_ids = [fid for fid in support_ids if fid not in existing_faculty_ids]
-        fac_map = Faculty.objects.in_bulk(missing_support_ids)
+        scope_ids = {dept.id}
+        existing_faculty_ids: set[int] = set()
+        for r in rows:
+            fac_row = r.get('faculty')
+            if fac_row:
+                existing_faculty_ids.update(_dr_faculty_pks_merged_in_scope(fac_row, scope_ids))
+        missing_support_ids = []
+        support_fac_map = Faculty.objects.in_bulk(list(support_ids))
+        for fid in support_ids:
+            if fid in existing_faculty_ids:
+                continue
+            fac = support_fac_map.get(fid)
+            if fac and (set(_dr_faculty_pks_merged_in_scope(fac, scope_ids)) & existing_faculty_ids):
+                continue
+            missing_support_ids.append(fid)
         support_only_rows = []
         for fid in missing_support_ids:
-            fac = fac_map.get(fid)
+            fac = support_fac_map.get(fid)
             if not fac:
                 continue
-            for i in range(1, 6):
+            for i in range(1, DR_FIXED_LECTURE_ROWS + 1):
                 support_only_rows.append({
                     'faculty': fac,
                     'batch': None,
@@ -6762,9 +6778,11 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
         _dr_auto_fit_header_row_height(ws, hdr_row)
         return
 
+    # faculty.id before lec so groupby(id) stays contiguous (same-name alternate PKs).
     rows.sort(
         key=lambda r: (
             r['faculty'].full_name.lower(),
+            r['faculty'].id,
             int(r.get('dr_timetable_lec_no') or r.get('lec_no') or 0) or 999,
             1 if r.get('is_merged_lecture') else 0,
             (r['batch'].name if r.get('batch') else ''),
@@ -7336,11 +7354,32 @@ def _dr_write_combine_sheet(
         _dr_auto_fit_header_row_height(ws, hdr_row)
         return
 
+    # Teaching keys already on the sheet cover portal-linked / same-short-name IDs.
+    # Only add a separate combine row for doubt/project-only faculty with no teaching block.
+    scope_ids = {dept.id}
+    teaching_fac_ids = set(k[0] for k in keys_sorted)
+    covered_fac_ids: set[int] = set()
+    for fid in teaching_fac_ids:
+        fac_cov = fac_objs.get(fid)
+        if fac_cov:
+            covered_fac_ids.update(_dr_faculty_pks_merged_in_scope(fac_cov, scope_ids))
+        else:
+            covered_fac_ids.add(fid)
+    extra_support_ids: set[int] = set()
+    for fid in set(doubt_fac_ids) | set(project_fac_ids):
+        if fid in covered_fac_ids:
+            continue
+        fac_sup = fac_objs.get(fid)
+        if fac_sup and (set(_dr_faculty_pks_merged_in_scope(fac_sup, scope_ids)) & covered_fac_ids):
+            continue
+        extra_support_ids.add(fid)
+
     fac_ids_order = sorted(
-        set(k[0] for k in keys_sorted) | set(doubt_fac_ids) | set(project_fac_ids),
+        teaching_fac_ids | extra_support_ids,
         key=lambda fid: (
             fac_objs[fid].full_name.lower() if fid in fac_objs else '',
             (fac_objs[fid].short_name or '') if fid in fac_objs else '',
+            fid,
         ),
     )
 

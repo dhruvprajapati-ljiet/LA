@@ -56,6 +56,9 @@ FACULTY_INT_FIELDS = (
     'fu_other_received',
     'fu_other_not_received',
     'fu_sms_count',
+    'fu_pr_received',
+    'fu_pr_not_received',
+    'fu_pr_sms_count',
     'eos_indiv_projects_count',
     'eos_group_projects_count',
     'eos_gtu_marks_count',
@@ -86,6 +89,7 @@ FACULTY_TEXT_FIELDS = (
     'pi_student_names',
     'pi_contacts',
     'home_visit_details',
+    'fu_pr_description',
     'ewh_description',
     'aoa_defined_desc',
     'aoa_undefined_desc',
@@ -695,7 +699,7 @@ def _detail_sections_for_row(
     )
 
     add_section(
-        'Follow up (less attendance / Poor result / any other / SMS)',
+        'Follow up (less attendance / any other / SMS)',
         bd.get('followup'),
         [
             ('Less attendance · received calls', get('fu_la_received', 0), ''),
@@ -703,6 +707,18 @@ def _detail_sections_for_row(
             ('Any other reason · received', get('fu_other_received', 0), ''),
             ('Any other reason · not received', get('fu_other_not_received', 0), ''),
             ('No. of SMS sent', get('fu_sms_count', 0), bd.get('sms')),
+        ],
+        'follow',
+    )
+
+    add_section(
+        'Follow up (Poor result / any other reason)',
+        bd.get('followup_pr'),
+        [
+            ('Phone call description (Poor result)', get('fu_pr_description'), ''),
+            ('No. of phone calls received (Poor result)', get('fu_pr_received', 0), bd.get('pr_recv')),
+            ('No. of phone calls not received (Poor result)', get('fu_pr_not_received', 0), bd.get('pr_not')),
+            ('No. of SMS done (Poor result)', get('fu_pr_sms_count', 0), bd.get('pr_sms')),
         ],
         'follow',
     )

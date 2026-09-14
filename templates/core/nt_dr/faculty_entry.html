@@ -148,7 +148,7 @@
 
     <div class="nt-card sec-follow">
         <div class="nt-head">
-            <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / Poor result / any other reason</span>
+            <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / any other reason</span>
             <span class="nt-credit-pill">Credit <span data-cr="followup">{{ bd.followup|creditformat }}</span></span>
         </div>
         <div class="nt-body">
@@ -173,6 +173,34 @@
                 <div class="col-md-3">
                     <label class="form-label nt">No. of SMS sent</label>
                     <input type="number" min="0" name="fu_sms_count" class="form-control nt-in" value="{{ entry.fu_sms_count|default:0 }}">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="nt-card sec-follow">
+        <div class="nt-head">
+            <span><i class="fas fa-phone-volume me-2"></i>Follow up — Poor result / any other reason</span>
+            <span class="nt-credit-pill">Credit <span data-cr="followup_pr">{{ bd.followup_pr|creditformat }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule mb-3">Same as less attendance: Received ÷ 20 · Not received ÷ 100 · SMS ÷ 60.</p>
+            <div class="row g-3">
+                <div class="col-md-12">
+                    <label class="form-label nt">Phone call description</label>
+                    <input type="text" name="fu_pr_description" class="form-control" value="{{ entry.fu_pr_description|default:'' }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label nt">Received phone call (Poor result)</label>
+                    <input type="number" min="0" name="fu_pr_received" class="form-control nt-in" value="{{ entry.fu_pr_received|default:0 }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label nt">Not received phone call (Poor result)</label>
+                    <input type="number" min="0" name="fu_pr_not_received" class="form-control nt-in" value="{{ entry.fu_pr_not_received|default:0 }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label nt">No. of SMS done (Poor result)</label>
+                    <input type="number" min="0" name="fu_pr_sms_count" class="form-control nt-in" value="{{ entry.fu_pr_sms_count|default:0 }}">
                 </div>
             </div>
         </div>
@@ -354,6 +382,7 @@
     var recv=n('fu_la_received')+n('fu_other_received');
     var nrecv=n('fu_la_not_received')+n('fu_other_not_received');
     var follow=round(recv/20 + nrecv/100 + n('fu_sms_count')/60);
+    var followPr=round(n('fu_pr_received')/20 + n('fu_pr_not_received')/100 + n('fu_pr_sms_count')/60);
     var sif=round(n('sif_counseling_credit') + n('sif_hardcopy_credit') + n('sif_softcopy_credit'));
     var ewh=round(n('ewh_hours')/5);
     var aoa=round(n('aoa_defined_credit') + n('aoa_undefined_hours')/3);
@@ -364,10 +393,10 @@
     var eosDailyReport=round((n('eos_daily_absent_report_days')*10/60)/3);
     var eos=round(n('eos_indiv_projects_count')*0.025 + n('eos_group_projects_count')*0.025 + eosSoft + eosDaily + eosWeekly + eosDailyReport + n('eos_phd_btech_credit'));
     var onceSem=round(bos+eos);
-    var fac=round(load+home+ptm+follow+sif+ewh+aoa+onceSem);
+    var fac=round(load+home+ptm+follow+followPr+sif+ewh+aoa+onceSem);
     var hod={{ bd.hod_credit|default:0 }};
     var total=round(fac+hod);
-    set('load',load); set('parent',round(home+ptm)); set('followup',follow); set('sif',sif); set('ewh',ewh); set('aoa',aoa); set('once_sem',onceSem); set('hod',hod);
+    set('load',load); set('parent',round(home+ptm)); set('followup',follow); set('followup_pr',followPr); set('sif',sif); set('ewh',ewh); set('aoa',aoa); set('once_sem',onceSem); set('hod',hod);
     var t=document.getElementById('totalNt'); if(t) t.textContent=total.toFixed(4);
     var f=document.getElementById('facNt'); if(f) f.textContent=fac.toFixed(4);
     var h=document.getElementById('hodNt'); if(h) h.textContent=hod.toFixed(4);

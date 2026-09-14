@@ -52,6 +52,7 @@
             <span class="nt-chip nt-chip-load{% if row.bd.load %} is-on{% endif %}">Load <b>{{ row.bd.load|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-parent{% if row.bd.parent %} is-on{% endif %}">Parent <b>{{ row.bd.parent|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-follow{% if row.bd.followup %} is-on{% endif %}">Follow up <b>{{ row.bd.followup|default:0|creditformat }}</b></span>
+            <span class="nt-chip nt-chip-follow{% if row.bd.followup_pr %} is-on{% endif %}">Poor result FU <b>{{ row.bd.followup_pr|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-sif{% if row.bd.sif %} is-on{% endif %}">SIF <b>{{ row.bd.sif|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-ewh{% if row.bd.ewh %} is-on{% endif %}">Extra hrs <b>{{ row.bd.ewh|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-aoa{% if row.bd.aoa %} is-on{% endif %}">Other act. <b>{{ row.bd.aoa|default:0|creditformat }}</b></span>

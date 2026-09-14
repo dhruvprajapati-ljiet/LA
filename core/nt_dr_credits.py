@@ -133,6 +133,10 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
     calls_recv = _q(D(recv) / D('20'))
     calls_not = _q(D(nrecv) / D('100'))
     sms = _q(D(_i(data.get('fu_sms_count'))) / D('60'))
+    pr_recv = _q(D(_i(data.get('fu_pr_received'))) / D('20'))
+    pr_not = _q(D(_i(data.get('fu_pr_not_received'))) / D('100'))
+    pr_sms = _q(D(_i(data.get('fu_pr_sms_count'))) / D('60'))
+    followup_pr = _q(pr_recv + pr_not + pr_sms)
     counsel = _q(_d(data.get('sif_counseling_credit')))
     hard = _q(_d(data.get('sif_hardcopy_credit')))
     soft = _q(_d(data.get('sif_softcopy_credit')))
@@ -151,13 +155,13 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
         eos_indiv + eos_group + eos_softcopy + eos_daily_absent + eos_weekly_att + eos_daily_report + eos_phd
     )
 
+    followup = _q(calls_recv + calls_not + sms)
     faculty_credit = _q(
         load
         + home
         + ptm
-        + calls_recv
-        + calls_not
-        + sms
+        + followup
+        + followup_pr
         + counsel
         + hard
         + soft
@@ -185,6 +189,9 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
         'calls_recv': calls_recv,
         'calls_not': calls_not,
         'sms': sms,
+        'pr_recv': pr_recv,
+        'pr_not': pr_not,
+        'pr_sms': pr_sms,
         'counsel': counsel,
         'hard': hard,
         'soft': soft,
@@ -200,7 +207,8 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
         'eos_phd': eos_phd,
         'eos': eos,
         'once_sem': _q(bos + eos),
-        'followup': _q(calls_recv + calls_not + sms),
+        'followup': followup,
+        'followup_pr': followup_pr,
         'sif': _q(counsel + hard + soft),
         'parent': _q(home + ptm),
         'faculty_credit': faculty_credit,
@@ -222,6 +230,9 @@ def values_from_entry(entry) -> dict[str, Any]:
         'fu_other_received',
         'fu_other_not_received',
         'fu_sms_count',
+        'fu_pr_received',
+        'fu_pr_not_received',
+        'fu_pr_sms_count',
         'sif_counseling_credit',
         'sif_hardcopy_credit',
         'sif_softcopy_credit',
