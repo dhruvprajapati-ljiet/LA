@@ -13,6 +13,7 @@ from openpyxl.utils import get_column_letter
 from types import SimpleNamespace
 
 from core.nt_dr_credits import RULES, breakdown_from_values, hod_attributed_minus, values_from_entry
+from core.nt_dr_extra_activity import lines_summary_text, normalize_lines, total_extra_activity_credit
 from core.nt_dr_faculty import (
     dedupe_faculties_by_short_name,
     faculty_ids_by_short_name,
@@ -158,9 +159,10 @@ def _write_rules_sheet(wb: Workbook):
 # 33 EWH desc, 34 EWH hrs, 35 EWH credit,
 # 36 AOA defined desc, 37 AOA defined cr, 38 AOA undef desc, 39 AOA undef hrs, 40 AOA credit,
 # 41–56 Once in semester NT DR (BOS + EOS incl. weekly att. & daily absent report),
-# 57 Leave count, 58 Leave description, 59 Leave credit, 60–72 HOD …, 73 Total NT, 74 Initials
+# 57 Leave count, 58 Leave description, 59 Leave credit, 60–72 HOD …,
+# 73 Extra Activity details, 74 Extra Activity credit, 75 Total NT, 76 Initials
 
-NCOLS = 74
+NCOLS = 76
 
 HEADERS_ROW3 = [
     (1, 1, 'Sr', 'fac'),
@@ -171,11 +173,12 @@ HEADERS_ROW3 = [
     (17, 22, 'Follow up (less attendance / any other / SMS)', 'follow'),
     (23, 27, 'Follow up (Poor result)', 'follow'),
     (28, 32, 'SIF credit', 'sif'),
-    (33, 35, 'Extra working hours', 'ewh'),
+    (33, 35, 'Stay back hours', 'ewh'),
     (36, 40, 'Any other activity', 'aoa'),
     (41, 56, 'Once in semester NT DR', 'once_sem'),
     (57, 72, 'HOD section', 'hod'),
-    (73, 74, 'Summary', 'total'),
+    (73, 74, 'Extra Activity NT DR', 'extra_act'),
+    (75, 76, 'Summary', 'total'),
 ]
 
 SUB_HEADERS = [
@@ -211,9 +214,9 @@ SUB_HEADERS = [
     (30, 'Softcopy SIF\ncredit'),
     (31, ''),
     (32, 'SIF credit'),
-    (33, 'Activity description'),
-    (34, 'Total hours\n(1 = 5 hrs)'),
-    (35, 'Credit'),
+    (33, 'Stay back\ndescription'),
+    (34, 'Stay back hours\n(÷5)'),
+    (35, 'Stay back\ncredit'),
     (36, 'Defined (LJU rules)\ndescription'),
     (37, 'Defined credit'),
     (38, 'Not defined\ndescription'),
@@ -251,8 +254,10 @@ SUB_HEADERS = [
     (70, 'Other HOD minus'),
     (71, 'Other HOD plus'),
     (72, 'HOD net credit'),
-    (73, 'Total NT credit'),
-    (74, 'Faculty initials'),
+    (73, 'Extra Activity\ndetails'),
+    (74, 'Extra Activity\ncredit'),
+    (75, 'Total NT credit'),
+    (76, 'Faculty initials'),
 ]
 
 COL_WIDTHS = {
@@ -269,12 +274,13 @@ COL_WIDTHS = {
     54: 12, 55: 10, 56: 12,
     57: 10, 58: 16, 59: 10, 60: 16, 61: 12, 62: 16, 63: 10, 64: 12,
     65: 16, 66: 12, 67: 16, 68: 12, 69: 12, 70: 12, 71: 12, 72: 12,
-    73: 14, 74: 12,
+    73: 28, 74: 12, 75: 14, 76: 12,
 }
 
 FILLS['bos'] = PatternFill('solid', fgColor='FDBA74')
 FILLS['eos'] = PatternFill('solid', fgColor='C4B5FD')
 FILLS['once_sem'] = PatternFill('solid', fgColor='C4B5FD')
+FILLS['extra_act'] = PatternFill('solid', fgColor='99F6E4')
 
 SUB_FILL_BY_COL = {}
 for a, b, _t, key in HEADERS_ROW3:
@@ -367,6 +373,10 @@ def merge_nt_dr_entries(tagged_entries: list[tuple]) -> object | None:
                 continue
             parts.append(f'[{dept_name}] {v}' if multi else v)
         setattr(merged, field, '\n'.join(parts))
+    ea_lines = []
+    for e, _ in tagged_entries:
+        ea_lines.extend(normalize_lines(getattr(e, 'extra_activity_lines', None)))
+    merged.extra_activity_lines = ea_lines
     return merged
 
 
@@ -524,12 +534,14 @@ def _write_daily_sheet(
             70: float(entry.hod_other_minus) if entry else 0,
             71: float(entry.hod_other_plus) if entry else 0,
             72: float(bd['hod_credit']),
-            73: float(total_with_hod),
-            74: fac.short_name,
+            73: lines_summary_text(getattr(entry, 'extra_activity_lines', None) if entry else None),
+            74: float(bd.get('extra_activity') or 0),
+            75: float(total_with_hod),
+            76: fac.short_name,
         }
         for c, v in vals.items():
-            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 9, 10, 23, 33, 36, 38, 58, 60, 62, 65, 67) else WRAP)
-            if c in (8, 16, 22, 27, 32, 35, 40, 43, 47, 49, 51, 53, 54, 56, 72, 73):
+            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 9, 10, 23, 33, 36, 38, 58, 60, 62, 65, 67, 73) else WRAP)
+            if c in (8, 16, 22, 27, 32, 35, 40, 43, 47, 49, 51, 53, 54, 56, 72, 74, 75):
                 cell.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
                 cell.number_format = '0.00'
         ws.row_dimensions[r].height = 32
@@ -551,7 +563,8 @@ def _write_daily_sheet(
         37, 39, 40,
         41, 42, 43,
         44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56,
-        59, 61, 63, 64, 66, 68, 70, 71, 72, 73,
+        59, 61, 63, 64, 66, 68, 70, 71, 72,
+        74, 75,
     }
     start_data = 5
     end_data = 4 + len(faculties)
@@ -585,7 +598,7 @@ def _write_compile_sheet(
     faculty_display_names: dict | None = None,
 ):
     """
-    Compile sheet: same column structure as daily sheets (NCOLS=74),
+    Compile sheet: same column structure as daily sheets (NCOLS=76),
     but values are summed / combined across all days in the week.
     Text fields (roll nos, descriptions) are joined with newlines.
     Numeric fields are summed. HOD text fields show the last non-empty value.
@@ -661,6 +674,7 @@ def _write_compile_sheet(
             'hod_leave_taken', 'hod_error_desc', 'hod_delay_desc',
             'hod_comment_desc', 'hod_extra_desc', 'hod_other_hod_initials',
         )}
+        ea_all: list = []
 
         for d in days:
             ent = entries_map.get((fac.pk, d))
@@ -672,11 +686,15 @@ def _write_compile_sheet(
                 v = (getattr(ent, k, '') or '').strip()
                 if v:
                     txt[k].append(v)
+            ea_all.extend(normalize_lines(getattr(ent, 'extra_activity_lines', None)))
 
         def t(k):
             return '\n'.join(txt[k]) if txt[k] else ''
 
-        bd = breakdown_from_values({**{k: agg[k] for k in agg}})
+        bd = breakdown_from_values({
+            **{k: agg[k] for k in agg},
+            'extra_activity_credit': total_extra_activity_credit(ea_all),
+        })
 
         # Attributed HOD plus across the week for this faculty
         week_attr = sum(
@@ -758,13 +776,15 @@ def _write_compile_sheet(
             70: float(agg['hod_other_minus']),
             71: float(agg['hod_other_plus']),
             72: float(bd['hod_credit']),
-            73: float(total_week),
-            74: fac.short_name,
+            73: lines_summary_text(ea_all),
+            74: float(bd.get('extra_activity') or 0),
+            75: float(total_week),
+            76: fac.short_name,
         }
 
         for c, v in vals.items():
-            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 9, 10, 23, 33, 36, 38, 58, 60, 62, 65, 67) else WRAP)
-            if c in (8, 16, 22, 27, 32, 35, 40, 43, 47, 49, 51, 53, 54, 56, 72, 73):
+            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 9, 10, 23, 33, 36, 38, 58, 60, 62, 65, 67, 73) else WRAP)
+            if c in (8, 16, 22, 27, 32, 35, 40, 43, 47, 49, 51, 53, 54, 56, 72, 74, 75):
                 cell.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
                 cell.number_format = '0.00'
         ws.row_dimensions[r].height = 36
@@ -786,7 +806,8 @@ def _write_compile_sheet(
         37, 39, 40,
         41, 42, 43,
         44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56,
-        59, 61, 63, 64, 66, 68, 70, 71, 72, 73,
+        59, 61, 63, 64, 66, 68, 70, 71, 72,
+        74, 75,
     }
     start_data = 5
     end_data = 4 + len(faculties)

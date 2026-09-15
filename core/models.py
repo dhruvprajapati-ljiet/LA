@@ -2728,6 +2728,13 @@ class NonTeachingDrEntry(models.Model):
         help_text='Daily absent report: no. of teaching days (10 min/day; credit = total hours ÷ 3).',
     )
 
+    # Extra Activity NT DR — list of {main_head, sub_head, role, hours/count/direct, credit}
+    extra_activity_lines = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Extra Activity NT DR lines (cascading main/sub/role with fixed Excel credit rules).',
+    )
+
     hod_on_leave = models.BooleanField(default=False)
     hod_leave_count = models.PositiveIntegerField(default=0)
     hod_leave_taken = models.TextField(blank=True, default='', help_text='Description of leave.')

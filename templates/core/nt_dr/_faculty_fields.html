@@ -161,27 +161,6 @@
         </div>
     </div>
 
-    <div class="nt-card sec-ewh">
-        <div class="nt-head">
-            <span><i class="fas fa-clock me-2"></i>Extra working hours</span>
-            <span class="nt-credit-pill">Credit <span data-cr="ewh">{{ bd.ewh|creditformat }}</span></span>
-        </div>
-        <div class="nt-body">
-            <p class="nt-rule">Stayback / working on holiday / leave: 1 credit = 5 hours.</p>
-            <div class="row g-3">
-                <div class="col-md-8">
-                    <label class="form-label nt">Activity description</label>
-                    <input type="text" name="ewh_description" class="form-control" value="{{ entry.ewh_description|default:'' }}" placeholder="e.g. Stayback for project review, holiday work…">
-                </div>
-                <div class="col-md-4 col-sm-6">
-                    <label class="form-label nt">Total hours</label>
-                    <input type="number" step="0.25" min="0" name="ewh_hours" class="form-control nt-in" value="{{ entry.ewh_hours|default:0 }}" placeholder="0">
-                    <div class="small text-muted mt-1">1 cr = 5 hours</div>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <div class="nt-card sec-aoa">
         <div class="nt-head">
             <span><i class="fas fa-layer-group me-2"></i>Any other activity</span>
@@ -213,3 +192,25 @@
     </div>
 
     {% include 'core/nt_dr/_once_semester_fields.inc.html' %}
+    {% include 'core/nt_dr/_extra_activity_fields.inc.html' %}
+
+    <div class="nt-card sec-ewh">
+        <div class="nt-head">
+            <span><i class="fas fa-clock me-2"></i>Stay back hours</span>
+            <span class="nt-credit-pill">Credit <span data-cr="ewh">{{ bd.ewh|creditformat }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule">Stayback / working on holiday / VL / leave / attended event as instructed: credit = hours ÷ 5.</p>
+            <div class="row g-3">
+                <div class="col-md-8">
+                    <label class="form-label nt">Description</label>
+                    <input type="text" name="ewh_description" class="form-control" value="{{ entry.ewh_description|default:'' }}" placeholder="Describe stay back / holiday work / attended event…">
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label nt">Enter hours</label>
+                    <input type="number" step="0.25" min="0" name="ewh_hours" class="form-control nt-in" value="{{ entry.ewh_hours|default:0 }}" placeholder="0">
+                    <div class="small text-muted mt-1">Credit = hours ÷ 5</div>
+                </div>
+            </div>
+        </div>
+    </div>

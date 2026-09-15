@@ -54,9 +54,10 @@
             <span class="nt-chip nt-chip-follow{% if row.bd.followup %} is-on{% endif %}">Follow up <b>{{ row.bd.followup|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-follow{% if row.bd.followup_pr %} is-on{% endif %}">Poor result FU <b>{{ row.bd.followup_pr|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-sif{% if row.bd.sif %} is-on{% endif %}">SIF <b>{{ row.bd.sif|default:0|creditformat }}</b></span>
-            <span class="nt-chip nt-chip-ewh{% if row.bd.ewh %} is-on{% endif %}">Extra hrs <b>{{ row.bd.ewh|default:0|creditformat }}</b></span>
+            <span class="nt-chip nt-chip-ewh{% if row.bd.ewh %} is-on{% endif %}">Stay back <b>{{ row.bd.ewh|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-aoa{% if row.bd.aoa %} is-on{% endif %}">Other act. <b>{{ row.bd.aoa|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-once-sem{% if row.bd.once_sem %} is-on{% endif %}">Once in sem. <b>{{ row.bd.once_sem|default:0|creditformat }}</b></span>
+            <span class="nt-chip nt-chip-extra-act{% if row.bd.extra_activity %} is-on{% endif %}">Extra act. <b>{{ row.bd.extra_activity|default:0|creditformat }}</b></span>
             <span class="nt-chip nt-chip-hod{% if row.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ row.bd.hod_credit|default:0|creditformat }}</b></span>
             {% if row.entry and row.entry.hod_leave_count or row.entry.hod_leave_taken or row.entry.hod_leave_credit %}
             <span class="nt-chip nt-chip-leave is-on">Leave <b>{% if row.entry.hod_leave_count %}{{ row.entry.hod_leave_count }} · {% endif %}{{ row.entry.hod_leave_taken|default:"—" }}{% if row.entry.hod_leave_credit %} ({{ row.entry.hod_leave_credit }}){% endif %}</b></span>

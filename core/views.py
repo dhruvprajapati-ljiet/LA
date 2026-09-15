@@ -1400,6 +1400,7 @@ def lecture_cancellation_delete(request):
 # Shown for extra-lecture flows even when no timetable row uses this slot yet (faculty request + admin Add Extra Lecture).
 _EXTRA_LECTURE_SLOT_OPTIONS_ALWAYS = frozenset(
     {
+        '13:45-14:45',
         '14:45-15:45',
     }
 )
@@ -5301,13 +5302,28 @@ def lecture_adjustment(request):
                     }
                 )
 
-    # Pending for this page's date/batch
+    # Pending for this page's date/batch — show full "original → changes to" description
     pending_for_page = [p for p in pending if p.get('_date') == date_str and str(p.get('_batch_id')) == str(batch_id)] if date_str and batch_id else []
+    day_slot_by_ts = {row['time_slot']: row for row in day_slots}
     for p in pending_for_page:
         new_f = Faculty.objects.filter(pk=p.get('new_faculty_id')).first()
         new_s = Subject.objects.filter(pk=p.get('new_subject_id')).first()
         p['new_faculty_name'] = new_f.short_name if new_f else '—'
         p['new_subject_name'] = new_s.name if new_s else '—'
+        row = day_slot_by_ts.get(p.get('time_slot'))
+        if row:
+            p['lecture_num'] = row.get('lecture_num')
+            # Prefer timetable original (not already-adjusted display) so pending is clear
+            p['original_subject_name'] = row.get('original_subject') or row.get('subject') or '—'
+            p['original_faculty_name'] = row.get('original_faculty') or row.get('faculty') or '—'
+        else:
+            p['lecture_num'] = None
+            p['original_subject_name'] = '—'
+            p['original_faculty_name'] = '—'
+        p['change_summary'] = (
+            f"{p['original_subject_name']} ({p['original_faculty_name']}) "
+            f"→ changes to {p['new_subject_name']} ({p['new_faculty_name']})"
+        )
 
     merge_pending_for_page = (
         [p for p in merge_pending if p.get('_date') == date_str and str(p.get('_host_batch_id')) == str(batch_id)]

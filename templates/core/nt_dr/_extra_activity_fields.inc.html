@@ -1,0 +1,214 @@
+{% load credit_tags %}
+    <div class="nt-card sec-extra-act">
+        <div class="nt-head">
+            <span><i class="fas fa-layer-group me-2"></i>Extra Activity NT DR</span>
+            <span class="nt-credit-pill">Credit <span data-cr="extra_activity">{{ bd.extra_activity|default:0|creditformat }}</span></span>
+        </div>
+        <div class="nt-body">
+            <p class="nt-rule mb-3">Select Main Head → Sub Head → Role. Credits follow fixed portal rules (Hours÷N or count × rate). Choose <strong>Others</strong> to enter a description and direct credit.</p>
+            <input type="hidden" name="extra_activity_lines_json" id="extraActivityLinesJson" value="">
+            <div id="extraActivityRows" class="ea-rows"></div>
+            <button type="button" class="btn btn-outline-primary btn-sm mt-2" id="eaAddRow">
+                <i class="fas fa-plus me-1"></i>Add activity
+            </button>
+        </div>
+    </div>
+
+{{ extra_activity_catalog|json_script:"eaCatalogJson" }}
+{{ extra_activity_initial|json_script:"eaInitialJson" }}
+<script>
+(function(){
+  function readJson(id, fallback){
+    var el = document.getElementById(id);
+    if (!el) return fallback;
+    try { return JSON.parse(el.textContent); } catch (e) { return fallback; }
+  }
+  var catalog = readJson('eaCatalogJson', {others:'__OTHERS__', main_heads:[], tree:{}});
+  var OTHERS = catalog.others || '__OTHERS__';
+  var tree = catalog.tree || {};
+  var mainHeads = catalog.main_heads || [];
+  var initial = readJson('eaInitialJson', []);
+  if (!Array.isArray(initial)) initial = [];
+
+  var wrap = document.getElementById('extraActivityRows');
+  var hidden = document.getElementById('extraActivityLinesJson');
+  if (!wrap || !hidden) return;
+
+  function esc(s){
+    return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  }
+  function opt(val, label, selected){
+    return '<option value="'+esc(val)+'"'+(selected?' selected':'')+'>'+esc(label)+'</option>';
+  }
+
+  function rowHtml(data, idx){
+    data = data || {};
+    return (
+      '<div class="ea-row border rounded p-3 mb-3 bg-white" data-ea-row>'+
+        '<div class="d-flex justify-content-between align-items-center mb-2">'+
+          '<strong class="small text-uppercase text-muted">Activity '+(idx+1)+'</strong>'+
+          '<button type="button" class="btn btn-sm btn-outline-danger ea-remove"><i class="fas fa-trash"></i></button>'+
+        '</div>'+
+        '<div class="row g-3">'+
+          '<div class="col-md-4"><label class="form-label nt">Main Head</label><select class="form-select ea-main"></select></div>'+
+          '<div class="col-md-4"><label class="form-label nt">Sub Head</label><select class="form-select ea-sub"></select></div>'+
+          '<div class="col-md-4"><label class="form-label nt">Role</label><select class="form-select ea-role"></select></div>'+
+          '<div class="col-md-6 ea-desc-wrap d-none"><label class="form-label nt">Description</label><input type="text" class="form-control ea-desc" value="'+esc(data.description||'')+'" placeholder="Enter activity description"></div>'+
+          '<div class="col-md-3 ea-hours-wrap d-none"><label class="form-label nt">Enter hours</label><input type="number" min="0" step="0.25" class="form-control nt-in ea-hours" value="'+esc(data.hours||0)+'"><div class="small text-muted mt-1 ea-rule-hint"></div></div>'+
+          '<div class="col-md-3 ea-count-wrap d-none"><label class="form-label nt">Enter count</label><input type="number" min="0" step="1" class="form-control nt-in ea-count" value="'+esc(data.count||0)+'"><div class="small text-muted mt-1 ea-count-hint"></div></div>'+
+          '<div class="col-md-3 ea-direct-wrap d-none"><label class="form-label nt">Direct credit</label><input type="number" min="0" step="0.001" class="form-control nt-in ea-direct" value="'+esc(data.direct_credit||0)+'"></div>'+
+          '<div class="col-md-3"><label class="form-label nt">Line credit</label><div class="form-control-plaintext fw-bold ea-line-credit">0.0000</div></div>'+
+        '</div>'+
+      '</div>'
+    );
+  }
+
+  function fillMain(sel, selected){
+    var html = opt('','— Select main head —', !selected);
+    mainHeads.forEach(function(m){ html += opt(m,m, selected===m); });
+    html += opt(OTHERS, 'Others', selected===OTHERS);
+    sel.innerHTML = html;
+  }
+  function fillSub(sel, main, selected){
+    var html = opt('','— Select sub head —', !selected);
+    if (main && main !== OTHERS) {
+      var subs = (tree[main] && Object.keys(tree[main])) || [];
+      subs.forEach(function(s){ html += opt(s,s, selected===s); });
+    }
+    html += opt(OTHERS, 'Others', selected===OTHERS);
+    sel.innerHTML = html;
+    sel.disabled = !main;
+    if (main === OTHERS) sel.value = OTHERS;
+  }
+  function fillRole(sel, main, sub, selected){
+    var html = opt('','— Select role —', !selected);
+    if (main && main !== OTHERS && sub && sub !== OTHERS) {
+      var roles = (tree[main] && tree[main][sub] && Object.keys(tree[main][sub])) || [];
+      roles.forEach(function(r){ html += opt(r,r, selected===r); });
+      html += opt(OTHERS, 'Others', selected===OTHERS);
+      sel.innerHTML = html;
+      sel.disabled = false;
+      if (!selected && roles.length===1) sel.value = roles[0];
+      return;
+    }
+    html += opt(OTHERS, 'Others', true);
+    sel.innerHTML = html;
+    sel.value = OTHERS;
+    sel.disabled = !(main && sub);
+  }
+  function ruleFor(row){
+    var main = row.querySelector('.ea-main').value;
+    var sub = row.querySelector('.ea-sub').value;
+    var role = row.querySelector('.ea-role').value;
+    if (!main || main===OTHERS || !sub || sub===OTHERS || !role || role===OTHERS) return null;
+    return (tree[main] && tree[main][sub] && tree[main][sub][role]) || null;
+  }
+  function round4(v){ return Math.round((v||0)*10000)/10000; }
+  function isOtherRow(row){
+    var main = row.querySelector('.ea-main').value;
+    var sub = row.querySelector('.ea-sub').value;
+    var role = row.querySelector('.ea-role').value;
+    return !!(main===OTHERS || sub===OTHERS || role===OTHERS);
+  }
+  function lineCredit(row){
+    if (isOtherRow(row)) {
+      return round4(parseFloat(row.querySelector('.ea-direct').value||0)||0);
+    }
+    var rule = ruleFor(row);
+    if (!rule) return 0;
+    if (rule.mode==='hours') {
+      var div = parseFloat(rule.hours_divisor||1)||1;
+      return round4((parseFloat(row.querySelector('.ea-hours').value||0)||0)/div);
+    }
+    if (rule.mode==='count') {
+      return round4((parseFloat(row.querySelector('.ea-count').value||0)||0)*(parseFloat(rule.count_rate||0)||0));
+    }
+    return 0;
+  }
+  function syncVisibility(row){
+    var isOther = isOtherRow(row);
+    var rule = ruleFor(row);
+    row.querySelector('.ea-desc-wrap').classList.toggle('d-none', !isOther);
+    row.querySelector('.ea-direct-wrap').classList.toggle('d-none', !isOther);
+    row.querySelector('.ea-hours-wrap').classList.toggle('d-none', !(rule && rule.mode==='hours'));
+    row.querySelector('.ea-count-wrap').classList.toggle('d-none', !(rule && rule.mode==='count'));
+    var hint = row.querySelector('.ea-rule-hint');
+    var chint = row.querySelector('.ea-count-hint');
+    if (rule && rule.mode==='hours') hint.textContent = 'Rule: '+rule.rule_label+' → credit = hours ÷ '+rule.hours_divisor;
+    if (rule && rule.mode==='count') chint.textContent = 'Rule: '+rule.rule_label+(rule.count_unit?(' · unit: '+rule.count_unit):'');
+    row.querySelector('.ea-line-credit').textContent = lineCredit(row).toFixed(4);
+  }
+  function collect(){
+    var lines = [];
+    wrap.querySelectorAll('[data-ea-row]').forEach(function(row){
+      var main = row.querySelector('.ea-main').value;
+      if (!main) return;
+      var sub = row.querySelector('.ea-sub').value || '';
+      var role = row.querySelector('.ea-role').value || '';
+      if (main===OTHERS && !sub) sub = OTHERS;
+      if ((main===OTHERS || sub===OTHERS) && !role) role = OTHERS;
+      lines.push({
+        main_head: main,
+        sub_head: sub,
+        role: role,
+        hours: parseFloat(row.querySelector('.ea-hours').value||0)||0,
+        count: parseFloat(row.querySelector('.ea-count').value||0)||0,
+        direct_credit: parseFloat(row.querySelector('.ea-direct').value||0)||0,
+        description: row.querySelector('.ea-desc').value || '',
+        credit: lineCredit(row)
+      });
+    });
+    hidden.value = JSON.stringify(lines);
+    var total = lines.reduce(function(s,l){ return s+(l.credit||0); }, 0);
+    var el = document.querySelector('[data-cr="extra_activity"]');
+    if (el) el.textContent = round4(total).toFixed(4);
+    return round4(total);
+  }
+  function wireRow(row, data){
+    data = data || {};
+    var mainSel = row.querySelector('.ea-main');
+    var subSel = row.querySelector('.ea-sub');
+    var roleSel = row.querySelector('.ea-role');
+    fillMain(mainSel, data.main_head||'');
+    fillSub(subSel, data.main_head||'', data.sub_head||'');
+    fillRole(roleSel, data.main_head||'', data.sub_head||'', data.role||'');
+    mainSel.addEventListener('change', function(){
+      fillSub(subSel, mainSel.value, mainSel.value===OTHERS ? OTHERS : '');
+      fillRole(roleSel, mainSel.value, subSel.value, '');
+      syncVisibility(row); collect(); if (window.ntDrRecalc) window.ntDrRecalc();
+    });
+    subSel.addEventListener('change', function(){
+      fillRole(roleSel, mainSel.value, subSel.value, subSel.value===OTHERS ? OTHERS : '');
+      syncVisibility(row); collect(); if (window.ntDrRecalc) window.ntDrRecalc();
+    });
+    roleSel.addEventListener('change', function(){ syncVisibility(row); collect(); if (window.ntDrRecalc) window.ntDrRecalc(); });
+    row.querySelectorAll('.ea-hours,.ea-count,.ea-direct,.ea-desc').forEach(function(el){
+      el.addEventListener('input', function(){ syncVisibility(row); collect(); if (window.ntDrRecalc) window.ntDrRecalc(); });
+    });
+    row.querySelector('.ea-remove').addEventListener('click', function(){
+      row.remove(); renumber(); collect(); if (window.ntDrRecalc) window.ntDrRecalc();
+    });
+    syncVisibility(row);
+  }
+  function renumber(){
+    wrap.querySelectorAll('[data-ea-row]').forEach(function(row,i){
+      var t = row.querySelector('strong');
+      if (t) t.textContent = 'Activity '+(i+1);
+    });
+  }
+  function addRow(data){
+    var idx = wrap.querySelectorAll('[data-ea-row]').length;
+    wrap.insertAdjacentHTML('beforeend', rowHtml(data, idx));
+    var row = wrap.lastElementChild;
+    wireRow(row, data);
+    collect();
+  }
+
+  if (initial.length) initial.forEach(addRow); else addRow({});
+  var addBtn = document.getElementById('eaAddRow');
+  if (addBtn) addBtn.addEventListener('click', function(){ addRow({}); });
+  var form = wrap.closest('form');
+  if (form) form.addEventListener('submit', function(){ collect(); });
+  window.ntDrExtraActivityTotal = function(){ return collect(); };
+})();
+</script>

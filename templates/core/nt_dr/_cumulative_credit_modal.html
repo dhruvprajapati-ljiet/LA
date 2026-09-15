@@ -44,9 +44,10 @@
                                 {% if day.bd.parent %}<span class="nt-chip nt-chip-parent is-on">Parent <b>{{ day.bd.parent|creditformat }}</b></span>{% endif %}
                                 {% if day.bd.followup %}<span class="nt-chip nt-chip-follow is-on">Follow <b>{{ day.bd.followup|creditformat }}</b></span>{% endif %}
                                 {% if day.bd.sif %}<span class="nt-chip nt-chip-sif is-on">SIF <b>{{ day.bd.sif|creditformat }}</b></span>{% endif %}
-                                {% if day.bd.ewh %}<span class="nt-chip nt-chip-ewh is-on">Extra <b>{{ day.bd.ewh|creditformat }}</b></span>{% endif %}
+                                {% if day.bd.ewh %}<span class="nt-chip nt-chip-ewh is-on">Stay back <b>{{ day.bd.ewh|creditformat }}</b></span>{% endif %}
                                 {% if day.bd.aoa %}<span class="nt-chip nt-chip-aoa is-on">Other <b>{{ day.bd.aoa|creditformat }}</b></span>{% endif %}
                                 {% if day.bd.once_sem %}<span class="nt-chip nt-chip-once-sem is-on">Once in sem. <b>{{ day.bd.once_sem|creditformat }}</b></span>{% endif %}
+                                {% if day.bd.extra_activity %}<span class="nt-chip nt-chip-extra-act is-on">Extra act. <b>{{ day.bd.extra_activity|creditformat }}</b></span>{% endif %}
                                 {% if day.bd.hod_credit %}<span class="nt-chip nt-chip-hod is-on">HOD <b>{{ day.bd.hod_credit|creditformat }}</b></span>{% endif %}
                                 {% if day.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ day.hod_attributed_plus|creditformat }}</span>{% endif %}
                             </span>

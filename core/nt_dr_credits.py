@@ -31,7 +31,7 @@ RULES = [
     {'n': 7, 'name': 'Counseling New admission', 'logic': 'Enter SIF counseling credit directly.'},
     {'n': 8, 'name': 'Hardcopy SIF filling New admission', 'logic': 'Enter hardcopy SIF credit directly.'},
     {'n': 9, 'name': 'Softcopy SIF filling New admission', 'logic': 'Enter softcopy SIF credit directly.'},
-    {'n': 10, 'name': 'Stayback / Extra working hours', 'logic': '1 credit = 5 hours.'},
+    {'n': 10, 'name': 'Stay back hours', 'logic': '1 credit = 5 hours.'},
     {
         'n': 11,
         'name': 'Once in semester — beginning',
@@ -156,6 +156,7 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
     )
 
     followup = _q(calls_recv + calls_not + sms)
+    extra_activity = _q(_d(data.get('extra_activity_credit')))
     faculty_credit = _q(
         load
         + home
@@ -169,6 +170,7 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
         + aoa
         + bos
         + eos
+        + extra_activity
     )
 
     hod_credit = _q(
@@ -209,6 +211,7 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
         'once_sem': _q(bos + eos),
         'followup': followup,
         'followup_pr': followup_pr,
+        'extra_activity': extra_activity,
         'sif': _q(counsel + hard + soft),
         'parent': _q(home + ptm),
         'faculty_credit': faculty_credit,
@@ -218,6 +221,8 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
 
 
 def values_from_entry(entry) -> dict[str, Any]:
+    from core.nt_dr_extra_activity import total_extra_activity_credit
+
     fields = (
         'load_adj_hours',
         'load_adj_portal_hours',
@@ -263,6 +268,12 @@ def values_from_entry(entry) -> dict[str, Any]:
             out[f] = getattr(entry, f, 0)
         except Exception:
             out[f] = 0
+    try:
+        out['extra_activity_credit'] = total_extra_activity_credit(
+            getattr(entry, 'extra_activity_lines', None)
+        )
+    except Exception:
+        out['extra_activity_credit'] = 0
     return out
 
 

@@ -220,9 +220,10 @@
                     <span class="nt-chip nt-chip-parent{% if r.bd.parent %} is-on{% endif %}">Parent <b>{{ r.bd.parent|creditformat }}</b></span>
                     <span class="nt-chip nt-chip-follow{% if r.bd.followup %} is-on{% endif %}">Follow <b>{{ r.bd.followup|creditformat }}</b></span>
                     <span class="nt-chip nt-chip-sif{% if r.bd.sif %} is-on{% endif %}">SIF <b>{{ r.bd.sif|creditformat }}</b></span>
-                    <span class="nt-chip nt-chip-ewh{% if r.bd.ewh %} is-on{% endif %}">Extra <b>{{ r.bd.ewh|creditformat }}</b></span>
+                    <span class="nt-chip nt-chip-ewh{% if r.bd.ewh %} is-on{% endif %}">Stay back <b>{{ r.bd.ewh|creditformat }}</b></span>
                     <span class="nt-chip nt-chip-aoa{% if r.bd.aoa %} is-on{% endif %}">Other <b>{{ r.bd.aoa|creditformat }}</b></span>
                     <span class="nt-chip nt-chip-once-sem{% if r.bd.once_sem %} is-on{% endif %}">Once in sem. <b>{{ r.bd.once_sem|creditformat }}</b></span>
+                    <span class="nt-chip nt-chip-extra-act{% if r.bd.extra_activity %} is-on{% endif %}">Extra act. <b>{{ r.bd.extra_activity|creditformat }}</b></span>
                     <span class="nt-chip nt-chip-hod{% if r.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ r.bd.hod_credit|creditformat }}</b></span>
                     {% if r.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ r.hod_attributed_plus|creditformat }}</span>{% endif %}
                 </span>

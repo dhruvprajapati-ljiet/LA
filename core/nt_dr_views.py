@@ -26,6 +26,7 @@ from core.nt_dr_credits import (
     _d as _credit_d,
     _q as _credit_q,
 )
+from core.nt_dr_extra_activity import catalog_for_json
 from core.nt_dr_excel import (
     build_nt_dr_combined_workbook,
     build_nt_dr_workbook,
@@ -455,12 +456,15 @@ def _faculty_in_dept(dept, faculty_id):
 
 
 def _apply_faculty_post(entry, post):
+    from core.nt_dr_extra_activity import normalize_lines
+
     for f in FACULTY_INT_FIELDS:
         setattr(entry, f, _int(post.get(f)))
     for f in FACULTY_DEC_FIELDS:
         setattr(entry, f, _dec(post.get(f)))
     for f in FACULTY_TEXT_FIELDS:
         setattr(entry, f, (post.get(f) or '').strip())
+    entry.extra_activity_lines = normalize_lines(post.get('extra_activity_lines_json'))
 
 
 def _apply_hod_post(
@@ -735,11 +739,11 @@ def _detail_sections_for_row(
     )
 
     add_section(
-        'Extra working hours',
+        'Stay back hours',
         bd.get('ewh'),
         [
-            ('Activity description', get('ewh_description'), ''),
-            ('Total hours (1 = 5 hrs)', get('ewh_hours', 0), bd.get('ewh')),
+            ('Description', get('ewh_description'), ''),
+            ('Hours (credit = hours ÷ 5)', get('ewh_hours', 0), bd.get('ewh')),
         ],
         'ewh',
     )
@@ -795,6 +799,34 @@ def _detail_sections_for_row(
             ('No. of marks entry in GTU portal', get('eos_gtu_marks_count', 0), ''),
         ],
         'once-sem',
+    )
+
+    from core.nt_dr_extra_activity import OTHERS, normalize_lines, display_main, display_sub
+
+    ea_lines = normalize_lines(get('extra_activity_lines'))
+    ea_rows = []
+    for i, line in enumerate(ea_lines, start=1):
+        main = display_main(line)
+        sub = display_sub(line)
+        role = 'Others' if line.get('role') == OTHERS else line.get('role')
+        detail = f"{main} → {sub} → {role}"
+        desc = (line.get('description') or '').strip()
+        if desc and desc not in (main, sub):
+            detail += f" | {desc}"
+        if line.get('mode') == 'hours':
+            detail += f" | Hours {line.get('hours')} ({line.get('rule_label')})"
+        elif line.get('mode') == 'count':
+            detail += f" | Count {line.get('count')} {line.get('count_unit') or ''} ({line.get('rule_label')})"
+        else:
+            detail += ' | Direct credit'
+        ea_rows.append((f'Activity {i}', detail, line.get('credit', 0)))
+    if not ea_rows:
+        ea_rows = [('No extra activity entered', '', '')]
+    add_section(
+        'Extra Activity NT DR',
+        bd.get('extra_activity'),
+        ea_rows,
+        'extra-act',
     )
 
     if e:
@@ -929,6 +961,8 @@ def faculty_nt_dr_entry(request):
             'bd': bd,
             'cumulative': cumulative,
             'rules': RULES,
+            'extra_activity_catalog': catalog_for_json(),
+            'extra_activity_initial': (entry.extra_activity_lines if entry and entry.extra_activity_lines else []),
         },
     )
 
@@ -1223,6 +1257,8 @@ def hod_nt_dr_edit_faculty(request):
             'bd': bd,
             'scope': scope,
             'scope_qs': _scope_query_suffix(scope),
+            'extra_activity_catalog': catalog_for_json(),
+            'extra_activity_initial': (entry.extra_activity_lines if entry and entry.extra_activity_lines else []),
         },
     )
 
