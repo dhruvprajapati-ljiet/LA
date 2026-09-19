@@ -603,6 +603,125 @@
             btn.addEventListener('click', applyBulkCallDate);
         }
         restoreBulkDateToEmptyRows();
+        bindSaveAllAndSif();
+    }
+
+    function csrfToken() {
+        var el = document.querySelector('#riskStudentCards .risk-row-form input[name=csrfmiddlewaretoken]');
+        if (el && el.value) return el.value;
+        var m = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+        return m ? decodeURIComponent(m[1]) : '';
+    }
+
+    function rowHasFilledInfo(form) {
+        var names = ['call_date', 'call_time', 'duration_minutes', 'call_duration', 'remarks', 'faculty_remarks', 'parent_remarks'];
+        for (var i = 0; i < names.length; i++) {
+            var el = form.querySelector('[name="' + names[i] + '"]');
+            if (el && String(el.value || '').trim() !== '') return true;
+        }
+        return false;
+    }
+
+    function collectFilledRows() {
+        var rows = [];
+        var container = document.getElementById('riskStudentCards');
+        if (!container) return rows;
+        container.querySelectorAll('form.risk-row-form').forEach(function(form) {
+            if (!rowHasFilledInfo(form)) return;
+            var fd = new FormData(form);
+            var obj = {};
+            fd.forEach(function(val, key) {
+                if (key === 'csrfmiddlewaretoken') return;
+                obj[key] = val;
+            });
+            if (!obj.student_id) return;
+            rows.push(obj);
+        });
+        return rows;
+    }
+
+    function postSaveAll(rows) {
+        var btn = document.getElementById('riskSaveAllBtn');
+        var url = btn && btn.getAttribute('data-save-all-url');
+        if (!url) return Promise.reject(new Error('Save All URL missing'));
+        var body = new URLSearchParams();
+        body.set('csrfmiddlewaretoken', csrfToken());
+        body.set('rows_json', JSON.stringify(rows));
+        if (rows.length && rows[0].next_qs) body.set('next_qs', rows[0].next_qs);
+        if (rows.length && rows[0].kind) body.set('kind', rows[0].kind);
+        if (rows.length && rows[0].from_dual) body.set('from_dual', rows[0].from_dual);
+        if (rows.length && rows[0].context_faculty_id) body.set('context_faculty_id', rows[0].context_faculty_id);
+        return fetch(url, {
+            method: 'POST',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json',
+                'X-CSRFToken': csrfToken(),
+            },
+            credentials: 'same-origin',
+            body: body,
+        }).then(function(r) {
+            if (!r.ok) throw new Error('Save All failed');
+            return r.json();
+        });
+    }
+
+    function bindSaveAllAndSif() {
+        var saveAllBtn = document.getElementById('riskSaveAllBtn');
+        if (saveAllBtn && !saveAllBtn.dataset.bound) {
+            saveAllBtn.dataset.bound = '1';
+            saveAllBtn.addEventListener('click', function() {
+                var rows = collectFilledRows();
+                if (!rows.length) {
+                    alert('No filled rows to save. Enter call date / time / duration / remarks first.');
+                    return;
+                }
+                if (window.showReportExportBusy) {
+                    window.showReportExportBusy('Saving all…', 'Saving ' + rows.length + ' filled call log(s). Please wait.');
+                }
+                postSaveAll(rows)
+                    .then(function(data) {
+                        if (window.hideReportExportBusy) window.hideReportExportBusy();
+                        var msg = 'Saved ' + (data.saved || 0) + ' row(s).';
+                        if (data.failed) msg += ' ' + data.failed + ' failed.';
+                        window.location.reload();
+                    })
+                    .catch(function() {
+                        if (window.hideReportExportBusy) window.hideReportExportBusy();
+                        alert('Could not Save All. Please try again.');
+                    });
+            });
+        }
+        var sifForm = document.getElementById('riskSaveToSifForm');
+        if (sifForm && !sifForm.dataset.boundSaveFirst) {
+            sifForm.dataset.boundSaveFirst = '1';
+            sifForm.addEventListener('submit', function(e) {
+                if (sifForm.dataset.sifReady === '1') return;
+                e.preventDefault();
+                e.stopPropagation();
+                var rows = collectFilledRows();
+                var proceed = function() {
+                    sifForm.dataset.sifReady = '1';
+                    if (typeof sifForm.requestSubmit === 'function') sifForm.requestSubmit();
+                    else sifForm.submit();
+                };
+                if (!rows.length) {
+                    proceed();
+                    return;
+                }
+                if (window.showReportExportBusy) {
+                    window.showReportExportBusy('Saving to SIF…', 'First saving ' + rows.length + ' filled row(s), then pushing to SIF.');
+                }
+                postSaveAll(rows)
+                    .then(function() { proceed(); })
+                    .catch(function() {
+                        if (window.hideReportExportBusy) window.hideReportExportBusy();
+                        if (confirm('Could not auto-save filled rows. Continue Save to SIF with already-saved logs only?')) {
+                            proceed();
+                        }
+                    });
+            }, true);
+        }
     }
 
     function loadRiskData() {

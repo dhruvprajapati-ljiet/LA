@@ -1,5 +1,38 @@
 {% load tz %}
-{% if dual_attendance_mode and mode == 'attendance' and not needs_faculty_pick %}
+{% if mode == 'introduction' and not needs_faculty_pick %}
+<div class="d-flex flex-wrap justify-content-end align-items-stretch align-items-sm-center gap-2 mb-3 risk-toolbar">
+    <span class="text-secondary small risk-toolbar-note">
+        {% if is_admin_proxy and not scope_faculty %}
+        <strong>Faculty-wise</strong> = one sheet per mentor (Introduction call for all that mentor’s mentees).
+        {% elif is_admin_proxy %}
+        Excel for the selected mentor: Introduction call sheet (all mentees, with duration).
+        Use <strong>Faculty-wise</strong> for that mentor’s sheet only, or clear faculty to download all mentors.
+        {% else %}
+        Excel has one sheet: <strong>Introduction call</strong> (all your mentees, with duration).
+        {% endif %}
+    </span>
+    <div class="risk-export-actions d-flex flex-wrap gap-2">
+    {% if is_admin_proxy %}
+    {% if scope_faculty %}
+    <a href="{% url 'core:admin_risk_student_info_excel' %}?faculty={{ scope_faculty.pk }}&phase={{ phase }}&week={{ selected_week }}&mode=introduction&export_kind=studentwise" class="btn btn-sm btn-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building Excel…" data-report-export-detail="Preparing introduction call export for this mentor.">
+        <i class="fas fa-file-excel me-1"></i><span class="risk-excel-text">Download Excel</span>
+    </a>
+    <a href="{% url 'core:admin_risk_student_info_excel' %}?faculty={{ scope_faculty.pk }}&phase={{ phase }}&week={{ selected_week }}&mode=introduction&export_kind=facultywise" class="btn btn-sm btn-outline-primary shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building Excel…" data-report-export-detail="Preparing faculty-wise introduction call sheet for this mentor.">
+        <i class="fas fa-file-excel me-1"></i><span class="risk-excel-text">Faculty-wise</span>
+    </a>
+    {% else %}
+    <a href="{% url 'core:admin_risk_student_info_excel' %}?phase={{ phase }}&week={{ selected_week }}&mode=introduction&export_kind=facultywise" class="btn btn-sm btn-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building Excel…" data-report-export-detail="Preparing one introduction call sheet per mentor.">
+        <i class="fas fa-file-excel me-1"></i><span class="risk-excel-text">Faculty-wise (all mentors)</span>
+    </a>
+    {% endif %}
+    {% else %}
+    <a href="{% url 'core:faculty_risk_student_info_excel' %}?phase={{ phase }}&week={{ selected_week }}&mode=introduction" class="btn btn-sm btn-success shadow-sm report-export-busy d-inline-flex align-items-center justify-content-center" data-report-export-title="Building Excel…" data-report-export-detail="Preparing your introduction call Excel.">
+        <i class="fas fa-file-excel me-1"></i><span class="risk-excel-text">Download Excel</span>
+    </a>
+    {% endif %}
+    </div>
+</div>
+{% elif dual_attendance_mode and mode == 'attendance' and not needs_faculty_pick %}
 <div class="d-flex flex-wrap justify-content-end align-items-stretch align-items-sm-center gap-2 mb-3 risk-toolbar">
     <span class="text-secondary small risk-toolbar-note">
         Excel uses the <strong>phase</strong> and <strong>week</strong> selected above.
@@ -208,19 +241,19 @@
         <div class="bulk-title"><i class="fas fa-calendar-day me-2 text-primary"></i>Calling date for all rows (this view)</div>
         <div class="bulk-hint mt-1">
             {% if mode == 'introduction' %}
-            Introduction call: optionally set one <strong>date</strong> (and duration in each row) for all students, then <strong>Apply to all</strong> for dates only — then <strong>Save</strong> each row. Saving a row also writes it into <strong>SIF page 5</strong> (Mentor details) on the Sem row for this department’s Roman semester (e.g. III → Sem-3). <strong>Save to SIF</strong> can still push all saved introduction calls in bulk.
+            Introduction call: optionally set one <strong>date</strong> for all students with <strong>Apply to all</strong>, fill each row, then use <strong>Save</strong> per row or <strong>Save All</strong> at the bottom. Saving also writes to <strong>SIF page 5</strong>. <strong>Save to SIF</strong> first saves any filled rows, then pushes all saved introduction calls in bulk.
             {% elif dual_attendance_mode and mode == 'marks' %}
             {% if admin_all_mentors_view %}Showing at-risk marks for <strong>all mentors</strong> in this department. {% endif %}
             <span class="risk-flag-badge risk-flag-badge--phase">Phase</span> = mark in {{ phase }} below <strong>{{ marks_dual_phase_threshold|floatformat:-2 }}</strong>.
             <span class="risk-flag-badge risk-flag-badge--cumulative">Cumulative</span> = sum of marks from T1 through {{ phase }} below <strong>{{ marks_dual_cumulative_threshold|floatformat:-2 }}</strong> (sum of institute cutoffs). Both badges can appear on one row.
             {% elif mode == 'attendance' %}
-            {{ phase }}{% if selected_week_global_num %} â€” Week {{ selected_week_global_num }}{% elif selected_week == 'all' or not selected_week %} â€” all weeks (cumulative){% endif %}: pick a date, <strong>Apply to all</strong>, then save each row you need. The same date is restored in this browser after a save until you change filters.
-            {% if dual_attendance_mode and mode == 'attendance' %}<strong>Save to SIF</strong> (when term weeks exist) pushes saved attendance logs for this phase/week into SIF, same as Risk student info (logs).{% endif %}
+            {{ phase }}{% if selected_week_global_num %} — Week {{ selected_week_global_num }}{% elif selected_week == 'all' or not selected_week %} — all weeks (cumulative){% endif %}: pick a date, <strong>Apply to all</strong>, then <strong>Save</strong> each row or <strong>Save All</strong> at the bottom.
+            {% if dual_attendance_mode and mode == 'attendance' %}<strong>Save to SIF</strong> first saves filled rows, then pushes logs for this phase/week into SIF.{% endif %}
             {% elif mode == 'daily' %}
-            {{ selected_risk_date|date:'d-M-Y' }} daily risky rows: pick a calling date, <strong>Apply to all</strong>, then save each row. <strong>Save to SIF</strong> pushes saved logs for this date into SIF less-attendance phone-call sheets.
+            {{ selected_risk_date|date:'d-M-Y' }} daily risky rows: pick a calling date, <strong>Apply to all</strong>, then <strong>Save</strong> each row or <strong>Save All</strong>. <strong>Save to SIF</strong> first saves filled rows, then pushes into SIF.
             {% else %}
-            {{ phase }} (marks): apply one date to all fields shown, then save per row.
-            {% if dual_attendance_mode %}<strong>Save to SIF</strong> pushes all saved marks rows for this phase into SIF poor-marks phone-call sheets.{% endif %}
+            {{ phase }} (marks): apply one date to all fields shown, then <strong>Save</strong> per row or <strong>Save All</strong>.
+            {% if dual_attendance_mode %}<strong>Save to SIF</strong> first saves filled rows, then pushes marks logs into SIF.{% endif %}
             {% endif %}
         </div>
     </div>
@@ -233,9 +266,9 @@
             Apply to all
         </button>
         {% if mode == 'introduction' or mode == 'daily' or mode == 'marks' or log_week_idx != None %}
-        <form method="post" action="{% if is_admin_proxy %}{% url 'core:admin_risk_student_info_save_to_sif' %}{% else %}{% url 'core:faculty_risk_student_info_save_to_sif' %}{% endif %}" class="d-grid d-sm-inline-flex report-export-busy-on-submit"
+        <form method="post" id="riskSaveToSifForm" action="{% if is_admin_proxy %}{% url 'core:admin_risk_student_info_save_to_sif' %}{% else %}{% url 'core:faculty_risk_student_info_save_to_sif' %}{% endif %}" class="d-grid d-sm-inline-flex report-export-busy-on-submit"
               data-report-export-title="Saving to SIF…"
-              data-report-export-detail="{% if mode == 'introduction' %}Pushing introduction calls into SIF page 5 (mentor details). Please wait for the page to reload.{% else %}Pushing saved logs into student SIF records. Please wait for the page to reload.{% endif %}">
+              data-report-export-detail="{% if mode == 'introduction' %}Saving filled rows, then pushing introduction calls into SIF page 5. Please wait.{% else %}Saving filled rows, then pushing logs into SIF. Please wait.{% endif %}">
             {% csrf_token %}
             {% if dual_attendance_mode %}<input type="hidden" name="from_dual" value="1">{% endif %}
             <input type="hidden" name="next_qs" value="{{ request.GET.urlencode }}">
@@ -324,7 +357,7 @@
         </div>
     </div>
     <div class="card-body py-3">
-        <form method="post" action="{% if is_admin_proxy %}{% url 'core:admin_risk_student_info_save' %}{% else %}{% url 'core:faculty_risk_student_info_save' %}{% endif %}" class="row g-3 align-items-end report-export-busy-on-submit{% if mode == 'daily' or dual_attendance_mode and mode != 'introduction' %} risk-daily-fields{% endif %}"
+        <form method="post" action="{% if is_admin_proxy %}{% url 'core:admin_risk_student_info_save' %}{% else %}{% url 'core:faculty_risk_student_info_save' %}{% endif %}" class="row g-3 align-items-end report-export-busy-on-submit risk-row-form{% if mode == 'daily' or dual_attendance_mode and mode != 'introduction' %} risk-daily-fields{% endif %}"
               data-report-export-title="Saving student log…"
               data-report-export-detail="Updating this student’s contact log. Please wait for the page to reload.">
             {% csrf_token %}
@@ -411,4 +444,16 @@
 </div>
 {% endfor %}
 </div>
+{% if risk_rows and mode != 'attendance' or risk_rows and log_week_idx != None %}
+<div class="risk-save-all-bar mt-3 mb-2 p-3 rounded-3 border bg-white shadow-sm d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center justify-content-between gap-2">
+    <div class="small text-secondary">
+        <strong class="text-dark">Save All</strong> stores every row that has call date, time, duration, or remarks filled.
+        Individual <strong>Save</strong> buttons still work the same.
+    </div>
+    <button type="button" class="btn btn-primary px-4 fw-semibold flex-shrink-0" id="riskSaveAllBtn"
+            data-save-all-url="{% if is_admin_proxy %}{% url 'core:admin_risk_student_info_save_all' %}{% else %}{% url 'core:faculty_risk_student_info_save_all' %}{% endif %}">
+        <i class="fas fa-save me-2"></i>Save All
+    </button>
+</div>
+{% endif %}
 {% endif %}

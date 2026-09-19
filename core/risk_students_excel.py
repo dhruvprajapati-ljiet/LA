@@ -1024,6 +1024,75 @@ def _clone_worksheet_to_workbook(src_ws, target_wb: Workbook, title: str) -> Non
             tgt.column_dimensions[col_letter].width = dim.width
 
 
+def _unique_sheet_title(wb: Workbook, title: str) -> str:
+    base_title = (title or 'Sheet')[:31]
+    tab = base_title
+    n = 2
+    while tab in wb.sheetnames:
+        suffix = f'_{n}'
+        tab = (base_title[: 31 - len(suffix)] + suffix)[:31]
+        n += 1
+    return tab
+
+
+def build_introduction_call_workbook(
+    dept: Department,
+    mentee_ids: list[int],
+    *,
+    mentor_label: str = '',
+) -> Workbook:
+    """Single Introduction call sheet for the given mentees."""
+    want = set(int(x) for x in mentee_ids)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Introduction call'[:31]
+    students = [s for s in _ordered_students(dept) if s.id in want]
+    _write_mentorship_introduction_call_sheet(ws, dept, students, mentor_label=mentor_label)
+    return wb
+
+
+def build_introduction_call_facultywise_workbook(
+    dept: Department,
+    *,
+    mentor_faculty_ids: list[int] | None = None,
+) -> Workbook:
+    """One sheet per mentor: Introduction call rows for that mentor's mentees."""
+    from core.models import Faculty
+    from core.views import faculty_ids_equivalent_for_portal
+
+    wb = Workbook()
+    default_ws = wb.active
+    wb.remove(default_ws)
+    mentors_qs = Faculty.objects.filter(department=dept).order_by('short_name', 'full_name', 'pk')
+    if mentor_faculty_ids is not None:
+        mentors_qs = mentors_qs.filter(pk__in=mentor_faculty_ids)
+
+    for m in mentors_qs:
+        equiv = list(faculty_ids_equivalent_for_portal(m))
+        students = list(
+            Student.objects.filter(department=dept, mentor_id__in=equiv)
+            .select_related('batch', 'mentor', 'department')
+            .annotate(roll_no_int=Cast('roll_no', IntegerField()))
+            .order_by('batch__name', 'roll_no_int', 'roll_no')
+        )
+        if not students:
+            continue
+        mentor_lbl = (m.short_name or m.full_name or str(m.pk)).strip()
+        ws = wb.create_sheet(title=_unique_sheet_title(wb, mentor_lbl))
+        _write_mentorship_introduction_call_sheet(
+            ws, dept, students, mentor_label=f'Mentor: {mentor_lbl}'
+        )
+
+    if not wb.sheetnames:
+        ws = wb.create_sheet('Introduction call')
+        ws.cell(
+            row=1,
+            column=1,
+            value='No mentors with assigned mentees for introduction call export.',
+        )
+    return wb
+
+
 def build_classic_risk_facultywise_workbook(
     dept: Department,
     end_phase: str,

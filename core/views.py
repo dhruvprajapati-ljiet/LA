@@ -24579,14 +24579,15 @@ def _risk_daily_log_duration_display(lg):
     return _format_call_duration_display(lg)
 
 
-def _parse_risk_call_duration(request):
+def _parse_risk_call_duration(request_or_data):
     """Parse call duration from one combined field (daily) or minutes-only (intro)."""
-    combined = (request.POST.get('call_duration') or '').strip()
+    data = request_or_data.POST if hasattr(request_or_data, 'POST') else request_or_data
+    combined = (data.get('call_duration') or '').strip()
     if combined:
         return _parse_combined_call_duration(combined)
     duration_minutes = None
     duration_seconds = None
-    dm_raw = (request.POST.get('duration_minutes') or '').strip()
+    dm_raw = (data.get('duration_minutes') or '').strip()
     if dm_raw:
         try:
             duration_minutes = max(0, min(int(float(dm_raw)), 32767))
@@ -24611,8 +24612,12 @@ def _risk_daily_rows_for_export(dept, mentorship_students, selected_date, date_s
     return _risk_daily_rows_for_students_upto(dept, mentorship_students, selected_date)
 
 
+def _risk_data_from_dual(data) -> bool:
+    return (str(data.get('from_dual') or '').strip() == '1')
+
+
 def _risk_post_from_dual(request) -> bool:
-    return (request.POST.get('from_dual') or '').strip() == '1'
+    return _risk_data_from_dual(request.POST)
 
 
 def _risk_student_info_list_url(kind, *, is_admin=False, dual=False):
@@ -24872,31 +24877,37 @@ def _risk_student_info_build_context(
     }
 
 
-def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, str, bool]:
-    """Validate POST and save one log. Returns (ok, redirect_qs, sif_synced=False)."""
+def _risk_student_info_save_row(dept, m_ids_allow, data) -> tuple[bool, bool]:
+    """
+    Save one contact-log row from a dict-like mapping (POST or JSON row).
+    Returns (ok, sif_synced).
+    """
     from core.risk_students_excel import mentee_phase_fail_rows
 
-    kind = request.POST.get('kind', '')
-    phase = request.POST.get('phase', 'T1')
-    week_raw = request.POST.get('week_index', '')
-    subject_name = (request.POST.get('subject_name') or '').strip()
+    kind = (data.get('kind') or '').strip()
+    phase = (data.get('phase') or 'T1').strip()
+    week_raw = data.get('week_index', '')
+    subject_name = (data.get('subject_name') or '').strip()
     try:
-        sid = int(request.POST.get('student_id', '0'))
-    except ValueError:
+        sid = int(data.get('student_id') or 0)
+    except (TypeError, ValueError):
         sid = 0
-    q_fallback = request.POST.get('next_qs') or ''
     student = Student.objects.filter(pk=sid, department=dept).select_related('mentor', 'batch').first()
     if not student or not student.mentor_id or student.mentor_id not in m_ids_allow:
-        return False, q_fallback, False
+        return False, False
 
-    cp_raw = (request.POST.get('contact_person') or '').strip()
-    if cp_raw in (RiskStudentMentorLog.CONTACT_FATHER, RiskStudentMentorLog.CONTACT_MOTHER, RiskStudentMentorLog.CONTACT_OTHER):
+    cp_raw = (data.get('contact_person') or '').strip()
+    if cp_raw in (
+        RiskStudentMentorLog.CONTACT_FATHER,
+        RiskStudentMentorLog.CONTACT_MOTHER,
+        RiskStudentMentorLog.CONTACT_OTHER,
+    ):
         contact_person = cp_raw
     else:
         contact_person = RiskStudentMentorLog.CONTACT_FATHER
 
     call_date = None
-    cd_raw = (request.POST.get('call_date') or '').strip()
+    cd_raw = (data.get('call_date') or '').strip()
     if cd_raw:
         try:
             call_date = datetime.strptime(cd_raw, '%Y-%m-%d').date()
@@ -24904,7 +24915,7 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
             pass
 
     call_time = None
-    ct_raw = (request.POST.get('call_time') or '').strip()
+    ct_raw = (data.get('call_time') or '').strip()
     if ct_raw:
         try:
             call_time = datetime.strptime(ct_raw, '%H:%M').time()
@@ -24916,13 +24927,13 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
 
     mentor_f = student.mentor
     if not mentor_f:
-        return False, q_fallback, False
+        return False, False
 
-    duration_minutes, duration_seconds = _parse_risk_call_duration(request)
-    remarks = (request.POST.get('remarks') or '').strip()
-    faculty_remarks = (request.POST.get('faculty_remarks') or '').strip()
-    parent_remarks = (request.POST.get('parent_remarks') or '').strip()
-    extended_contact_fields = _risk_post_from_dual(request)
+    duration_minutes, duration_seconds = _parse_risk_call_duration(data)
+    remarks = (data.get('remarks') or '').strip()
+    faculty_remarks = (data.get('faculty_remarks') or '').strip()
+    parent_remarks = (data.get('parent_remarks') or '').strip()
+    extended_contact_fields = _risk_data_from_dual(data)
 
     if kind == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
         intro_ph = RiskStudentMentorLog.PHASE_INTRODUCTION_CALL
@@ -24945,7 +24956,6 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
                 'parent_remarks': '',
             },
         )
-        # Row Save must also push Sem-N on SIF page 5 (faculty often never click Save to SIF).
         from core.sif_risk_sync import sync_sif_from_risk_save
 
         sif_ok = sync_sif_from_risk_save(
@@ -24955,14 +24965,14 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
             kind=RiskStudentMentorLog.KIND_INTRODUCTION_CALL,
             phase=intro_ph,
         )
-        return True, q_fallback, bool(sif_ok)
+        return True, bool(sif_ok)
 
     phases = {'T1', 'T2', 'T3', 'T4'}
     if phase not in phases:
         phase = 'T1'
 
     if kind == RiskStudentMentorLog.KIND_MARKS_SUBJECT:
-        if _risk_post_from_dual(request):
+        if extended_contact_fields:
             from core.risk_students_excel import dual_marks_risk_rows
 
             fails = dual_marks_risk_rows(dept, [student.id], phase)
@@ -24970,7 +24980,7 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
             fails = mentee_phase_fail_rows(dept, [student.id], phase)
         subj_ok = {r['subject'] for r in fails}
         if subject_name not in subj_ok:
-            return False, q_fallback, False
+            return False, False
         marks_defaults = {
             'department': dept,
             'faculty': mentor_f,
@@ -25009,12 +25019,12 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
     elif kind == RiskStudentMentorLog.KIND_ATTENDANCE_WEEK:
         try:
             widx = int(week_raw)
-        except ValueError:
+        except (TypeError, ValueError):
             widx = -1
         week_map, _, _ = _student_phase_weeks_and_dates(dept, student.batch)
         weeks = week_map.get(phase, [])
         if widx < 0 or widx >= len(weeks):
-            return False, q_fallback, False
+            return False, False
         week_defaults = {
             'department': dept,
             'faculty': mentor_f,
@@ -25053,7 +25063,7 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
     elif kind == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
         key_date = _risk_parse_daily_student_key(subject_name)
         if not key_date:
-            return False, q_fallback, False
+            return False, False
         att_rows = FacultyAttendance.objects.filter(
             date=key_date,
             batch_id=student.batch_id,
@@ -25066,7 +25076,7 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
                 seen_absent = True
                 break
         if not seen_absent:
-            return False, q_fallback, False
+            return False, False
         day_phase = _risk_phase_for_date(dept, key_date)
         RiskStudentMentorLog.objects.update_or_create(
             student=student,
@@ -25088,11 +25098,55 @@ def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, st
             },
         )
     else:
-        return False, q_fallback, False
+        return False, False
 
-    # Row-wise save only stores Risk log data; SIF writes are explicit via
-    # "Save to SIF" bulk action for the currently selected phase/week.
-    return True, q_fallback, False
+    # Non-intro: SIF writes happen via bulk "Save to SIF".
+    return True, False
+
+
+def _risk_student_info_save_commit(request, dept, m_ids_allow) -> tuple[bool, str, bool]:
+    """Validate POST and save one log. Returns (ok, redirect_qs, sif_synced)."""
+    ok, sif_synced = _risk_student_info_save_row(dept, m_ids_allow, request.POST)
+    return ok, (request.POST.get('next_qs') or ''), sif_synced
+
+
+def _risk_student_info_save_all_commit(request, dept, m_ids_allow) -> tuple[int, int, int, str]:
+    """
+    Save many filled rows from rows_json POST.
+    Returns (saved_n, failed_n, sif_synced_n, redirect_qs).
+    """
+    import json
+
+    q_fallback = request.POST.get('next_qs') or ''
+    raw = (request.POST.get('rows_json') or '').strip()
+    if not raw and request.body:
+        try:
+            body = json.loads(request.body.decode('utf-8'))
+            if isinstance(body, dict):
+                raw = json.dumps(body.get('rows') or [])
+                q_fallback = body.get('next_qs') or q_fallback
+        except Exception:
+            raw = ''
+    try:
+        rows = json.loads(raw) if raw else []
+    except Exception:
+        rows = []
+    if not isinstance(rows, list):
+        rows = []
+
+    saved_n = failed_n = sif_n = 0
+    for item in rows:
+        if not isinstance(item, dict):
+            failed_n += 1
+            continue
+        ok, sif_ok = _risk_student_info_save_row(dept, m_ids_allow, item)
+        if ok:
+            saved_n += 1
+            if sif_ok:
+                sif_n += 1
+        else:
+            failed_n += 1
+    return saved_n, failed_n, sif_n, q_fallback
 
 
 def _risk_student_info_daily_fill_sheet(
@@ -25783,14 +25837,31 @@ def faculty_risk_student_info_excel(request):
 
     week_idx = _risk_student_info_excel_week_idx(dept, phase, week_param, batch_for_weeks)
 
-    from core.risk_students_excel import build_faculty_risk_studentwise_workbook, workbook_to_bytes
+    from core.risk_students_excel import (
+        build_faculty_risk_studentwise_workbook,
+        build_introduction_call_workbook,
+        workbook_to_bytes,
+    )
 
     mentor_lbl = (faculty.short_name or faculty.full_name or str(faculty.pk)).strip()
+    safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
+    if mode == 'introduction':
+        wb = build_introduction_call_workbook(
+            dept, mentee_ids, mentor_label=f'Mentor: {mentor_lbl}'
+        )
+        data = workbook_to_bytes(wb)
+        mentor_tag = re.sub(r'[^\w\-]+', '_', mentor_lbl)[:20]
+        fname = f'Intro_Call_{safe_dept}_{mentor_tag}.xlsx'
+        resp = HttpResponse(
+            data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+        return resp
+
     wb = build_faculty_risk_studentwise_workbook(
         dept, phase, week_idx, mentee_ids, mentor_label=f'Mentor: {mentor_lbl}'
     )
     data = workbook_to_bytes(wb)
-    safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
     fname = f'Risk_Students_Studentwise_{safe_dept}_{phase}_W{week_idx + 1}.xlsx'
     resp = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     resp['Content-Disposition'] = f'attachment; filename="{fname}"'
@@ -25986,7 +26057,7 @@ def admin_risk_student_info_excel(request):
     export_kind = (request.GET.get('export_kind') or 'studentwise').strip().lower()
     if export_kind not in {'studentwise', 'weekwise', 'facultywise'}:
         export_kind = 'studentwise'
-    if mode != 'daily' and export_kind == 'studentwise' and not scope:
+    if mode not in {'daily', 'introduction'} and export_kind == 'studentwise' and not scope:
         messages.error(request, 'Select a faculty mentor for student-wise Excel, or use Week-wise / Faculty-wise for all mentors.')
         return redirect('core:admin_risk_student_info')
     if mode == 'daily':
@@ -26120,6 +26191,46 @@ def admin_risk_student_info_excel(request):
         resp['Content-Disposition'] = f'attachment; filename="{fname}"'
         return resp
 
+    if mode == 'introduction':
+        from core.risk_students_excel import (
+            build_introduction_call_facultywise_workbook,
+            build_introduction_call_workbook,
+            workbook_to_bytes,
+        )
+
+        export_kind = (request.GET.get('export_kind') or 'facultywise').strip().lower()
+        if export_kind not in {'studentwise', 'facultywise'}:
+            export_kind = 'facultywise'
+        if export_kind == 'studentwise' and not scope:
+            export_kind = 'facultywise'
+        safe_dept = re.sub(r'[^\w\-]+', '_', dept.name)[:40]
+        if scope:
+            mentor_tag = re.sub(
+                r'[^\w\-]+', '_', (scope.short_name or scope.full_name or str(scope.pk))
+            )[:24]
+            mentor_lbl = (scope.short_name or scope.full_name or str(scope.pk)).strip()
+        else:
+            mentor_tag = 'all_mentors'
+            mentor_lbl = 'All mentors'
+        if export_kind == 'facultywise':
+            wb = build_introduction_call_facultywise_workbook(
+                dept,
+                mentor_faculty_ids=[scope.pk] if scope else None,
+            )
+            fname = f'Intro_Call_Facultywise_{safe_dept}_{mentor_tag}.xlsx'
+        else:
+            mentee_ids, _ = _risk_student_info_excel_mentee_ids_and_batch(dept, scope)
+            wb = build_introduction_call_workbook(
+                dept, mentee_ids, mentor_label=f'Mentor: {mentor_lbl}'
+            )
+            fname = f'Intro_Call_Studentwise_{safe_dept}_{mentor_tag}.xlsx'
+        data = workbook_to_bytes(wb)
+        resp = HttpResponse(
+            data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        resp['Content-Disposition'] = f'attachment; filename="{fname}"'
+        return resp
+
     phases = ['T1', 'T2', 'T3', 'T4']
     phase = (request.GET.get('phase') or 'T1').upper()
     if phase not in phases:
@@ -26178,11 +26289,11 @@ def admin_risk_student_info_excel(request):
 
 def _risk_student_info_save_to_sif_commit(
     request, dept, scope_faculty, m_ids_allow
-) -> tuple[bool, str, int]:
+) -> tuple[bool, str, int, int]:
     """
     Push selected Risk logs to SIF for current filter selection.
     scope_faculty may be None (admin all-mentors): each student's mentor is used for SIF sync.
-    Returns (ok, redirect_qs, synced_students_count).
+    Returns (ok, redirect_qs, synced_students_count, attempted_students_count).
     """
     mode = (request.POST.get('mode') or '').strip().lower()
     phase = (request.POST.get('phase') or 'T1').strip().upper()
@@ -26194,7 +26305,7 @@ def _risk_student_info_save_to_sif_commit(
         try:
             risk_date = datetime.strptime(risk_date_raw, '%Y-%m-%d').date()
         except (TypeError, ValueError):
-            return False, q_fallback, 0
+            return False, q_fallback, 0, 0
         daily_key = _risk_daily_student_key(risk_date)
         kind = RiskStudentMentorLog.KIND_ATTENDANCE_DAILY
         logs_qs = RiskStudentMentorLog.objects.filter(
@@ -26221,7 +26332,7 @@ def _risk_student_info_save_to_sif_commit(
             try:
                 widx = int(request.POST.get('log_week_idx', ''))
             except (TypeError, ValueError):
-                return False, q_fallback, 0
+                return False, q_fallback, 0, 0
             logs_qs = RiskStudentMentorLog.objects.filter(
                 department=dept,
                 kind=kind,
@@ -26239,11 +26350,11 @@ def _risk_student_info_save_to_sif_commit(
             )
         risk_date = None
     else:
-        return False, q_fallback, 0
+        return False, q_fallback, 0, 0
 
     student_ids = list(logs_qs.values_list('student_id', flat=True).distinct())
     if not student_ids:
-        return True, q_fallback, 0
+        return True, q_fallback, 0, 0
 
     from core.sif_risk_sync import sync_sif_from_risk_save
 
@@ -26268,7 +26379,128 @@ def _risk_student_info_save_to_sif_commit(
             kwargs['risk_date'] = risk_date
         if sync_sif_from_risk_save(stu, dept, fac, **kwargs):
             synced_n += 1
-    return True, q_fallback, synced_n
+    return True, q_fallback, synced_n, len(student_ids)
+
+
+def _risk_save_all_m_ids_and_guard(request, *, is_admin=False):
+    """Shared auth/context for Save All. Returns (dept, m_ids, kind, from_dual, err_redirect) or err_redirect alone."""
+    from_dual = _risk_post_from_dual(request)
+    kind = (request.POST.get('kind') or '').strip()
+    if is_admin:
+        if not user_can_admin(request):
+            return None, None, kind, from_dual, redirect('accounts:role_redirect')
+        dept = get_admin_department(request)
+        if not dept:
+            messages.error(request, 'No department selected.')
+            return None, None, kind, from_dual, _redirect_risk_student_info_after_save(kind, is_admin=True, dual=from_dual)
+        if from_dual:
+            if not admin_risk_student_info_dual_allowed(request):
+                messages.error(request, 'Risk info (individual + overall) is off for this department.')
+                return None, None, kind, from_dual, redirect('core:admin_dashboard')
+        elif kind == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
+            blocked = _admin_daily_risk_student_features_guard_redirect(request)
+            if blocked:
+                return None, None, kind, from_dual, blocked
+        else:
+            blocked = _admin_risk_student_features_guard_redirect(request)
+            if blocked:
+                return None, None, kind, from_dual, blocked
+        try:
+            ctx_fid = int(request.POST.get('context_faculty_id', '0'))
+        except ValueError:
+            ctx_fid = 0
+        ctx_faculty = Faculty.objects.filter(pk=ctx_fid, department=dept).first()
+        if ctx_faculty:
+            m_ids = set(faculty_ids_equivalent_for_portal(ctx_faculty))
+        else:
+            m_ids = set(Faculty.objects.filter(department=dept).values_list('id', flat=True))
+        return dept, m_ids, kind, from_dual, None
+
+    if not user_can_faculty(request):
+        return None, None, kind, from_dual, redirect('accounts:role_redirect')
+    faculty = get_faculty_user(request)
+    if not faculty:
+        return None, None, kind, from_dual, redirect('accounts:logout')
+    dept = get_faculty_working_department(request)
+    if not dept:
+        messages.error(request, 'No department context.')
+        return None, None, kind, from_dual, _redirect_risk_student_info_after_save(kind, dual=from_dual)
+    if from_dual:
+        blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_dual')
+    elif kind == RiskStudentMentorLog.KIND_ATTENDANCE_DAILY:
+        blocked = _faculty_portal_guard_redirect(request, 'faculty_daily_risk_student_info')
+    else:
+        blocked = _faculty_portal_guard_redirect(request, 'faculty_risk_student_info_save')
+    if blocked:
+        return None, None, kind, from_dual, blocked
+    m_ids = set(faculty_ids_equivalent_for_portal(faculty))
+    return dept, m_ids, kind, from_dual, None
+
+
+@login_required
+@require_POST
+def faculty_risk_student_info_save_all(request):
+    dept, m_ids, kind, from_dual, err = _risk_save_all_m_ids_and_guard(request, is_admin=False)
+    if err:
+        return err
+    saved_n, failed_n, sif_n, q = _risk_student_info_save_all_commit(request, dept, m_ids)
+    wants_json = (
+        request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        or 'application/json' in (request.headers.get('Accept') or '')
+    )
+    if wants_json:
+        from django.http import JsonResponse
+
+        return JsonResponse(
+            {
+                'ok': True,
+                'saved': saved_n,
+                'failed': failed_n,
+                'sif_synced': sif_n,
+            }
+        )
+    if saved_n:
+        messages.success(request, f'Saved {saved_n} call log(s).')
+        if sif_n and kind == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
+            messages.info(request, f'{sif_n} introduction call(s) also written to SIF page 5.')
+    else:
+        messages.warning(request, 'No filled rows were saved. Enter call details first, then click Save All.')
+    if failed_n:
+        messages.warning(request, f'{failed_n} row(s) could not be saved (check student / week / subject).')
+    return _redirect_risk_student_info_after_save(kind, q, dual=from_dual)
+
+
+@login_required
+@require_POST
+def admin_risk_student_info_save_all(request):
+    dept, m_ids, kind, from_dual, err = _risk_save_all_m_ids_and_guard(request, is_admin=True)
+    if err:
+        return err
+    saved_n, failed_n, sif_n, q = _risk_student_info_save_all_commit(request, dept, m_ids)
+    wants_json = (
+        request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        or 'application/json' in (request.headers.get('Accept') or '')
+    )
+    if wants_json:
+        from django.http import JsonResponse
+
+        return JsonResponse(
+            {
+                'ok': True,
+                'saved': saved_n,
+                'failed': failed_n,
+                'sif_synced': sif_n,
+            }
+        )
+    if saved_n:
+        messages.success(request, f'Saved {saved_n} call log(s).')
+        if sif_n and kind == RiskStudentMentorLog.KIND_INTRODUCTION_CALL:
+            messages.info(request, f'{sif_n} introduction call(s) also written to SIF page 5.')
+    else:
+        messages.warning(request, 'No filled rows were saved. Enter call details first, then click Save All.')
+    if failed_n:
+        messages.warning(request, f'{failed_n} row(s) could not be saved (check student / week / subject).')
+    return _redirect_risk_student_info_after_save(kind, q, is_admin=True, dual=from_dual)
 
 
 @login_required
@@ -26450,7 +26682,7 @@ def faculty_risk_student_info_save_to_sif(request):
         return blocked
 
     m_ids = set(faculty_ids_equivalent_for_portal(faculty))
-    ok, q, synced_n = _risk_student_info_save_to_sif_commit(request, dept, faculty, m_ids)
+    ok, q, synced_n, attempted_n = _risk_student_info_save_to_sif_commit(request, dept, faculty, m_ids)
     list_url = _risk_save_to_sif_list_url(request, from_dual=from_dual)
     if not ok:
         if mode == 'daily':
@@ -26474,18 +26706,32 @@ def faculty_risk_student_info_save_to_sif(request):
             else:
                 messages.info(
                     request,
-                    'No saved introduction call logs found to push into SIF page 5 (mentor introduction).',
+                    'No saved introduction call logs found to push into SIF page 5. '
+                    'Fill each student row and click Save or Save All first, then Save to SIF.',
                 )
         else:
-            messages.info(request, 'No saved rows found for this selected phase/week to push into SIF.')
+            messages.info(
+                request,
+                'No saved rows found for this selected phase/week to push into SIF. '
+                'Use Save / Save All first, then Save to SIF.',
+            )
     else:
         if mode == 'introduction':
             messages.success(
                 request,
-                f'Save to SIF completed for {synced_n} student(s) — mentor introduction call on page 5.',
+                f'Save to SIF completed for {synced_n} of {attempted_n} student(s) — mentor introduction call on page 5.',
             )
         else:
-            messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
+            messages.success(
+                request,
+                f'Save to SIF completed for {synced_n} of {attempted_n} student(s).',
+            )
+        if attempted_n > synced_n:
+            messages.warning(
+                request,
+                f'{attempted_n - synced_n} student(s) had a saved log but could not be written to SIF '
+                '(check SIF is enabled and semester mapping).',
+            )
     if q:
         return redirect(f'{reverse(list_url)}?{q}')
     return redirect(reverse(list_url))
@@ -26528,7 +26774,7 @@ def admin_risk_student_info_save_to_sif(request):
         messages.error(request, 'Select a faculty mentor first, then use Save to SIF.')
         return redirect(reverse(list_url))
 
-    ok, q, synced_n = _risk_student_info_save_to_sif_commit(
+    ok, q, synced_n, attempted_n = _risk_student_info_save_to_sif_commit(
         request, dept, ctx_faculty, m_ids
     )
     if not ok:
@@ -26553,18 +26799,32 @@ def admin_risk_student_info_save_to_sif(request):
             else:
                 messages.info(
                     request,
-                    'No saved introduction call logs found to push into SIF page 5 (mentor introduction).',
+                    'No saved introduction call logs found to push into SIF page 5. '
+                    'Fill each student row and click Save or Save All first, then Save to SIF.',
                 )
         else:
-            messages.info(request, 'No saved rows found for this selected phase/week to push into SIF.')
+            messages.info(
+                request,
+                'No saved rows found for this selected phase/week to push into SIF. '
+                'Use Save / Save All first, then Save to SIF.',
+            )
     else:
         if mode == 'introduction':
             messages.success(
                 request,
-                f'Save to SIF completed for {synced_n} student(s) — mentor introduction call on page 5.',
+                f'Save to SIF completed for {synced_n} of {attempted_n} student(s) — mentor introduction call on page 5.',
             )
         else:
-            messages.success(request, f'Save to SIF completed for {synced_n} student(s).')
+            messages.success(
+                request,
+                f'Save to SIF completed for {synced_n} of {attempted_n} student(s).',
+            )
+        if attempted_n > synced_n:
+            messages.warning(
+                request,
+                f'{attempted_n - synced_n} student(s) had a saved log but could not be written to SIF '
+                '(check SIF is enabled and semester mapping).',
+            )
     if q:
         return redirect(f'{reverse(list_url)}?{q}')
     return redirect(reverse(list_url))

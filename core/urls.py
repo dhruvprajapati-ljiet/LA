@@ -407,6 +407,11 @@ urlpatterns = [
     path('admin/risk-student-info/excel/', views.admin_risk_student_info_excel, name='admin_risk_student_info_excel'),
     path('admin/risk-student-info/save/', views.admin_risk_student_info_save, name='admin_risk_student_info_save'),
     path(
+        'admin/risk-student-info/save-all/',
+        views.admin_risk_student_info_save_all,
+        name='admin_risk_student_info_save_all',
+    ),
+    path(
         'admin/risk-student-info/save-to-sif/',
         views.admin_risk_student_info_save_to_sif,
         name='admin_risk_student_info_save_to_sif',
@@ -1051,6 +1056,11 @@ urlpatterns = [
     ),
     path('faculty/risk-student-info/excel/', views.faculty_risk_student_info_excel, name='faculty_risk_student_info_excel'),
     path('faculty/risk-student-info/save/', views.faculty_risk_student_info_save, name='faculty_risk_student_info_save'),
+    path(
+        'faculty/risk-student-info/save-all/',
+        views.faculty_risk_student_info_save_all,
+        name='faculty_risk_student_info_save_all',
+    ),
     path(
         'faculty/risk-student-info/save-to-sif/',
         views.faculty_risk_student_info_save_to_sif,
