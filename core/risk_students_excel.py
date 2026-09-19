@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from copy import copy
 from dataclasses import dataclass
 from datetime import date
 from io import BytesIO
@@ -29,7 +30,24 @@ PHASES = ('T1', 'T2', 'T3', 'T4')
 HEADER_BLUE = '9BC2E6'
 HEADER_YELLOW = 'FFFF99'
 MENTOR_PINK = 'F8CBAD'
+BAND_ALT = 'DDEBF7'
+RISK_OVERALL = 'FFC7CE'  # light red — overall at-risk
+RISK_WEEK = 'FFE699'  # gold — week-only at-risk
+RISK_BOTH = 'C6EFCE'  # soft green — overall + week
 THIN = Side(style='thin')
+
+
+def _solid_fill(hex_rgb: str) -> PatternFill:
+    return PatternFill(start_color=hex_rgb, end_color=hex_rgb, fill_type='solid')
+
+
+def _paint_merged_row(ws, row: int, ncols: int, fill: PatternFill, font: Font | None = None) -> None:
+    """Fill every cell in a merged title row so Excel shows color across the full width."""
+    for col in range(1, ncols + 1):
+        cell = ws.cell(row=row, column=col)
+        cell.fill = fill
+        if font is not None:
+            cell.font = font
 
 
 def _cum_dates_through_phase_week(week_map: dict, phase_ph: str, local_week_idx: int) -> set[date]:
@@ -1004,7 +1022,7 @@ def workbook_to_bytes(wb: Workbook) -> bytes:
 
 
 def _clone_worksheet_to_workbook(src_ws, target_wb: Workbook, title: str) -> None:
-    """Copy one worksheet into target workbook (values + merges + column widths)."""
+    """Copy one worksheet into target workbook (values + styles + merges + column widths)."""
     base_title = (title or 'Sheet')[:31]
     tab = base_title
     n = 2
@@ -1015,13 +1033,24 @@ def _clone_worksheet_to_workbook(src_ws, target_wb: Workbook, title: str) -> Non
     tgt = target_wb.create_sheet(title=tab)
     for row in src_ws.iter_rows():
         for cell in row:
-            if cell.value is not None or cell.has_style:
-                tgt.cell(row=cell.row, column=cell.column, value=cell.value)
+            if cell.value is None and not cell.has_style:
+                continue
+            dst = tgt.cell(row=cell.row, column=cell.column, value=cell.value)
+            if cell.has_style:
+                dst.font = copy(cell.font)
+                dst.border = copy(cell.border)
+                dst.fill = copy(cell.fill)
+                dst.number_format = cell.number_format
+                dst.protection = copy(cell.protection)
+                dst.alignment = copy(cell.alignment)
     for merged in src_ws.merged_cells.ranges:
         tgt.merge_cells(str(merged))
     for col_letter, dim in src_ws.column_dimensions.items():
         if dim.width:
             tgt.column_dimensions[col_letter].width = dim.width
+    for row_idx, dim in src_ws.row_dimensions.items():
+        if dim.height:
+            tgt.row_dimensions[row_idx].height = dim.height
 
 
 def _unique_sheet_title(wb: Workbook, title: str) -> str:
@@ -1375,11 +1404,17 @@ def _apply_dual_risk_sheet(
 ) -> None:
     """One row per student: Overall / Week badges, both attendance stats, contact log."""
     thin = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
-    title_fill = PatternFill(start_color=HEADER_BLUE, end_color=HEADER_BLUE, fill_type='solid')
-    yellow_fill = PatternFill(start_color=HEADER_YELLOW, end_color=HEADER_YELLOW, fill_type='solid')
-    mentor_fill = PatternFill(start_color=MENTOR_PINK, end_color=MENTOR_PINK, fill_type='solid')
+    title_fill = _solid_fill(HEADER_BLUE)
+    yellow_fill = _solid_fill(HEADER_YELLOW)
+    mentor_fill = _solid_fill(MENTOR_PINK)
+    header_fill = _solid_fill(HEADER_YELLOW)
+    band_fills = (_solid_fill('FFFFFF'), _solid_fill(BAND_ALT))
+    overall_fill = _solid_fill(RISK_OVERALL)
+    week_fill = _solid_fill(RISK_WEEK)
+    both_fill = _solid_fill(RISK_BOTH)
     title_font = Font(bold=True, size=14)
     sub_font = Font(bold=True, size=11)
+    ncols = 19
 
     line_a = f'{dept.name} {semester_label}'.strip() if semester_label else dept.name
     if mentor_label:
@@ -1390,17 +1425,17 @@ def _apply_dual_risk_sheet(
         f'Badges: Overall / Week (either or both).'
     )
 
-    ws.merge_cells('A1:S1')
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
     c1 = ws.cell(row=1, column=1, value=line_a)
-    c1.fill = title_fill
     c1.font = title_font
     c1.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    _paint_merged_row(ws, 1, ncols, title_fill, title_font)
 
-    ws.merge_cells('A2:S2')
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ncols)
     c2 = ws.cell(row=2, column=1, value=line_b)
-    c2.fill = yellow_fill
     c2.font = sub_font
     c2.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    _paint_merged_row(ws, 2, ncols, yellow_fill, sub_font)
 
     headers = [
         'Roll',
@@ -1428,21 +1463,30 @@ def _apply_dual_risk_sheet(
         cell = ws.cell(row=hr, column=col, value=h)
         cell.font = Font(bold=True)
         cell.border = thin
+        cell.fill = mentor_fill if col == 12 else header_fill
         cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
-        if col == 12:
-            cell.fill = mentor_fill
 
     row = hr + 1
     log_by_student = log_by_student or {}
-    for r in data_rows:
+    for ri, r in enumerate(data_rows):
         sid = r.get('student_id')
         flags = r.get('risk_flags') or []
+        has_overall = 'overall' in flags
+        has_week = 'week' in flags
         badge_parts = []
-        if 'overall' in flags:
+        if has_overall:
             badge_parts.append('Overall')
-        if 'week' in flags:
+        if has_week:
             badge_parts.append(f'Week {global_week_num}')
         badges = ' + '.join(badge_parts) if badge_parts else '—'
+        if has_overall and has_week:
+            row_fill = both_fill
+        elif has_overall:
+            row_fill = overall_fill
+        elif has_week:
+            row_fill = week_fill
+        else:
+            row_fill = band_fills[ri % 2]
         lg = log_by_student.get(sid) if sid is not None else None
         contact, call_d, call_t, duration, fac_rem, par_rem, saved_at = _export_dual_log_cells(lg)
         vals = [
@@ -1451,12 +1495,12 @@ def _apply_dual_risk_sheet(
             r.get('enrollment'),
             r.get('name'),
             badges,
-            r.get('attended') if 'overall' in flags else '',
-            r.get('held') if 'overall' in flags else '',
-            r.get('pct') if 'overall' in flags else '',
-            r.get('week_attended') if 'week' in flags else '',
-            r.get('week_held') if 'week' in flags else '',
-            r.get('week_pct') if 'week' in flags else '',
+            r.get('attended') if has_overall else '',
+            r.get('held') if has_overall else '',
+            r.get('pct') if has_overall else '',
+            r.get('week_attended') if has_week else '',
+            r.get('week_held') if has_week else '',
+            r.get('week_pct') if has_week else '',
             r.get('mentor'),
             contact,
             call_d,
@@ -1469,18 +1513,25 @@ def _apply_dual_risk_sheet(
         for col, v in enumerate(vals, start=1):
             cell = ws.cell(row=row, column=col, value=v)
             cell.border = thin
-            if col == 12:
-                cell.fill = mentor_fill
+            cell.fill = mentor_fill if col == 12 else row_fill
             cell.alignment = Alignment(
                 horizontal='left' if col in (4, 5, 13, 16, 17, 18) else 'center',
                 vertical='center',
                 wrap_text=True,
             )
+            if col == 5:
+                cell.font = Font(bold=True)
+            if col == 8 and has_overall:
+                cell.font = Font(bold=True, color='9C0006')
+            if col == 11 and has_week:
+                cell.font = Font(bold=True, color='9C5700')
         row += 1
 
     widths = [10, 8, 16, 26, 16, 12, 12, 10, 12, 12, 10, 14, 14, 14, 10, 12, 28, 28, 18]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
+    ws.row_dimensions[1].height = 22
+    ws.row_dimensions[2].height = 36
 
     if row == hr + 1:
         ws.cell(row=hr + 1, column=1, value='No at-risk rows for this selection.')

@@ -1158,4 +1158,5 @@ urlpatterns = [
     path('admin/nt-dr/reports/', nt_dr_views.hod_nt_dr_reports, name='hod_nt_dr_reports'),
     path('admin/nt-dr/analytics/', nt_dr_views.hod_nt_dr_analytics, name='hod_nt_dr_analytics'),
     path('admin/nt-dr/excel/', nt_dr_views.hod_nt_dr_excel, name='hod_nt_dr_excel'),
+    path('admin/nt-dr/compiled-excel/', nt_dr_views.hod_nt_dr_compiled_excel, name='hod_nt_dr_compiled_excel'),
 ]

@@ -29,6 +29,7 @@ from core.nt_dr_credits import (
 from core.nt_dr_extra_activity import catalog_for_json
 from core.nt_dr_excel import (
     build_nt_dr_combined_workbook,
+    build_nt_dr_compiled_range_workbook,
     build_nt_dr_workbook,
     iso_weeks_in_range,
     workbook_response,
@@ -112,6 +113,17 @@ HOD_TEXT_FIELDS = (
     'hod_extra_desc',
     'hod_other_hod_initials',
 )
+
+
+def can_access_nt_dr_compiled_export(request) -> bool:
+    """Compiled multi-scope NT DR Excel: semester admin or full institute super admin only (not HOD)."""
+    if not getattr(request, 'user', None) or not request.user.is_authenticated:
+        return False
+    if request.user.is_superuser or request.user.is_staff:
+        return True
+    from core.semester_scope import is_full_institute_super_admin, is_semester_super_admin
+
+    return is_semester_super_admin(request) or is_full_institute_super_admin(request)
 
 
 def _admin_ok(request):
@@ -393,6 +405,8 @@ def _nt_dr_combined_faculty_groups(departments) -> list[dict]:
     """Merge faculty across departments by short name (same person → one row in combined export)."""
     groups_by_key: dict[str, dict] = {}
     for dept in departments:
+        sem = getattr(dept, 'institute_semester', None)
+        sem_label = (sem.label if sem else '') or ''
         for fac in _dept_faculties(dept):
             key = faculty_merge_key(fac)
             if key not in groups_by_key:
@@ -402,6 +416,9 @@ def _nt_dr_combined_faculty_groups(departments) -> list[dict]:
                     'faculty_ids': set(),
                     'dept_ids': set(),
                     'dept_names': [],
+                    'semester_labels': [],
+                    '_sem_seen': set(),
+                    'by_dept': {},
                 }
             g = groups_by_key[key]
             if fac.pk not in g['faculty_ids']:
@@ -410,9 +427,24 @@ def _nt_dr_combined_faculty_groups(departments) -> list[dict]:
             if dept.pk not in g['dept_ids']:
                 g['dept_ids'].add(dept.pk)
                 g['dept_names'].append(dept.name)
+            if sem_label and sem_label not in g['_sem_seen']:
+                g['_sem_seen'].add(sem_label)
+                g['semester_labels'].append(sem_label)
+            bd = g['by_dept'].setdefault(
+                dept.pk,
+                {
+                    'dept_id': dept.pk,
+                    'dept_name': dept.name,
+                    'semester_label': sem_label,
+                    'faculty_ids': set(),
+                },
+            )
+            bd['faculty_ids'].add(fac.pk)
     out = []
     for g in groups_by_key.values():
         g['dept_names'] = sorted(g['dept_names'])
+        g['semester_labels'] = sorted(g['semester_labels'])
+        g.pop('_sem_seen', None)
         g['rep'] = pick_faculty_rep(g['faculties'])
         out.append(g)
     return sorted(
@@ -993,6 +1025,8 @@ def hod_nt_dr_hub(request):
         messages.error(request, 'Access denied.')
         return redirect('accounts:role_redirect')
     scope = _nt_dr_scope(request)
+    show_compile = can_access_nt_dr_compiled_export(request)
+    compile_catalog = _nt_dr_compile_catalog(scope) if show_compile else None
     if scope.get('all_departments'):
         return render(
             request,
@@ -1001,6 +1035,8 @@ def hod_nt_dr_hub(request):
                 'scope': scope,
                 'departments': scope['departments'],
                 'scope_qs': _scope_query_suffix(scope),
+                'show_nt_dr_compile': show_compile,
+                'compile_catalog': compile_catalog,
             },
         )
     dept, scope = _resolve_admin_dept(request, scope)
@@ -1022,6 +1058,8 @@ def hod_nt_dr_hub(request):
             'n_rows': n_rows,
             'scope': scope,
             'scope_qs': _scope_query_suffix(scope),
+            'show_nt_dr_compile': show_compile,
+            'compile_catalog': compile_catalog,
         },
     )
 
@@ -1467,6 +1505,160 @@ def _hod_nt_dr_excel_combine_all_departments(request, scope: dict) -> HttpRespon
         )
     )
     wb = build_nt_dr_combined_workbook(departments, faculty_groups, entries, days, week=week_meta)
+    return workbook_response(wb, fname.replace(' ', '_'))
+
+
+def _nt_dr_compile_catalog(scope: dict) -> dict:
+    """Semesters + departments available for multi-scope compiled Excel UI."""
+    from core.semester_scope import departments_for_institute_semester
+
+    semesters = list(scope.get('semester_choices') or [])
+    if not semesters and scope.get('selected_semester_id'):
+        sem = InstituteSemester.objects.filter(pk=scope['selected_semester_id']).first()
+        if sem:
+            semesters = [sem]
+    depts = []
+    for sem in semesters:
+        for d in departments_for_institute_semester(sem):
+            depts.append(
+                {
+                    'id': d.pk,
+                    'name': d.name,
+                    'semester_id': sem.pk,
+                    'semester_label': sem.label,
+                }
+            )
+    p_start, p_end = _period_bounds(
+        Department.objects.filter(pk__in=[x['id'] for x in depts]).select_related('institute_semester')
+        if depts
+        else []
+    )
+    return {
+        'semesters': [{'id': s.pk, 'label': s.label} for s in semesters],
+        'departments': depts,
+        'default_from': p_start.isoformat() if p_start else '',
+        'default_to': p_end.isoformat() if p_end else '',
+    }
+
+
+def _days_inclusive(start, end) -> list:
+    if not start or not end or end < start:
+        return []
+    out = []
+    cur = start
+    while cur <= end:
+        out.append(cur)
+        cur += timedelta(days=1)
+    return out
+
+
+@login_required
+@require_http_methods(['GET'])
+def hod_nt_dr_compiled_excel(request):
+    """
+    One compiled NT DR Excel across multiple academic semesters + departments + date range.
+    Faculty with the same short name are merged into a single row; Academic semester and
+    Department columns list every scope they appear in.
+    """
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    if not can_access_nt_dr_compiled_export(request):
+        messages.error(request, 'Compiled NT DR Excel is available to semester admin and super admin only.')
+        return redirect('core:hod_nt_dr_hub')
+    scope = _nt_dr_scope(request)
+    if scope.get('kind') == 'department_fixed':
+        messages.error(request, 'Compiled multi-scope Excel is available for admin scope only.')
+        return _redirect_nt('core:hod_nt_dr_hub', scope)
+
+    from core.semester_scope import departments_for_institute_semester
+
+    sem_ids = []
+    for raw in request.GET.getlist('semester_id') or request.GET.getlist('institute_semester_id'):
+        if str(raw).isdigit():
+            sem_ids.append(int(raw))
+    dept_ids = []
+    for raw in request.GET.getlist('department_id'):
+        if str(raw).isdigit():
+            dept_ids.append(int(raw))
+
+    allowed_sems = {s.pk: s for s in (scope.get('semester_choices') or [])}
+    if not allowed_sems and scope.get('selected_semester_id'):
+        s = InstituteSemester.objects.filter(pk=scope['selected_semester_id']).first()
+        if s:
+            allowed_sems = {s.pk: s}
+    if not sem_ids:
+        sem_ids = list(allowed_sems.keys())
+    sem_ids = [sid for sid in sem_ids if sid in allowed_sems]
+    if not sem_ids:
+        messages.error(request, 'Select at least one academic semester.')
+        return _redirect_nt('core:hod_nt_dr_hub', scope)
+
+    allowed_depts: dict[int, Department] = {}
+    for sid in sem_ids:
+        for d in departments_for_institute_semester(allowed_sems[sid]):
+            allowed_depts[d.pk] = d
+    if not dept_ids:
+        dept_ids = list(allowed_depts.keys())
+    departments = [allowed_depts[did] for did in dept_ids if did in allowed_depts]
+    if not departments:
+        messages.error(request, 'Select at least one department.')
+        return _redirect_nt('core:hod_nt_dr_hub', scope)
+
+    date_from = _parse_date(request.GET.get('date_from') or request.GET.get('from'))
+    date_to = _parse_date(request.GET.get('date_to') or request.GET.get('to') or request.GET.get('upto'))
+    p_start, p_end = _period_bounds(departments)
+    if not date_from:
+        date_from = p_start
+    if not date_to:
+        date_to = p_end
+    if not date_from or not date_to:
+        messages.error(request, 'Set a date range (from / upto).')
+        return _redirect_nt('core:hod_nt_dr_hub', scope)
+    if date_to < date_from:
+        messages.error(request, 'End date cannot be before start date.')
+        return _redirect_nt('core:hod_nt_dr_hub', scope)
+
+    days = _days_inclusive(date_from, date_to)
+    if len(days) > 120:
+        messages.error(request, 'Date range is too long (max 120 days). Narrow the range and try again.')
+        return _redirect_nt('core:hod_nt_dr_hub', scope)
+
+    faculty_groups = _nt_dr_combined_faculty_groups(departments)
+    dept_id_list = [d.pk for d in departments]
+    entries = list(
+        NonTeachingDrEntry.objects.filter(
+            department_id__in=dept_id_list,
+            report_date__gte=date_from,
+            report_date__lte=date_to,
+        ).select_related('faculty', 'department', 'department__institute_semester')
+    )
+    # Prefer scope labels from actual entries when present (more accurate merge labels)
+    entry_scope: dict[str, dict] = {}
+    for e in entries:
+        fac = e.faculty
+        if not fac:
+            continue
+        key = faculty_merge_key(fac)
+        bucket = entry_scope.setdefault(key, {'sems': set(), 'depts': set()})
+        if e.department_id:
+            bucket['depts'].add(e.department.name)
+            sem = getattr(e.department, 'institute_semester', None)
+            if sem and sem.label:
+                bucket['sems'].add(sem.label)
+    for g in faculty_groups:
+        extra = entry_scope.get(g['key'])
+        if not extra:
+            continue
+        if extra['sems']:
+            g['semester_labels'] = sorted(extra['sems'] | set(g.get('semester_labels') or []))
+        if extra['depts']:
+            g['dept_names'] = sorted(extra['depts'] | set(g.get('dept_names') or []))
+
+    wb = build_nt_dr_compiled_range_workbook(departments, faculty_groups, entries, days)
+    fname = (
+        f'NT_DR_COMPILED_{date_from.strftime("%d-%m-%Y")}_to_{date_to.strftime("%d-%m-%Y")}.xlsx'
+    )
     return workbook_response(wb, fname.replace(' ', '_'))
 
 

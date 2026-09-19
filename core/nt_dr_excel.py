@@ -50,6 +50,7 @@ FILLS = {
     'title': PatternFill('solid', fgColor='1E293B'),
     'sub': PatternFill('solid', fgColor='334155'),
     'fac': PatternFill('solid', fgColor='FDE68A'),
+    'scope': PatternFill('solid', fgColor='A5F3FC'),
     'load': PatternFill('solid', fgColor='FBCFE8'),
     'parent': PatternFill('solid', fgColor='BAE6FD'),
     'follow': PatternFill('solid', fgColor='BBF7D0'),
@@ -287,6 +288,109 @@ for a, b, _t, key in HEADERS_ROW3:
     for c in range(a, b + 1):
         SUB_FILL_BY_COL[c] = FILLS[key]
 
+_LEFT_COLS = {2, 9, 10, 23, 33, 36, 38, 58, 60, 62, 65, 67, 73}
+_CREDIT_COLS = {8, 16, 22, 27, 32, 35, 40, 43, 47, 49, 51, 53, 54, 56, 72, 74, 75}
+_DAILY_SUM_COLS = {
+    6, 7, 8,
+    12, 13, 14, 15, 16,
+    17, 18, 19, 20, 21, 22,
+    24, 25, 26, 27,
+    28, 29, 30, 31, 32,
+    34, 35,
+    37, 39, 40,
+    41, 42, 43,
+    44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56,
+    59, 61, 63, 64, 66, 68, 70, 71, 72,
+    74, 75,
+}
+_SCOPE_OFFSET = 2
+
+
+def _sheet_layout(with_scope: bool):
+    """Return (ncols, headers_row3, sub_headers, col_widths, sub_fill, left_cols, credit_cols, sum_cols, id_end_col)."""
+    if not with_scope:
+        return (
+            NCOLS,
+            HEADERS_ROW3,
+            SUB_HEADERS,
+            COL_WIDTHS,
+            SUB_FILL_BY_COL,
+            _LEFT_COLS,
+            _CREDIT_COLS,
+            _DAILY_SUM_COLS,
+            5,
+        )
+    off = _SCOPE_OFFSET
+    headers = [
+        (1, 1, 'Sr', 'fac'),
+        (2, 2, 'Academic semester', 'scope'),
+        (3, 3, 'Department', 'scope'),
+    ]
+    for a, b, text, key in HEADERS_ROW3:
+        if a == 1:
+            continue
+        headers.append((a + off, b + off, text, key))
+    subs = [
+        (1, 'Sr No.'),
+        (2, 'Academic semester'),
+        (3, 'Department'),
+    ]
+    for col, text in SUB_HEADERS:
+        if col == 1:
+            continue
+        subs.append((col + off, text))
+    widths = {1: 6, 2: 22, 3: 22}
+    for col, w in COL_WIDTHS.items():
+        if col == 1:
+            continue
+        widths[col + off] = w
+    sub_fill = {1: FILLS['fac'], 2: FILLS['scope'], 3: FILLS['scope']}
+    for a, b, _t, key in headers:
+        for c in range(a, b + 1):
+            if c not in sub_fill:
+                sub_fill[c] = FILLS[key]
+    left = {2, 3} | {c + off for c in _LEFT_COLS}
+    credit = {c + off for c in _CREDIT_COLS}
+    sums = {c + off for c in _DAILY_SUM_COLS}
+    return NCOLS + off, headers, subs, widths, sub_fill, left, credit, sums, 7
+
+
+def _expand_vals_with_scope(vals: dict, sem_label: str, dept_label: str) -> dict:
+    out = {1: vals.get(1), 2: sem_label or '', 3: dept_label or ''}
+    for c, v in vals.items():
+        if c == 1:
+            continue
+        out[c + _SCOPE_OFFSET] = v
+    return out
+
+
+def _merge_identical_column_runs(ws, col: int, start_row: int, end_row: int) -> None:
+    """Merge consecutive cells in a column that share the same non-empty value (group headers)."""
+    if end_row < start_row:
+        return
+    run_start = start_row
+    run_val = ws.cell(start_row, col).value
+    for r in range(start_row + 1, end_row + 2):
+        cur = ws.cell(r, col).value if r <= end_row else object()
+        if cur == run_val:
+            continue
+        if run_val not in (None, '') and r - 1 > run_start:
+            ws.merge_cells(
+                start_row=run_start,
+                start_column=col,
+                end_row=r - 1,
+                end_column=col,
+            )
+            top = ws.cell(run_start, col)
+            top.alignment = Alignment(wrap_text=True, vertical='center', horizontal='center')
+            top.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
+            for rr in range(run_start, r):
+                cell = ws.cell(rr, col)
+                cell.fill = FILLS['scope']
+                cell.border = THIN
+        run_start = r
+        run_val = cur if r <= end_row else None
+
 
 _MERGE_INT_FIELDS = (
     'fu_la_received',
@@ -397,7 +501,12 @@ def _write_daily_sheet(
     inst_label: str,
     attr_map: dict | None = None,
     faculty_display_names: dict | None = None,
+    faculty_scope_meta: dict | None = None,
 ):
+    with_scope = bool(faculty_scope_meta)
+    ncols, headers, subs, widths, sub_fill, left_cols, credit_cols, sum_cols, id_end = _sheet_layout(
+        with_scope
+    )
     name = _sheet_name_for_date(report_date)
     used = {ws.title for ws in wb.worksheets}
     base = name[:28]
@@ -414,7 +523,7 @@ def _write_daily_sheet(
     ws.page_setup.paperSize = ws.PAPERSIZE_A3
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.print_title_rows = '1:4'
-    ws.freeze_panes = 'F5'
+    ws.freeze_panes = 'H5' if with_scope else 'F5'
 
     _cell(
         ws,
@@ -423,21 +532,22 @@ def _write_daily_sheet(
         f'DAILY REPORT (NON-TEACHING)  ·  {dept.name}  ·  {inst_label}  ·  {report_date.strftime("%d %b %Y, %A")}',
         FILLS['title'],
         WHITE_LG,
-        merge=(1, NCOLS),
+        merge=(1, ncols),
     )
     ws.row_dimensions[1].height = 26
     _cell(
         ws,
         2,
         1,
-        'L.J. Institute of Engineering and Technology  ·  Credits auto-calculated as per IMP RULES',
+        'L.J. Institute of Engineering and Technology  ·  Credits auto-calculated as per IMP RULES'
+        + ('  ·  Grouped by Academic semester → Department → Faculty (merged cells)' if with_scope else ''),
         FILLS['sub'],
         WHITE,
-        merge=(2, NCOLS),
+        merge=(2, ncols),
     )
     ws.row_dimensions[2].height = 18
 
-    for a, b, text, key in HEADERS_ROW3:
+    for a, b, text, key in headers:
         _cell(ws, 3, a, text.upper(), FILLS[key], HDR, merge=(3, b) if a != b else None)
         if a != b:
             for c in range(a, b + 1):
@@ -445,11 +555,11 @@ def _write_daily_sheet(
                 ws.cell(3, c).border = THIN
     ws.row_dimensions[3].height = 22
 
-    for col, text in SUB_HEADERS:
-        _cell(ws, 4, col, text, SUB_FILL_BY_COL[col], HDR)
+    for col, text in subs:
+        _cell(ws, 4, col, text, sub_fill[col], HDR)
     ws.row_dimensions[4].height = 48
 
-    for col, w in COL_WIDTHS.items():
+    for col, w in widths.items():
         ws.column_dimensions[get_column_letter(col)].width = w
 
     for i, fac in enumerate(faculties, start=1):
@@ -539,37 +649,37 @@ def _write_daily_sheet(
             75: float(total_with_hod),
             76: fac.short_name,
         }
+        if with_scope:
+            meta = (faculty_scope_meta or {}).get(fac.pk) or ('', '')
+            vals = _expand_vals_with_scope(vals, meta[0], meta[1])
         for c, v in vals.items():
-            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 9, 10, 23, 33, 36, 38, 58, 60, 62, 65, 67, 73) else WRAP)
-            if c in (8, 16, 22, 27, 32, 35, 40, 43, 47, 49, 51, 53, 54, 56, 72, 74, 75):
+            row_fill = fill
+            if with_scope and c in (2, 3):
+                row_fill = FILLS['scope'] if i % 2 else PatternFill('solid', fgColor='CFFAFE')
+            cell = _cell(
+                ws, r, c, v, row_fill, BODY, LEFT if c in left_cols else WRAP
+            )
+            if c in credit_cols:
                 cell.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
                 cell.number_format = '0.00'
         ws.row_dimensions[r].height = 32
 
+    if with_scope and faculties:
+        data_start = 5
+        data_end = 4 + len(faculties)
+        _merge_identical_column_runs(ws, 2, data_start, data_end)
+        _merge_identical_column_runs(ws, 3, data_start, data_end)
+
     tot_row = 5 + len(faculties)
-    _cell(ws, tot_row, 1, 'TOTAL', FILLS['total'], HDR, merge=(tot_row, 5))
-    for c in range(1, NCOLS + 1):
+    _cell(ws, tot_row, 1, 'TOTAL', FILLS['total'], HDR, merge=(tot_row, id_end))
+    for c in range(1, ncols + 1):
         ws.cell(tot_row, c).fill = FILLS['total']
         ws.cell(tot_row, c).border = THIN
         ws.cell(tot_row, c).font = HDR
-    # SUM columns: all numeric data columns (count + credit)
-    _DAILY_SUM_COLS = {
-        6, 7, 8,
-        12, 13, 14, 15, 16,
-        17, 18, 19, 20, 21, 22,
-        24, 25, 26, 27,
-        28, 29, 30, 31, 32,
-        34, 35,
-        37, 39, 40,
-        41, 42, 43,
-        44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56,
-        59, 61, 63, 64, 66, 68, 70, 71, 72,
-        74, 75,
-    }
     start_data = 5
     end_data = 4 + len(faculties)
     if faculties:
-        for c in sorted(_DAILY_SUM_COLS):
+        for c in sorted(sum_cols):
             letter = get_column_letter(c)
             cell = ws.cell(tot_row, c, f'=SUM({letter}{start_data}:{letter}{end_data})')
             cell.number_format = '0.00'
@@ -577,7 +687,7 @@ def _write_daily_sheet(
             cell.fill = FILLS['total']
             cell.border = THIN
             cell.alignment = WRAP
-    ws.auto_filter.ref = f'A4:{get_column_letter(NCOLS)}{end_data if faculties else 4}'
+    ws.auto_filter.ref = f'A4:{get_column_letter(ncols)}{end_data if faculties else 4}'
     return ws
 
 
@@ -596,15 +706,22 @@ def _write_compile_sheet(
     inst_label: str,
     attr_map_by_date: dict | None = None,
     faculty_display_names: dict | None = None,
+    faculty_scope_meta: dict | None = None,
 ):
     """
-    Compile sheet: same column structure as daily sheets (NCOLS=76),
-    but values are summed / combined across all days in the week.
+    Compile sheet: same column structure as daily sheets,
+    but values are summed / combined across all days in the week/range.
     Text fields (roll nos, descriptions) are joined with newlines.
     Numeric fields are summed. HOD text fields show the last non-empty value.
     """
+    with_scope = bool(faculty_scope_meta)
+    ncols, headers, subs, widths, sub_fill, left_cols, credit_cols, sum_cols, id_end = _sheet_layout(
+        with_scope
+    )
     days = week['days']
-    ws = wb.create_sheet(f'(WK {week["week"]}) COMPILE'[:31])
+    week_no = week.get('week') or 0
+    sheet_title = 'RANGE COMPILE' if week_no == 0 else f'(WK {week_no}) COMPILE'
+    ws = wb.create_sheet(sheet_title[:31])
     ws.page_setup.orientation = 'landscape'
     ws.page_setup.fitToPage = True
     ws.page_setup.fitToWidth = 1
@@ -612,24 +729,32 @@ def _write_compile_sheet(
     ws.page_setup.paperSize = ws.PAPERSIZE_A3
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.print_title_rows = '1:4'
-    ws.freeze_panes = 'F5'
+    ws.freeze_panes = 'H5' if with_scope else 'F5'
 
     week_label = _week_range_label(week)
-    _cell(
-        ws, 1, 1,
-        f'NON-TEACHING DR WEEKLY COMPILE  ·  {dept.name}  ·  {inst_label}  ·  ISO Week {week["week"]}  ·  {week_label}',
-        FILLS['title'], WHITE_LG, merge=(1, NCOLS),
-    )
+    if week_no == 0:
+        title_line = (
+            f'NON-TEACHING DR COMPILED RANGE  ·  {dept.name}  ·  {inst_label}  ·  {week_label}'
+        )
+        sub_line = (
+            f'L.J. Institute of Engineering and Technology  ·  Combined totals for '
+            f'{len(days)} day(s)  ·  Grouped Academic semester → Department → Faculty'
+        )
+    else:
+        title_line = (
+            f'NON-TEACHING DR WEEKLY COMPILE  ·  {dept.name}  ·  {inst_label}  ·  '
+            f'ISO Week {week_no}  ·  {week_label}'
+        )
+        sub_line = (
+            f'L.J. Institute of Engineering and Technology  ·  Week {week_no} combined totals  ·  '
+            f'{", ".join(d.strftime("%d %b %a") for d in days)}'
+        )
+    _cell(ws, 1, 1, title_line, FILLS['title'], WHITE_LG, merge=(1, ncols))
     ws.row_dimensions[1].height = 26
-    _cell(
-        ws, 2, 1,
-        f'L.J. Institute of Engineering and Technology  ·  Week {week["week"]} combined totals  ·  {", ".join(d.strftime("%d %b %a") for d in days)}',
-        FILLS['sub'], WHITE, merge=(2, NCOLS),
-    )
+    _cell(ws, 2, 1, sub_line, FILLS['sub'], WHITE, merge=(2, ncols))
     ws.row_dimensions[2].height = 18
 
-    # Row 3 — section headers (same as daily)
-    for a, b, text, key in HEADERS_ROW3:
+    for a, b, text, key in headers:
         _cell(ws, 3, a, text.upper(), FILLS[key], HDR, merge=(3, b) if a != b else None)
         if a != b:
             for c in range(a, b + 1):
@@ -637,12 +762,11 @@ def _write_compile_sheet(
                 ws.cell(3, c).border = THIN
     ws.row_dimensions[3].height = 22
 
-    # Row 4 — sub-headers (same as daily)
-    for col, text in SUB_HEADERS:
-        _cell(ws, 4, col, text, SUB_FILL_BY_COL[col], HDR)
+    for col, text in subs:
+        _cell(ws, 4, col, text, sub_fill[col], HDR)
     ws.row_dimensions[4].height = 48
 
-    for col, w in COL_WIDTHS.items():
+    for col, w in widths.items():
         ws.column_dimensions[get_column_letter(col)].width = w
 
     # ── Faculty data rows ────────────────────────────────────────
@@ -781,38 +905,44 @@ def _write_compile_sheet(
             75: float(total_week),
             76: fac.short_name,
         }
-
+        if with_scope:
+            meta = (faculty_scope_meta or {}).get(fac.pk) or ('', '')
+            vals = _expand_vals_with_scope(vals, meta[0], meta[1])
         for c, v in vals.items():
-            cell = _cell(ws, r, c, v, fill, BODY, LEFT if c in (2, 9, 10, 23, 33, 36, 38, 58, 60, 62, 65, 67, 73) else WRAP)
-            if c in (8, 16, 22, 27, 32, 35, 40, 43, 47, 49, 51, 53, 54, 56, 72, 74, 75):
+            row_fill = fill
+            if with_scope and c in (2, 3):
+                row_fill = FILLS['scope'] if i % 2 else PatternFill('solid', fgColor='CFFAFE')
+            cell = _cell(ws, r, c, v, row_fill, BODY, LEFT if c in left_cols else WRAP)
+            if c in credit_cols:
                 cell.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
                 cell.number_format = '0.00'
         ws.row_dimensions[r].height = 36
 
+    if with_scope and faculties:
+        data_start = 5
+        data_end = 4 + len(faculties)
+        _merge_identical_column_runs(ws, 2, data_start, data_end)
+        _merge_identical_column_runs(ws, 3, data_start, data_end)
+
     # ── Totals row ───────────────────────────────────────────────
     tot_row = 5 + len(faculties)
-    _cell(ws, tot_row, 1, 'WEEKLY TOTAL', FILLS['total'], HDR, merge=(tot_row, 5))
-    for c in range(1, NCOLS + 1):
+    _cell(
+        ws,
+        tot_row,
+        1,
+        'RANGE TOTAL' if week_no == 0 else 'WEEKLY TOTAL',
+        FILLS['total'],
+        HDR,
+        merge=(tot_row, id_end),
+    )
+    for c in range(1, ncols + 1):
         ws.cell(tot_row, c).fill = FILLS['total']
         ws.cell(tot_row, c).border = THIN
         ws.cell(tot_row, c).font = HDR
-    _COMPILE_SUM_COLS = {
-        6, 7, 8,
-        12, 13, 14, 15, 16,
-        17, 18, 19, 20, 21, 22,
-        24, 25, 26, 27,
-        28, 29, 30, 31, 32,
-        34, 35,
-        37, 39, 40,
-        41, 42, 43,
-        44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56,
-        59, 61, 63, 64, 66, 68, 70, 71, 72,
-        74, 75,
-    }
     start_data = 5
     end_data = 4 + len(faculties)
     if faculties:
-        for c in sorted(_COMPILE_SUM_COLS):
+        for c in sorted(sum_cols):
             letter = get_column_letter(c)
             cell = ws.cell(tot_row, c, f'=SUM({letter}{start_data}:{letter}{end_data})')
             cell.number_format = '0.00'
@@ -820,7 +950,7 @@ def _write_compile_sheet(
             cell.fill = FILLS['total']
             cell.border = THIN
             cell.alignment = WRAP
-    ws.auto_filter.ref = f'A4:{get_column_letter(NCOLS)}{end_data if faculties else 4}'
+    ws.auto_filter.ref = f'A4:{get_column_letter(ncols)}{end_data if faculties else 4}'
     return ws
 
 
@@ -830,14 +960,28 @@ def build_nt_dr_combined_workbook(
     entries,
     days: list[date],
     week: dict | None = None,
+    *,
+    with_scope_columns: bool = False,
+    title_label: str | None = None,
+    inst_label_override: str | None = None,
 ) -> Workbook:
     """Single workbook: all departments on one sheet per day + weekly compile (faculty merged by short name)."""
-    inst = ''
-    if departments:
-        sem = getattr(departments[0], 'institute_semester', None)
-        if sem:
-            inst = sem.label
-    dept_title = _DeptTitle('ALL DEPARTMENTS — COMBINED', getattr(departments[0], 'institute_semester', None) if departments else None)
+    inst = inst_label_override or ''
+    if not inst and departments:
+        labels = []
+        for d in departments:
+            sem = getattr(d, 'institute_semester', None)
+            if sem and sem.label and sem.label not in labels:
+                labels.append(sem.label)
+        inst = ' + '.join(labels) if labels else ''
+        if not inst:
+            sem = getattr(departments[0], 'institute_semester', None)
+            if sem:
+                inst = sem.label
+    dept_title = _DeptTitle(
+        title_label or 'ALL DEPARTMENTS — COMBINED',
+        getattr(departments[0], 'institute_semester', None) if departments else None,
+    )
 
     entries_list = list(entries)
     entries_by_key_date: dict[tuple[str, date], list[tuple]] = {}
@@ -850,14 +994,22 @@ def build_nt_dr_combined_workbook(
         entries_by_key_date.setdefault((key, e.report_date), []).append((e, dept_name))
 
     display_names: dict[int, str] = {}
+    faculty_scope_meta: dict[int, tuple[str, str]] = {}
     rep_faculties = []
     for g in faculty_groups:
         rep = g['rep']
         rep_faculties.append(rep)
-        if len(g['dept_names']) > 1:
+        if with_scope_columns:
+            display_names[rep.pk] = rep.full_name
+        elif len(g['dept_names']) > 1:
             display_names[rep.pk] = f"{rep.full_name}\n({', '.join(g['dept_names'])})"
         else:
             display_names[rep.pk] = rep.full_name
+        sem_lbl = ', '.join(g.get('semester_labels') or [])
+        dept_lbl = ', '.join(g.get('dept_names') or [])
+        faculty_scope_meta[rep.pk] = (sem_lbl, dept_lbl)
+
+    scope_meta = faculty_scope_meta if with_scope_columns else None
 
     attr_map_by_date: dict[tuple[int, date], Decimal] = {}
     try:
@@ -917,6 +1069,7 @@ def build_nt_dr_combined_workbook(
             inst,
             attr_map=day_attr,
             faculty_display_names=display_names,
+            faculty_scope_meta=scope_meta,
         )
     if week is not None:
         _write_compile_sheet(
@@ -928,7 +1081,194 @@ def build_nt_dr_combined_workbook(
             inst,
             attr_map_by_date=attr_map_by_date,
             faculty_display_names=display_names,
+            faculty_scope_meta=scope_meta,
         )
+    return wb
+
+
+def build_nt_dr_compiled_range_workbook(
+    departments,
+    faculty_groups: list[dict],
+    entries,
+    days: list[date],
+) -> Workbook:
+    """
+    Compiled multi-semester/dept range workbook.
+    Rows are ordered Academic semester → Department → Faculty.
+    Same semester / department cells are merged so each group reads as one block.
+    Faculty who teach in multiple departments appear once under each department
+    (credits for that department only).
+    """
+    if not days:
+        wb = Workbook()
+        ws = wb.active
+        ws.title = 'Compiled'
+        ws.cell(1, 1, 'No days in the selected date range.')
+        return wb
+
+    week_meta = {
+        'year': days[0].year,
+        'week': 0,
+        'monday': days[0],
+        'saturday': days[-1],
+        'days': list(days),
+    }
+    sem_labels = []
+    for d in departments:
+        sem = getattr(d, 'institute_semester', None)
+        if sem and sem.label and sem.label not in sem_labels:
+            sem_labels.append(sem.label)
+    title = 'COMPILED NT DR — MULTI SCOPE'
+    inst = ' + '.join(sem_labels) if sem_labels else 'Multi-scope'
+
+    # One Excel row per (faculty short-name, department), sorted for grouping.
+    hier_rows: list[dict] = []
+    uid = 10_000_000
+    for g in faculty_groups:
+        by_dept = g.get('by_dept') or {}
+        if not by_dept:
+            # Fallback: single combined scope row
+            uid += 1
+            rep = g['rep']
+            hier_rows.append(
+                {
+                    'row_pk': uid,
+                    'key': g['key'],
+                    'rep': rep,
+                    'faculty_ids': set(g['faculty_ids']),
+                    'dept_id': None,
+                    'dept_name': ', '.join(g.get('dept_names') or []),
+                    'semester_label': ', '.join(g.get('semester_labels') or []),
+                }
+            )
+            continue
+        for info in by_dept.values():
+            uid += 1
+            rep = g['rep']
+            hier_rows.append(
+                {
+                    'row_pk': uid,
+                    'key': g['key'],
+                    'rep': rep,
+                    'faculty_ids': set(info.get('faculty_ids') or g['faculty_ids']),
+                    'dept_id': info.get('dept_id'),
+                    'dept_name': info.get('dept_name') or '',
+                    'semester_label': info.get('semester_label') or '',
+                }
+            )
+
+    hier_rows.sort(
+        key=lambda r: (
+            (r.get('semester_label') or '').upper(),
+            (r.get('dept_name') or '').upper(),
+            (r['rep'].short_name or '').upper(),
+            (r['rep'].full_name or '').lower(),
+            r['row_pk'],
+        )
+    )
+
+    # Pseudo-faculty objects with unique pk so sheets can hold one row per dept block.
+    row_faculties = []
+    display_names: dict[int, str] = {}
+    faculty_scope_meta: dict[int, tuple[str, str]] = {}
+    for r in hier_rows:
+        rep = r['rep']
+        pseudo = SimpleNamespace(
+            pk=r['row_pk'],
+            full_name=rep.full_name,
+            short_name=rep.short_name,
+            mobile_no=getattr(rep, 'mobile_no', None) or '',
+            date_of_joining=getattr(rep, 'date_of_joining', None),
+        )
+        row_faculties.append(pseudo)
+        display_names[r['row_pk']] = rep.full_name
+        faculty_scope_meta[r['row_pk']] = (r['semester_label'], r['dept_name'])
+
+    entries_list = list(entries)
+    entries_by_key_date_dept: dict[tuple[str, date, int | None], list[tuple]] = {}
+    for e in entries_list:
+        fac = getattr(e, 'faculty', None)
+        if not fac:
+            continue
+        key = faculty_merge_key(fac)
+        dept_name = e.department.name if getattr(e, 'department', None) else ''
+        dept_id = getattr(e, 'department_id', None)
+        entries_by_key_date_dept.setdefault((key, e.report_date, dept_id), []).append((e, dept_name))
+
+    attr_map_by_date: dict[tuple[int, date], Decimal] = {}
+    try:
+        from core.models import NonTeachingDrPeriod
+        from core.nt_dr_hod import default_hod_faculty_id
+
+        # Map real faculty_id → list of hierarchical row_pks that include that faculty
+        fac_to_rows: dict[int, list[int]] = {}
+        for r in hier_rows:
+            for fid in r['faculty_ids']:
+                fac_to_rows.setdefault(int(fid), []).append(r['row_pk'])
+
+        for dept in departments:
+            period = NonTeachingDrPeriod.objects.filter(department=dept).first()
+            default_hod_id = default_hod_faculty_id(dept, period)
+            for d in days:
+                day_entries = [e for e in entries_list if e.department_id == dept.pk and e.report_date == d]
+                day_map = _build_attribution_map(day_entries, default_hod_id)
+                for fac_id, plus in day_map.items():
+                    for row_pk in fac_to_rows.get(int(fac_id), []):
+                        # Only attribute onto the matching department block
+                        row = next((x for x in hier_rows if x['row_pk'] == row_pk), None)
+                        if row and row.get('dept_id') not in (None, dept.pk):
+                            continue
+                        attr_map_by_date[(row_pk, d)] = attr_map_by_date.get((row_pk, d), Decimal('0')) + plus
+    except Exception:
+        pass
+
+    entries_map: dict[tuple, object] = {}
+    for r in hier_rows:
+        for d in days:
+            tagged = entries_by_key_date_dept.get((r['key'], d, r.get('dept_id')), [])
+            if r.get('dept_id') is None:
+                # Fallback: any dept for this key on that day
+                tagged = []
+                for (k, day, _did), items in entries_by_key_date_dept.items():
+                    if k == r['key'] and day == d:
+                        tagged.extend(items)
+            tagged = [(e, dn) for e, dn in tagged if e.faculty_id in r['faculty_ids']]
+            merged = merge_nt_dr_entries(tagged)
+            if merged:
+                entries_map[(r['row_pk'], d)] = merged
+
+    dept_title = _DeptTitle(title, getattr(departments[0], 'institute_semester', None) if departments else None)
+    wb = Workbook()
+    _write_rules_sheet(wb)
+    for d in days:
+        entries_by_fid = {}
+        for r in hier_rows:
+            ent = entries_map.get((r['row_pk'], d))
+            if ent:
+                entries_by_fid[r['row_pk']] = ent
+        day_attr = {rpk: plus for (rpk, day), plus in attr_map_by_date.items() if day == d}
+        _write_daily_sheet(
+            wb,
+            dept_title,
+            d,
+            row_faculties,
+            entries_by_fid,
+            inst,
+            attr_map=day_attr,
+            faculty_display_names=display_names,
+            faculty_scope_meta=faculty_scope_meta,
+        )
+    _write_compile_sheet(
+        wb,
+        dept_title,
+        week_meta,
+        row_faculties,
+        entries_map,
+        inst,
+        attr_map_by_date=attr_map_by_date,
+        faculty_display_names=display_names,
+        faculty_scope_meta=faculty_scope_meta,
+    )
     return wb
 
 

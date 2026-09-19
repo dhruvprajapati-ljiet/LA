@@ -1,0 +1,311 @@
+{% if show_nt_dr_compile and compile_catalog and compile_catalog.semesters %}
+<div class="nt-compile-panel" id="ntCompilePanel">
+    <div class="nt-compile-glow" aria-hidden="true"></div>
+    <div class="nt-compile-inner">
+        <div class="nt-compile-head">
+            <div class="nt-compile-badge"><i class="fas fa-layer-group"></i></div>
+            <div>
+                <h2 class="nt-compile-title">Compiled NT DR</h2>
+                <p class="nt-compile-sub">Multi academic semester · multi department · date range · faculty merged into one row</p>
+            </div>
+        </div>
+
+        <div class="nt-compile-grid">
+            <div class="nt-compile-field nt-compile-field--sem">
+                <div class="nt-compile-label-row">
+                    <label class="nt-compile-label">Academic semester</label>
+                    <div class="nt-compile-mini-actions">
+                        <button type="button" class="nt-chip-btn" data-nt-select="sem" data-nt-mode="all">All</button>
+                        <button type="button" class="nt-chip-btn" data-nt-select="sem" data-nt-mode="none">Clear</button>
+                    </div>
+                </div>
+                <div class="nt-multi" id="ntSemList" role="listbox" aria-multiselectable="true"></div>
+            </div>
+
+            <div class="nt-compile-field nt-compile-field--dept">
+                <div class="nt-compile-label-row">
+                    <label class="nt-compile-label">Department</label>
+                    <div class="nt-compile-mini-actions">
+                        <button type="button" class="nt-chip-btn" data-nt-select="dept" data-nt-mode="all">All</button>
+                        <button type="button" class="nt-chip-btn" data-nt-select="dept" data-nt-mode="none">Clear</button>
+                    </div>
+                </div>
+                <div class="nt-multi" id="ntDeptList" role="listbox" aria-multiselectable="true"></div>
+            </div>
+
+            <div class="nt-compile-field nt-compile-field--dates">
+                <label class="nt-compile-label">Date range</label>
+                <div class="nt-date-row">
+                    <div>
+                        <span class="nt-date-hint">From</span>
+                        <input type="date" class="form-control nt-date-input" id="ntDateFrom" value="{{ compile_catalog.default_from }}">
+                    </div>
+                    <div class="nt-date-arrow" aria-hidden="true"><i class="fas fa-arrow-right"></i></div>
+                    <div>
+                        <span class="nt-date-hint">Upto</span>
+                        <input type="date" class="form-control nt-date-input" id="ntDateTo" value="{{ compile_catalog.default_to }}">
+                    </div>
+                </div>
+                <p class="nt-compile-hint mb-0">Excel is sorted <strong>Academic semester → Department → Faculty</strong>. Same semester and department cells are merged into one block. Faculty in multiple departments appear under each department. Includes daily sheets plus a colourful <strong>RANGE COMPILE</strong> sheet.</p>
+            </div>
+        </div>
+
+        <div class="nt-compile-footer">
+            <div class="nt-compile-stats" id="ntCompileStats">Select semester &amp; department</div>
+            <a href="#" id="ntCompileDownload" class="btn nt-compile-btn report-export-busy"
+               data-report-export-title="Building compiled NT DR…"
+               data-report-export-detail="Merging faculty across selected semesters and departments. Keep this tab open until the download starts.">
+                <i class="fas fa-file-excel me-2"></i>Download compiled Excel
+            </a>
+        </div>
+    </div>
+</div>
+
+<style>
+@keyframes ntCompileIn {
+    from { opacity: 0; transform: translateY(18px) scale(.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ntChipPop {
+    0% { transform: scale(.92); }
+    60% { transform: scale(1.04); }
+    100% { transform: scale(1); }
+}
+@keyframes ntGlowPulse {
+    0%, 100% { opacity: .45; transform: translate(-10%, -20%) scale(1); }
+    50% { opacity: .8; transform: translate(5%, -10%) scale(1.08); }
+}
+.nt-compile-panel {
+    position: relative; overflow: hidden; margin: 0 0 1.35rem;
+    border-radius: 22px; border: 1px solid rgba(15, 23, 42, .08);
+    background: linear-gradient(145deg, #0f172a 0%, #1e293b 42%, #0f766e 140%);
+    box-shadow: 0 18px 50px rgba(15, 23, 42, .28);
+    animation: ntCompileIn .55s cubic-bezier(.22, 1, .36, 1) both;
+}
+.nt-compile-glow {
+    position: absolute; width: 280px; height: 280px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(45, 212, 191, .45), transparent 70%);
+    top: -80px; right: -40px; pointer-events: none;
+    animation: ntGlowPulse 5s ease-in-out infinite;
+}
+.nt-compile-inner { position: relative; z-index: 1; padding: 1.25rem 1.35rem 1.15rem; color: #f8fafc; }
+.nt-compile-head { display: flex; gap: .9rem; align-items: flex-start; margin-bottom: 1.1rem; }
+.nt-compile-badge {
+    width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #2dd4bf, #14b8a6); color: #0f172a; font-size: 1.15rem;
+    box-shadow: 0 8px 20px rgba(45, 212, 191, .35);
+}
+.nt-compile-title { margin: 0; font-size: 1.25rem; font-weight: 800; letter-spacing: -.02em; color: #fff; }
+.nt-compile-sub { margin: .2rem 0 0; color: #99f6e4; font-size: .88rem; }
+.nt-compile-grid {
+    display: grid; gap: 1rem;
+    grid-template-columns: 1.1fr 1.2fr 1fr;
+}
+@media (max-width: 992px) {
+    .nt-compile-grid { grid-template-columns: 1fr; }
+}
+.nt-compile-field {
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1);
+    border-radius: 16px; padding: .85rem .9rem;
+    backdrop-filter: blur(8px);
+    transition: border-color .2s, transform .2s, background .2s;
+}
+.nt-compile-field:hover { border-color: rgba(45, 212, 191, .45); background: rgba(255,255,255,.09); }
+.nt-compile-label {
+    display: block; font-size: .72rem; font-weight: 800; letter-spacing: .08em;
+    text-transform: uppercase; color: #5eead4; margin-bottom: .45rem;
+}
+.nt-compile-label-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .35rem; }
+.nt-compile-label-row .nt-compile-label { margin-bottom: 0; }
+.nt-compile-mini-actions { display: flex; gap: .35rem; }
+.nt-chip-btn {
+    border: 0; border-radius: 999px; padding: .15rem .55rem; font-size: .7rem; font-weight: 700;
+    background: rgba(255,255,255,.12); color: #ecfeff; cursor: pointer;
+    transition: background .15s, transform .15s;
+}
+.nt-chip-btn:hover { background: rgba(45, 212, 191, .35); transform: translateY(-1px); }
+.nt-multi {
+    display: flex; flex-wrap: wrap; gap: .4rem; max-height: 148px; overflow: auto;
+    padding: .15rem;
+}
+.nt-multi-item {
+    appearance: none; border: 1px solid rgba(255,255,255,.18); background: rgba(15, 23, 42, .35);
+    color: #e2e8f0; border-radius: 999px; padding: .35rem .7rem; font-size: .78rem; font-weight: 700;
+    cursor: pointer; transition: all .18s ease;
+}
+.nt-multi-item:hover { border-color: #5eead4; color: #fff; }
+.nt-multi-item.is-on {
+    background: linear-gradient(135deg, #14b8a6, #0d9488); border-color: transparent; color: #042f2e;
+    box-shadow: 0 4px 12px rgba(20, 184, 166, .35);
+    animation: ntChipPop .28s ease;
+}
+.nt-date-row { display: flex; align-items: flex-end; gap: .55rem; flex-wrap: wrap; }
+.nt-date-hint { display: block; font-size: .68rem; font-weight: 700; color: #99f6e4; margin-bottom: .2rem; letter-spacing: .04em; text-transform: uppercase; }
+.nt-date-input {
+    background: rgba(15,23,42,.55) !important; border: 1px solid rgba(255,255,255,.16) !important;
+    color: #f8fafc !important; border-radius: 10px !important; min-width: 9.5rem;
+}
+.nt-date-input:focus { border-color: #2dd4bf !important; box-shadow: 0 0 0 .2rem rgba(45,212,191,.25) !important; }
+.nt-date-arrow { color: #5eead4; padding-bottom: .55rem; }
+.nt-compile-hint { margin-top: .7rem; font-size: .75rem; color: #cbd5e1; line-height: 1.45; }
+.nt-compile-footer {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem;
+    margin-top: 1rem; padding-top: .9rem; border-top: 1px solid rgba(255,255,255,.1);
+}
+.nt-compile-stats { font-size: .82rem; font-weight: 700; color: #99f6e4; }
+.nt-compile-btn {
+    background: linear-gradient(135deg, #22c55e, #16a34a) !important; border: 0 !important;
+    color: #fff !important; font-weight: 800 !important; border-radius: 12px !important;
+    padding: .65rem 1.15rem !important; box-shadow: 0 10px 24px rgba(22, 163, 74, .35);
+    transition: transform .18s, box-shadow .18s !important;
+}
+.nt-compile-btn:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(22, 163, 74, .42); color: #fff !important; }
+.nt-compile-btn.is-disabled { opacity: .55; pointer-events: none; }
+</style>
+
+{{ compile_catalog|json_script:"nt-compile-catalog" }}
+<script>
+(function () {
+    var el = document.getElementById('nt-compile-catalog');
+    if (!el) return;
+    var catalog = JSON.parse(el.textContent || '{}');
+    var semList = document.getElementById('ntSemList');
+    var deptList = document.getElementById('ntDeptList');
+    var dateFrom = document.getElementById('ntDateFrom');
+    var dateTo = document.getElementById('ntDateTo');
+    var stats = document.getElementById('ntCompileStats');
+    var btn = document.getElementById('ntCompileDownload');
+    var excelUrl = "{% url 'core:hod_nt_dr_compiled_excel' %}";
+    if (!semList || !deptList || !btn) return;
+
+    var selectedSem = new Set();
+    var selectedDept = new Set();
+
+    function renderSemesters() {
+        semList.innerHTML = '';
+        (catalog.semesters || []).forEach(function (s) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'nt-multi-item' + (selectedSem.has(String(s.id)) ? ' is-on' : '');
+            b.textContent = s.label;
+            b.dataset.id = String(s.id);
+            b.setAttribute('role', 'option');
+            b.setAttribute('aria-selected', selectedSem.has(String(s.id)) ? 'true' : 'false');
+            b.addEventListener('click', function () {
+                var id = String(s.id);
+                if (selectedSem.has(id)) selectedSem.delete(id); else selectedSem.add(id);
+                syncDeptsAfterSemChange();
+                renderAll();
+            });
+            semList.appendChild(b);
+        });
+    }
+
+    function visibleDepartments() {
+        return (catalog.departments || []).filter(function (d) {
+            return selectedSem.has(String(d.semester_id));
+        });
+    }
+
+    function syncDeptsAfterSemChange() {
+        var visible = new Set(visibleDepartments().map(function (d) { return String(d.id); }));
+        Array.from(selectedDept).forEach(function (id) {
+            if (!visible.has(id)) selectedDept.delete(id);
+        });
+    }
+
+    function renderDepartments() {
+        deptList.innerHTML = '';
+        var rows = visibleDepartments();
+        if (!rows.length) {
+            var empty = document.createElement('div');
+            empty.className = 'nt-compile-hint';
+            empty.textContent = selectedSem.size ? 'No departments for the selected semester(s).' : 'Pick an academic semester first.';
+            deptList.appendChild(empty);
+            return;
+        }
+        rows.forEach(function (d) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'nt-multi-item' + (selectedDept.has(String(d.id)) ? ' is-on' : '');
+            b.textContent = d.name;
+            b.title = d.semester_label || '';
+            b.dataset.id = String(d.id);
+            b.setAttribute('role', 'option');
+            b.setAttribute('aria-selected', selectedDept.has(String(d.id)) ? 'true' : 'false');
+            b.addEventListener('click', function () {
+                var id = String(d.id);
+                if (selectedDept.has(id)) selectedDept.delete(id); else selectedDept.add(id);
+                renderAll();
+            });
+            deptList.appendChild(b);
+        });
+    }
+
+    function updateStatsAndLink() {
+        var nSem = selectedSem.size;
+        var nDept = selectedDept.size;
+        var from = (dateFrom && dateFrom.value) || '';
+        var to = (dateTo && dateTo.value) || '';
+        stats.textContent = nSem + ' semester(s) · ' + nDept + ' department(s)' +
+            (from && to ? ' · ' + from + ' → ' + to : '');
+        var ok = nSem > 0 && nDept > 0 && from && to;
+        btn.classList.toggle('is-disabled', !ok);
+        if (!ok) {
+            btn.href = '#';
+            return;
+        }
+        var params = new URLSearchParams();
+        selectedSem.forEach(function (id) { params.append('semester_id', id); });
+        selectedDept.forEach(function (id) { params.append('department_id', id); });
+        params.set('date_from', from);
+        params.set('date_to', to);
+        btn.href = excelUrl + '?' + params.toString();
+    }
+
+    function renderAll() {
+        renderSemesters();
+        renderDepartments();
+        updateStatsAndLink();
+    }
+
+    document.querySelectorAll('[data-nt-select]').forEach(function (btnEl) {
+        btnEl.addEventListener('click', function () {
+            var kind = btnEl.getAttribute('data-nt-select');
+            var mode = btnEl.getAttribute('data-nt-mode');
+            if (kind === 'sem') {
+                if (mode === 'all') {
+                    selectedSem = new Set((catalog.semesters || []).map(function (s) { return String(s.id); }));
+                } else {
+                    selectedSem = new Set();
+                    selectedDept = new Set();
+                }
+                syncDeptsAfterSemChange();
+            } else if (kind === 'dept') {
+                var rows = visibleDepartments();
+                if (mode === 'all') {
+                    selectedDept = new Set(rows.map(function (d) { return String(d.id); }));
+                } else {
+                    selectedDept = new Set();
+                }
+            }
+            renderAll();
+        });
+    });
+
+    if (dateFrom) dateFrom.addEventListener('change', updateStatsAndLink);
+    if (dateTo) dateTo.addEventListener('change', updateStatsAndLink);
+
+    // Default: current selected semester from page scope if present, else all
+    var scopeSem = "{{ scope.selected_semester_id|default:'' }}";
+    if (scopeSem) {
+        selectedSem.add(String(scopeSem));
+    } else if ((catalog.semesters || []).length) {
+        selectedSem.add(String(catalog.semesters[0].id));
+    }
+    syncDeptsAfterSemChange();
+    visibleDepartments().forEach(function (d) { selectedDept.add(String(d.id)); });
+    renderAll();
+})();
+</script>
+{% endif %}

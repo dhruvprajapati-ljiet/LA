@@ -14589,8 +14589,8 @@ def _dr_teaching_load_scope(request):
     """
     Who may pick institute semester / department on DR weekly load:
     - HOD / departmental admin: fixed role department.
-    - Full institute super admin: all semesters + all departments in scope.
-    - Semester super admin: managed semester only; departments in that semester (+ optional all).
+    - Full institute super admin: multi academic semester + multi department.
+    - Semester super admin: managed semester only; multi department within that semester.
     """
     from core.semester_scope import (
         departments_for_institute_semester,
@@ -14606,38 +14606,52 @@ def _dr_teaching_load_scope(request):
     except Exception:
         role_dept_id = None
 
+    empty_fixed = {
+        'kind': 'department_fixed',
+        'departments': [],
+        'semester_choices': [],
+        'managed_semester': None,
+        'selected_semester_id': '',
+        'selected_semester_ids': [],
+        'selected_department_id': '',
+        'selected_department_ids': [],
+        'effective_department': None,
+        'all_departments': False,
+        'all_semesters': False,
+        'show_semester_dropdown': False,
+        'show_department_dropdown': False,
+        'show_all_semesters_option': False,
+        'show_all_departments_option': False,
+        'allow_multi_semester': False,
+        'allow_multi_department': False,
+        'scope_catalog': {'semesters': [], 'departments': []},
+    }
+
     if role_dept_id:
         dept = (
             Department.objects.filter(pk=role_dept_id).select_related('institute_semester').first()
         )
         if not dept:
-            return {
-                'kind': 'department_fixed',
-                'departments': [],
-                'semester_choices': [],
-                'managed_semester': None,
-                'selected_semester_id': '',
-                'selected_department_id': '',
-                'effective_department': None,
-                'all_departments': False,
-                'show_semester_dropdown': False,
-                'show_department_dropdown': False,
-                'show_all_semesters_option': False,
-                'show_all_departments_option': False,
-            }
+            return empty_fixed
         return {
             'kind': 'department_fixed',
             'departments': [dept],
             'semester_choices': [],
             'managed_semester': getattr(dept, 'institute_semester', None),
             'selected_semester_id': str(dept.institute_semester_id or ''),
+            'selected_semester_ids': [str(dept.institute_semester_id)] if dept.institute_semester_id else [],
             'selected_department_id': str(dept.pk),
+            'selected_department_ids': [str(dept.pk)],
             'effective_department': dept,
             'all_departments': False,
+            'all_semesters': False,
             'show_semester_dropdown': False,
             'show_department_dropdown': False,
             'show_all_semesters_option': False,
             'show_all_departments_option': False,
+            'allow_multi_semester': False,
+            'allow_multi_department': False,
+            'scope_catalog': {'semesters': [], 'departments': []},
         }
 
     managed = get_managed_institute_semester(request)
@@ -14646,53 +14660,137 @@ def _dr_teaching_load_scope(request):
 
     if full_super:
         semester_options = list(InstituteSemester.objects.order_by('-sort_order', '-pk'))
-        sem_raw = (getp.get('institute_semester_id') or '').strip()
-        if sem_raw == 'all':
-            departments = list(
-                Department.objects.select_related('institute_semester').order_by(
-                    '-institute_semester__sort_order', 'institute_semester_id', 'name'
-                )
-            )
-            selected_semester_id = 'all'
-        else:
-            sel_sem = None
-            if sem_raw.isdigit():
-                sel_sem = InstituteSemester.objects.filter(pk=int(sem_raw)).first()
-            if not sel_sem:
-                sel_sem = get_active_institute_semester(request)
-            selected_semester_id = str(sel_sem.pk) if sel_sem else ''
-            departments = list(departments_for_institute_semester(sel_sem)) if sel_sem else []
     elif managed:
         semester_options = [managed]
-        selected_semester_id = str(managed.pk)
-        departments = list(departments_for_institute_semester(managed))
     else:
         sel_sem = get_active_institute_semester(request)
-        semester_options = list(InstituteSemester.objects.order_by('-sort_order', '-pk'))
-        selected_semester_id = str(sel_sem.pk) if sel_sem else ''
-        departments = list(departments_for_institute_semester(sel_sem)) if sel_sem else []
+        semester_options = list(InstituteSemester.objects.order_by('-sort_order', '-pk')) if sel_sem else []
+        if sel_sem and sel_sem not in semester_options:
+            semester_options = [sel_sem]
+
+    catalog_depts = []
+    for sem in semester_options:
+        for d in departments_for_institute_semester(sem):
+            catalog_depts.append(
+                {
+                    'id': d.pk,
+                    'name': d.name,
+                    'semester_id': sem.pk,
+                    'semester_label': sem.label,
+                }
+            )
+    scope_catalog = {
+        'semesters': [{'id': s.pk, 'label': s.label} for s in semester_options],
+        'departments': catalog_depts,
+    }
+
+    # --- Multi / single semester selection ---
+    sem_raws = [str(x).strip() for x in getp.getlist('institute_semester_id') if str(x).strip()]
+    if not sem_raws:
+        single = (getp.get('institute_semester_id') or '').strip()
+        if single:
+            sem_raws = [single]
+
+    allowed_sem_ids = {s.pk for s in semester_options}
+    all_semesters = False
+    selected_sem_ids: list[int] = []
+
+    if full_super:
+        if not sem_raws or 'all' in sem_raws:
+            all_semesters = True
+            selected_sem_ids = list(allowed_sem_ids)
+        else:
+            selected_sem_ids = [int(x) for x in sem_raws if x.isdigit() and int(x) in allowed_sem_ids]
+            if not selected_sem_ids:
+                active = get_active_institute_semester(request)
+                if active and active.pk in allowed_sem_ids:
+                    selected_sem_ids = [active.pk]
+                elif allowed_sem_ids:
+                    selected_sem_ids = [next(iter(sorted(allowed_sem_ids, reverse=True)))]
+            all_semesters = len(selected_sem_ids) == len(allowed_sem_ids) and len(allowed_sem_ids) > 0
+    elif managed:
+        selected_sem_ids = [managed.pk]
+        all_semesters = False
+    else:
+        active = get_active_institute_semester(request)
+        if active:
+            selected_sem_ids = [active.pk]
+        elif allowed_sem_ids:
+            selected_sem_ids = [next(iter(allowed_sem_ids))]
+
+    departments: list[Department] = []
+    seen_dept: set[int] = set()
+    for sid in selected_sem_ids:
+        sem = next((s for s in semester_options if s.pk == sid), None)
+        if not sem:
+            sem = InstituteSemester.objects.filter(pk=sid).first()
+        if not sem:
+            continue
+        for d in departments_for_institute_semester(sem):
+            if d.pk not in seen_dept:
+                seen_dept.add(d.pk)
+                departments.append(d)
+
+    # --- Multi / single department selection ---
+    dept_raws = [str(x).strip() for x in getp.getlist('department_id') if str(x).strip()]
+    if not dept_raws:
+        single_d = (getp.get('department_id') or '').strip()
+        if single_d:
+            dept_raws = [single_d]
 
     dept_ids_scope = {d.pk for d in departments}
-    dept_raw = (getp.get('department_id') or '').strip()
-    all_depts = dept_raw == 'all' and (full_super or managed is not None) and len(departments) > 0
+    selected_dept_ids: list[int] = []
+    all_depts = False
+
+    allow_multi_dept = bool(full_super or managed) and len(departments) > 1
+    if 'all' in dept_raws or not dept_raws:
+        all_depts = True
+        selected_dept_ids = list(dept_ids_scope)
+    else:
+        selected_dept_ids = [int(x) for x in dept_raws if x.isdigit() and int(x) in dept_ids_scope]
+        if not selected_dept_ids:
+            all_depts = True
+            selected_dept_ids = list(dept_ids_scope)
+        else:
+            all_depts = len(selected_dept_ids) == len(dept_ids_scope) and len(dept_ids_scope) > 0
+
+    # Narrow departments list to selected subset for the rest of the page/excel
+    if selected_dept_ids and not all_depts:
+        want = set(selected_dept_ids)
+        departments = [d for d in departments if d.pk in want]
+    elif all_depts:
+        departments = list(departments)
 
     effective = None
-    selected_department_id = ''
-    if all_depts:
-        effective = sorted(departments, key=lambda x: x.name)[0]
-        selected_department_id = 'all'
-    elif dept_raw.isdigit():
-        did = int(dept_raw)
-        if did in dept_ids_scope:
-            effective = next((d for d in departments if d.pk == did), None)
-            selected_department_id = str(did)
-    if not effective and departments:
+    if departments:
         sid_sess = request.session.get('admin_department_id')
         effective = next((d for d in departments if str(d.pk) == str(sid_sess)), None)
-    if not effective and departments:
-        effective = departments[0]
-    if effective and selected_department_id != 'all':
-        selected_department_id = str(effective.pk)
+        if not effective:
+            effective = sorted(departments, key=lambda x: x.name)[0]
+
+    selected_semester_ids = [str(x) for x in selected_sem_ids]
+    selected_department_ids = [str(x) for x in selected_dept_ids] if selected_dept_ids else (
+        [str(d.pk) for d in departments]
+    )
+
+    # Legacy single-value fields for existing template/excel branches
+    if all_semesters and full_super:
+        selected_semester_id = 'all'
+    elif len(selected_semester_ids) == 1:
+        selected_semester_id = selected_semester_ids[0]
+    elif selected_semester_ids:
+        selected_semester_id = selected_semester_ids[0]
+    else:
+        selected_semester_id = ''
+
+    if all_depts:
+        selected_department_id = 'all'
+    elif len(selected_department_ids) == 1:
+        selected_department_id = selected_department_ids[0]
+    elif selected_department_ids:
+        selected_department_id = selected_department_ids[0]
+    else:
+        selected_department_id = str(effective.pk) if effective else ''
 
     return {
         'kind': 'selectable',
@@ -14700,13 +14798,19 @@ def _dr_teaching_load_scope(request):
         'semester_choices': semester_options,
         'managed_semester': managed,
         'selected_semester_id': selected_semester_id,
+        'selected_semester_ids': selected_semester_ids,
         'selected_department_id': selected_department_id,
+        'selected_department_ids': selected_department_ids,
         'effective_department': effective,
         'all_departments': all_depts,
+        'all_semesters': all_semesters,
         'show_semester_dropdown': full_super,
-        'show_department_dropdown': len(departments) > 1 or all_depts,
+        'show_department_dropdown': len(scope_catalog['departments']) > 1 or all_depts,
         'show_all_semesters_option': full_super,
-        'show_all_departments_option': bool(full_super or managed) and len(departments) > 1,
+        'show_all_departments_option': bool(full_super or managed) and len(scope_catalog['departments']) > 1,
+        'allow_multi_semester': full_super,
+        'allow_multi_department': allow_multi_dept or (bool(full_super or managed) and len(departments) >= 1),
+        'scope_catalog': scope_catalog,
     }
 
 
@@ -15814,19 +15918,19 @@ def _admin_dr_teaching_load_resolve(request):
         departments_scope = scope['departments']
         week_dept = (
             scope['effective_department']
-            if not scope['all_departments']
+            if scope['effective_department']
             else sorted(departments_scope, key=lambda x: x.name)[0]
         )
-        raw_fac = (
-            _dr_all_faculties_union(departments_scope)
-            if scope['all_departments']
-            else _dr_faculties_for_department(scope['effective_department'])
-        )
+        if len(departments_scope) > 1:
+            raw_fac = _dr_all_faculties_union(departments_scope)
+        else:
+            raw_fac = _dr_faculties_for_department(
+                scope['effective_department'] or departments_scope[0]
+            )
         faculties = raw_fac
 
     scope_dept_ids = {d.pk for d in departments_scope}
-    sem_ids = {d.institute_semester_id for d in departments_scope if d.institute_semester_id}
-    merge_scope = len(scope_dept_ids) > 1 and len(sem_ids) <= 1
+    merge_scope = len(scope_dept_ids) > 1
     if scope['kind'] != 'department_fixed' and merge_scope:
         faculties = _dr_dedupe_faculties_by_short_name(faculties)
 
@@ -15892,7 +15996,7 @@ def _admin_dr_teaching_load_build_detail_from_bundle(b):
         return None, None
     if scope['kind'] == 'department_fixed':
         report_dept = scope['effective_department']
-    elif scope.get('all_departments'):
+    elif len(departments_scope) > 1:
         report_dept = _dr_resolve_report_department(selected, departments_scope)
     else:
         report_dept = scope['effective_department']
@@ -16092,21 +16196,21 @@ def admin_risky_dr_report(request):
 def _dr_excel_fill_for_department_pk(dept_pk: int, dept_pks_in_order: list[int]):
     """Pastel row fill per department; stable mapping from sorted department ids."""
     palette = (
-        'DBEAFE',
-        'D1FAE5',
-        'FEF3C7',
-        'E9D5FF',
-        'FCE7F3',
-        'CFFAFE',
-        'FED7AA',
-        'E0E7FF',
-        'FFE4E6',
-        'DCFCE7',
-        'F3E8FF',
-        'FEE2E2',
-        'E0F2FE',
-        'D9F99D',
-        'FDE68A',
+        'FFDBEAFE',
+        'FFD1FAE5',
+        'FFFEF3C7',
+        'FFE9D5FF',
+        'FFFCE7F3',
+        'FFCFFAFE',
+        'FFFED7AA',
+        'FFE0E7FF',
+        'FFFFE4E6',
+        'FFDCFCE7',
+        'FFF3E8FF',
+        'FFFEE2E2',
+        'FFE0F2FE',
+        'FFD9F99D',
+        'FFFDE68A',
     )
     idx = dept_pks_in_order.index(dept_pk) if dept_pk in dept_pks_in_order else 0
     h = palette[idx % len(palette)]
@@ -16121,87 +16225,83 @@ def admin_faculty_teaching_ds_load_excel(request):
         return redirect('core:admin_dashboard')
 
     scope = _dr_teaching_load_scope(request)
-    if scope['kind'] == 'department_fixed':
-        depts_loop = [d for d in scope['departments'] if d]
-    elif scope['selected_department_id'] == 'all':
-        depts_loop = [d for d in scope['departments'] if d]
-    else:
-        depts_loop = [scope['effective_department']] if scope['effective_department'] else []
+    depts_loop = [d for d in (scope.get('departments') or []) if d]
 
     if not depts_loop:
         messages.error(request, 'Nothing to export for this selection.')
         return redirect('core:admin_faculty_teaching_ds_load')
 
-    week_dept = (
-        sorted(depts_loop, key=lambda x: x.name)[0]
-        if len(depts_loop) > 1
-        else depts_loop[0]
-    )
-    choices = _faculty_upto_week_choices(week_dept) if week_dept else []
-    sel_phase, sel_w = 'T1', 1
-    upto = (request.GET.get('upto') or '').strip()
-    if '|' in upto:
-        p, w = upto.split('|', 1)
-        if p and w.strip().isdigit():
-            sel_phase, sel_w = p, int(w.strip())
-    if choices:
-        if f'{sel_phase}|{sel_w}' not in {c['value'] for c in choices}:
-            last = choices[-1]
-            sel_phase, sel_w = last['phase'], last['week_num']
-    selected_label = next(
-        (c['label'] for c in choices if c['value'] == f'{sel_phase}|{sel_w}'), ''
-    )
-
     wb = Workbook()
     ws = wb.active
     ws.title = 'DR load'
-    thin = Side(style='thin', color='FF94A3B8')
-    grid_border = Border(left=thin, right=thin, top=thin, bottom=thin)
-    hdr_font = Font(bold=True, color='FFFFFF', size=11, name='Calibri')
-    hdr_fill = PatternFill(start_color='1D4ED8', end_color='1D4ED8', fill_type='solid')
-    hdr_fill_last = PatternFill(start_color='C2410C', end_color='C2410C', fill_type='solid')
-    hdr_align = Alignment(horizontal='center', vertical='center', wrap_text=True)
-    num_align = Alignment(horizontal='right', vertical='center')
-    text_align = Alignment(horizontal='left', vertical='center', wrap_text=True)
-    data_font = Font(name='Calibri', size=11)
-    fill_pos = PatternFill(start_color='DCFCE7', end_color='DCFCE7', fill_type='solid')
-    fill_neg = PatternFill(start_color='FEE2E2', end_color='FEE2E2', fill_type='solid')
+
+    # Ensure semester labels are available for every department in scope.
+    depts_loop = list(
+        Department.objects.filter(pk__in=[d.pk for d in depts_loop])
+        .select_related('institute_semester')
+        .order_by('-institute_semester__sort_order', 'institute_semester_id', 'name')
+    )
 
     dept_pks_in_order = sorted({d.pk for d in depts_loop})
     dept_name_to_pk = {d.name: d.pk for d in depts_loop}
-    scope_ids_set = set(dept_pks_in_order)
-    multi_export = len(depts_loop) > 1
-    sem_ids_exp = {d.institute_semester_id for d in depts_loop if d.institute_semester_id}
-    merge_rows = multi_export and len(sem_ids_exp) <= 1
-    sem_labels = {d.institute_semester.label for d in depts_loop if d.institute_semester}
-    sem_lbl_flat = next(iter(sem_labels)) if len(sem_labels) == 1 else 'Multiple semesters'
-    cumulative_dates = _dates_cumulative_upto_phase_week(week_dept, sel_phase, sel_w)
-    assigned_taken_metrics = _dr_assigned_taken_metrics_by_faculty(depts_loop, cumulative_dates)
-    # Performance: do expensive DR cache population once per export, not once per faculty.
-    if merge_rows:
-        pre_cache_dept_ids = list(scope_ids_set)
-    else:
-        pre_cache_dept_ids = [d.pk for d in depts_loop if d]
-    pre_cache_dept_map = Department.objects.in_bulk(pre_cache_dept_ids)
-    for d_obj in pre_cache_dept_map.values():
-        if d_obj:
-            _ensure_combine_dr_cache_populated(d_obj)
+
+    # Group departments by academic semester so each semester uses its own calendar + load math.
+    depts_by_sem: dict[int, list] = defaultdict(list)
+    for d in depts_loop:
+        depts_by_sem[int(d.institute_semester_id or 0)].append(d)
+
+    def _resolve_upto_for_dept(dept_obj):
+        choices_local = _faculty_upto_week_choices(dept_obj) if dept_obj else []
+        phase, week_n = 'T1', 1
+        upto_raw = (request.GET.get('upto') or '').strip()
+        if '|' in upto_raw:
+            p, w = upto_raw.split('|', 1)
+            if p and w.strip().isdigit():
+                phase, week_n = p, int(w.strip())
+        if choices_local:
+            if f'{phase}|{week_n}' not in {c['value'] for c in choices_local}:
+                last = choices_local[-1]
+                phase, week_n = last['phase'], last['week_num']
+        label = next(
+            (c['label'] for c in choices_local if c['value'] == f'{phase}|{week_n}'),
+            f'{phase} — Week {week_n}',
+        )
+        return phase, week_n, label, choices_local
+
+    # Warm DR cache once for all departments in export.
+    for d_obj in Department.objects.filter(pk__in=dept_pks_in_order):
+        _ensure_combine_dr_cache_populated(d_obj)
     pre_term_dates_by_dept = {
         did: _dr_term_phase_dates_set(d_obj)
-        for did, d_obj in pre_cache_dept_map.items()
+        for did, d_obj in Department.objects.in_bulk(dept_pks_in_order).items()
         if d_obj
     }
 
-    def _metric_sum(faculty_ids, key):
-        return sum(float(assigned_taken_metrics.get(fid, {}).get(key, 0.0) or 0.0) for fid in faculty_ids)
-
     ncols = 21
+    center = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    title_fill = PatternFill(start_color='FF1E3A8A', end_color='FF1E3A8A', fill_type='solid')
+    title_font = Font(bold=True, size=16, color='FFFFFFFF', name='Calibri')
+    hdr_font = Font(bold=True, color='FFFFFFFF', size=11, name='Calibri')
+    hdr_fill = PatternFill(start_color='FF1D4ED8', end_color='FF1D4ED8', fill_type='solid')
+    hdr_fill_last = PatternFill(start_color='FFC2410C', end_color='FFC2410C', fill_type='solid')
+    data_font = Font(name='Calibri', size=11, color='FF0F172A', bold=False)
+    data_font_bold = Font(name='Calibri', size=11, color='FF0F172A', bold=True)
+    sem_fill = PatternFill(start_color='FFA5F3FC', end_color='FFA5F3FC', fill_type='solid')
+    sem_font = Font(name='Calibri', size=12, bold=True, color='FF0E7490')
+    fill_pos = PatternFill(start_color='FFDCFCE7', end_color='FFDCFCE7', fill_type='solid')
+    fill_neg = PatternFill(start_color='FFFEE2E2', end_color='FFFEE2E2', fill_type='solid')
+    thin = Side(style='thin', color='FF64748B')
+    grid_border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
-    tcell = ws.cell(1, 1, value='DR weekly load — Summary')
-    tcell.font = Font(bold=True, size=14, color='FFFFFF', name='Calibri')
-    tcell.fill = PatternFill(start_color='312E81', end_color='312E81', fill_type='solid')
-    tcell.alignment = Alignment(horizontal='center', vertical='center')
-    ws.row_dimensions[1].height = 30
+    for c in range(1, ncols + 1):
+        cell = ws.cell(1, c)
+        cell.fill = title_fill
+        cell.font = title_font
+        cell.alignment = center
+        cell.border = grid_border
+    ws.cell(1, 1).value = 'DR weekly load — Summary'
+    ws.row_dimensions[1].height = 34
 
     headers = [
         'Institute semester',
@@ -16230,15 +16330,38 @@ def admin_faculty_teaching_ds_load_excel(request):
         cell = ws.cell(row=2, column=c_idx, value=h)
         cell.font = hdr_font
         cell.fill = hdr_fill_last if c_idx == ncols else hdr_fill
-        cell.alignment = hdr_align
+        cell.alignment = center
         cell.border = grid_border
-    ws.row_dimensions[2].height = 32
+    ws.row_dimensions[2].height = 40
     ws.freeze_panes = 'A3'
 
-    row_dept_pks: list[int] = []
-    if merge_rows:
+    # Build row payloads per semester (correct calendar + faculty merge within that semester only).
+    excel_rows: list[dict] = []
+    for _sid, sem_depts in sorted(
+        depts_by_sem.items(),
+        key=lambda kv: (
+            (kv[1][0].institute_semester.label if kv[1] and kv[1][0].institute_semester else ''),
+            kv[0],
+        ),
+    ):
+        if not sem_depts:
+            continue
+        week_dept = sorted(sem_depts, key=lambda x: x.name)[0]
+        sel_phase, sel_w, selected_label, _choices = _resolve_upto_for_dept(week_dept)
+        sem_obj = week_dept.institute_semester
+        if not sem_obj and week_dept.institute_semester_id:
+            sem_obj = InstituteSemester.objects.filter(pk=week_dept.institute_semester_id).first()
+        sem_lbl = ((sem_obj.label if sem_obj else '') or '').strip() or '—'
+        scope_ids_set = {d.pk for d in sem_depts}
+        cumulative_dates = _dates_cumulative_upto_phase_week(week_dept, sel_phase, sel_w)
+        assigned_taken_metrics = _dr_assigned_taken_metrics_by_faculty(sem_depts, cumulative_dates)
+
+        def _metric_sum(faculty_ids, key, _metrics=assigned_taken_metrics):
+            return sum(float(_metrics.get(fid, {}).get(key, 0.0) or 0.0) for fid in faculty_ids)
+
+        # Merge same short-name across departments inside this semester only.
         all_f: list[Faculty] = []
-        for d in depts_loop:
+        for d in sem_depts:
             all_f.extend(_dr_faculties_for_department(d))
         for fac in _dr_dedupe_faculties_by_short_name(all_f):
             pks = _dr_faculty_pks_merged_in_scope(fac, scope_ids_set)
@@ -16266,71 +16389,18 @@ def admin_faculty_teaching_ds_load_excel(request):
                 continue
             taken_eff = round(float(det.get('cumulative_lecture_effective_cache') or 0), 2)
             active_names = det.get('active_department_names') or []
+            # Keep only departments from this semester in the cell
+            sem_dept_names = {d.name for d in sem_depts}
+            active_names = [n for n in active_names if n in sem_dept_names]
             depts_cell = ', '.join(active_names) if active_names else '—'
             active_pks = [dept_name_to_pk[n] for n in active_names if n in dept_name_to_pk]
-            row_dept_pks.append(
-                active_pks[0] if active_pks else (dept_pks_in_order[0] if dept_pks_in_order else 0)
-            )
             tot_eff = float(det['cumulative_effective'] or 0)
-            ws.append(
-                [
-                    sem_lbl_flat,
-                    depts_cell,
-                    (fac.short_name or '').strip(),
-                    (fac.full_name or '').strip(),
-                    selected_label,
-                    ass_gross,
-                    cancelled_tt,
-                    taken_lec,
-                    taken_lec - ass_net,
-                    taken_org,
-                    taken_adj,
-                    taken_extra,
-                    taken_merged,
-                    mass_bunk,
-                    ass_eff,
-                    taken_eff,
-                    float(det['cumulative_doubt_effective'] or 0),
-                    float(det.get('cumulative_project_effective') or 0),
-                    float(det.get('outside_phase_effective') or 0),
-                    tot_eff,
-                    round(tot_eff - 100, 2),
-                ]
-            )
-    else:
-        for dept in depts_loop:
-            sem_lbl_one = dept.institute_semester.label if dept.institute_semester else ''
-            for fac in _dr_faculties_for_department(dept):
-                eq_ids = set(faculty_ids_equivalent_for_portal(fac) or {fac.pk})
-                eq_ids.add(fac.pk)
-                ass_net = int(round(_metric_sum(eq_ids, 'assigned_original_lectures')))
-                cancelled_tt = int(round(_metric_sum(eq_ids, 'cancelled_tt_lectures')))
-                ass_gross = ass_net + cancelled_tt
-                taken_lec = int(round(_metric_sum(eq_ids, 'taken_lectures')))
-                taken_org = int(round(_metric_sum(eq_ids, 'taken_original_lectures')))
-                taken_adj = int(round(_metric_sum(eq_ids, 'taken_adjusted_lectures')))
-                taken_extra = int(round(_metric_sum(eq_ids, 'taken_extra_lectures')))
-                taken_merged = int(round(_metric_sum(eq_ids, 'taken_merged_lectures')))
-                mass_bunk = int(round(_metric_sum(eq_ids, 'mass_bunk_lectures')))
-                ass_eff = round(_metric_sum(eq_ids, 'assigned_effective'), 2)
-                det = _build_faculty_dr_weekly_combine_upto(
-                    dept,
-                    fac,
-                    sel_phase,
-                    sel_w,
-                    ensure_cache=False,
-                    term_dates_by_dept=pre_term_dates_by_dept,
-                )
-                if not det:
-                    continue
-                taken_eff = round(float(det.get('cumulative_lecture_effective_cache') or 0), 2)
-                active_names = det.get('active_department_names') or []
-                depts_cell = ', '.join(active_names) if active_names else dept.name
-                row_dept_pks.append(dept.pk)
-                tot_eff = float(det['cumulative_effective'] or 0)
-                ws.append(
-                    [
-                        sem_lbl_one,
+            excel_rows.append(
+                {
+                    'sem': sem_lbl,
+                    'dept_pk': active_pks[0] if active_pks else (next(iter(scope_ids_set)) if scope_ids_set else 0),
+                    'vals': [
+                        sem_lbl,
                         depts_cell,
                         (fac.short_name or '').strip(),
                         (fac.full_name or '').strip(),
@@ -16351,28 +16421,45 @@ def admin_faculty_teaching_ds_load_excel(request):
                         float(det.get('outside_phase_effective') or 0),
                         tot_eff,
                         round(tot_eff - 100, 2),
-                    ]
-                )
+                    ],
+                }
+            )
+
+    excel_rows.sort(
+        key=lambda r: (
+            (r['sem'] or '').upper(),
+            (r['vals'][1] or '').upper(),
+            (r['vals'][2] or '').upper(),
+            (r['vals'][3] or '').lower(),
+        )
+    )
+
+    row_dept_pks: list[int] = []
+    for item in excel_rows:
+        ws.append(item['vals'])
+        row_dept_pks.append(item['dept_pk'])
 
     max_row = ws.max_row
     max_col = ncols
-    for r_i, r in enumerate(range(3, max_row + 1)):
-        dept_pk = row_dept_pks[r_i]
+    data_start = 3
+    data_end = 2 + len(excel_rows)
+
+    for r_i, r in enumerate(range(data_start, data_end + 1)):
+        dept_pk = row_dept_pks[r_i] if r_i < len(row_dept_pks) else 0
         base_fill = _dr_excel_fill_for_department_pk(dept_pk, dept_pks_in_order)
+        ws.row_dimensions[r].height = 22
         for c in range(1, ncols + 1):
             cell = ws.cell(row=r, column=c)
             cell.border = grid_border
             cell.fill = base_fill
-            cell.font = data_font
-            if c <= 5:
-                cell.alignment = text_align
-            else:
-                cell.alignment = num_align
+            cell.font = data_font_bold if c in (3, 4, 20) else data_font
+            cell.alignment = center
+            if c >= 6:
                 if c in (6, 7, 8, 9, 10, 11, 12, 13, 14):
                     cell.number_format = '0'
                 else:
                     cell.number_format = '0.00'
-        # Lecture difference (Taken − Net TT), Net = Gross scheduled − Cancelled: +green / -red
+
         cell_diff = ws.cell(row=r, column=9)
         try:
             vdiff = float(cell_diff.value if cell_diff.value is not None else 0)
@@ -16380,29 +16467,66 @@ def admin_faculty_teaching_ds_load_excel(request):
             vdiff = 0.0
         cell_diff.number_format = '+0;-0;0'
         if vdiff > 0:
-            cell_diff.fill = PatternFill(start_color='DCFCE7', end_color='DCFCE7', fill_type='solid')
-            cell_diff.font = Font(name='Calibri', size=11, bold=True, color='15803D')
+            cell_diff.fill = fill_pos
+            cell_diff.font = Font(name='Calibri', size=11, bold=True, color='FF15803D')
         elif vdiff < 0:
-            cell_diff.fill = PatternFill(start_color='FEE2E2', end_color='FEE2E2', fill_type='solid')
-            cell_diff.font = Font(name='Calibri', size=11, bold=True, color='B91C1C')
+            cell_diff.fill = fill_neg
+            cell_diff.font = Font(name='Calibri', size=11, bold=True, color='FFB91C1C')
 
-        cell11 = ws.cell(row=r, column=21)
-        cell11.border = grid_border
-        cell11.alignment = num_align
-        cell11.number_format = '0.00'
+        cell_extra = ws.cell(row=r, column=21)
+        cell_extra.border = grid_border
+        cell_extra.alignment = center
+        cell_extra.number_format = '0.00'
         try:
-            v11 = float(cell11.value if cell11.value is not None else 0)
+            v_extra = float(cell_extra.value if cell_extra.value is not None else 0)
         except (TypeError, ValueError):
-            v11 = 0.0
-        if v11 > 0:
-            cell11.fill = fill_pos
-            cell11.font = Font(name='Calibri', size=11, bold=True, color='15803D')
-        elif v11 < 0:
-            cell11.fill = fill_neg
-            cell11.font = Font(name='Calibri', size=11, bold=True, color='B91C1C')
+            v_extra = 0.0
+        if v_extra > 0:
+            cell_extra.fill = fill_pos
+            cell_extra.font = Font(name='Calibri', size=11, bold=True, color='FF15803D')
+        elif v_extra < 0:
+            cell_extra.fill = fill_neg
+            cell_extra.font = Font(name='Calibri', size=11, bold=True, color='FFB91C1C')
         else:
-            cell11.fill = base_fill
-            cell11.font = data_font
+            cell_extra.fill = base_fill
+            cell_extra.font = data_font
+
+    def _merge_col_runs(col: int, fill, font, group_col: int | None = None):
+        if data_end < data_start:
+            return
+        run_start = data_start
+        run_val = ws.cell(data_start, col).value
+        run_group = ws.cell(data_start, group_col).value if group_col else None
+        for r in range(data_start + 1, data_end + 2):
+            if r <= data_end:
+                cur = ws.cell(r, col).value
+                cur_group = ws.cell(r, group_col).value if group_col else None
+            else:
+                cur = object()
+                cur_group = object()
+            same = cur == run_val and (group_col is None or cur_group == run_group)
+            if same:
+                continue
+            if run_val not in (None, '') and r - 1 > run_start:
+                ws.merge_cells(start_row=run_start, start_column=col, end_row=r - 1, end_column=col)
+            for rr in range(run_start, r):
+                cell = ws.cell(rr, col)
+                cell.fill = fill
+                cell.font = font
+                cell.alignment = center
+                cell.border = grid_border
+            run_start = r
+            run_val = cur if r <= data_end else None
+            run_group = cur_group if r <= data_end else None
+
+    if excel_rows:
+        _merge_col_runs(1, sem_fill, sem_font)
+        _merge_col_runs(
+            2,
+            PatternFill(start_color='FFE0E7FF', end_color='FFE0E7FF', fill_type='solid'),
+            Font(name='Calibri', size=10, bold=True, color='FF3730A3'),
+            group_col=1,
+        )
 
     total_row = max_row + 1
     sum_assigned_lect = sum(float(ws.cell(r, 6).value or 0) for r in range(3, max_row + 1))
@@ -16423,16 +16547,17 @@ def admin_faculty_teaching_ds_load_excel(request):
     sum_extra = sum(float(ws.cell(r, 21).value or 0) for r in range(3, max_row + 1))
 
     ws.merge_cells(start_row=total_row, start_column=1, end_row=total_row, end_column=5)
-    total_label_fill = PatternFill(start_color='0F172A', end_color='0F172A', fill_type='solid')
+    total_label_fill = PatternFill(start_color='FF0F172A', end_color='FF0F172A', fill_type='solid')
     total_label = ws.cell(total_row, 1, value='GRAND TOTAL')
     total_label.fill = total_label_fill
-    total_label.font = Font(name='Calibri', size=11, bold=True, color='FFFFFF')
-    total_label.alignment = Alignment(horizontal='center', vertical='center')
+    total_label.font = Font(name='Calibri', size=12, bold=True, color='FFFFFFFF')
+    total_label.alignment = center
     for c in range(1, 6):
         tc = ws.cell(total_row, c)
         tc.border = grid_border
-        if c != 1:
-            tc.fill = total_label_fill
+        tc.fill = total_label_fill
+        tc.font = Font(name='Calibri', size=12, bold=True, color='FFFFFFFF')
+        tc.alignment = center
 
     total_vals = {
         6: sum_assigned_lect,
@@ -16452,18 +16577,18 @@ def admin_faculty_teaching_ds_load_excel(request):
         20: sum_effective,
         21: sum_extra,
     }
-    total_fill = PatternFill(start_color='FDE68A', end_color='FDE68A', fill_type='solid')
+    total_fill = PatternFill(start_color='FFFDE68A', end_color='FFFDE68A', fill_type='solid')
     for c, val in total_vals.items():
         tc = ws.cell(total_row, c, value=round(val, 2))
         tc.border = grid_border
         tc.fill = total_fill
-        tc.font = Font(name='Calibri', size=11, bold=True, color='7C2D12')
-        tc.alignment = num_align
+        tc.font = Font(name='Calibri', size=11, bold=True, color='FF7C2D12')
+        tc.alignment = center
         if c == 9:
             tc.number_format = '+0;-0;0'
         else:
             tc.number_format = '0' if c in (6, 7, 8, 10, 11, 12, 13, 14) else '0.00'
-    ws.row_dimensions[total_row].height = 24
+    ws.row_dimensions[total_row].height = 26
     note_row = total_row + 1
     ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=ncols)
     ncell = ws.cell(note_row, 1)
@@ -16474,21 +16599,26 @@ def admin_faculty_teaching_ds_load_excel(request):
         'Taken effective load uses the same DR combine cache teaching total as Total (so Total ≈ Taken effective + Doubt + Project + Outside phase). '
         'Grand Total sums each column.'
     )
-    ncell.font = Font(name='Calibri', size=10, italic=True, color='334155')
+    ncell.font = Font(name='Calibri', size=9, italic=True, color='FF334155')
     ncell.alignment = Alignment(horizontal='left', vertical='center', wrap_text=True)
-    ws.row_dimensions[note_row].height = 38
-    max_row = note_row
+    ncell.fill = PatternFill(start_color='FFF8FAFC', end_color='FFF8FAFC', fill_type='solid')
+    for c in range(1, ncols + 1):
+        nc = ws.cell(note_row, c)
+        nc.border = grid_border
+        if c != 1:
+            nc.fill = PatternFill(start_color='FFF8FAFC', end_color='FFF8FAFC', fill_type='solid')
+    ws.row_dimensions[note_row].height = 42
 
-    for col_idx in range(1, max_col + 1):
-        letter = get_column_letter(col_idx)
-        max_len = 10
-        for row in ws.iter_rows(min_row=1, max_row=max_row, min_col=col_idx, max_col=col_idx):
-            for cell in row:
-                v = cell.value
-                if v is None:
-                    continue
-                max_len = max(max_len, len(str(v)))
-        ws.column_dimensions[letter].width = min(max_len + 2.5, 52)
+    # Fixed readable widths (auto-fit on title/note made headers look blank / cramped).
+    col_widths = {
+        1: 16, 2: 22, 3: 14, 4: 28, 5: 34,
+        6: 12, 7: 12, 8: 12, 9: 14, 10: 12,
+        11: 12, 12: 12, 13: 12, 14: 12, 15: 14,
+        16: 14, 17: 10, 18: 10, 19: 12, 20: 14, 21: 14,
+    }
+    for col_idx, width in col_widths.items():
+        ws.column_dimensions[get_column_letter(col_idx)].width = width
+    ws.sheet_view.showGridLines = False
 
     buf = BytesIO()
     wb.save(buf)
@@ -16510,12 +16640,7 @@ def admin_faculty_teaching_ds_load_excel_detail(request):
         return redirect('core:admin_dashboard')
 
     scope = _dr_teaching_load_scope(request)
-    if scope['kind'] == 'department_fixed':
-        depts_loop = [d for d in scope['departments'] if d]
-    elif scope['selected_department_id'] == 'all':
-        depts_loop = [d for d in scope['departments'] if d]
-    else:
-        depts_loop = [scope['effective_department']] if scope['effective_department'] else []
+    depts_loop = [d for d in (scope.get('departments') or []) if d]
 
     if not depts_loop:
         messages.error(request, 'Nothing to export for this selection.')

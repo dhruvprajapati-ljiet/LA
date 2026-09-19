@@ -4,6 +4,19 @@
 {% block extra_head %}
 {{ block.super }}
 {% include 'core/partials/dr_load_styles.html' %}
+<style>
+.dr-multi-wrap { display: flex; flex-wrap: wrap; gap: .35rem; max-height: 120px; overflow: auto; padding: .25rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
+.dr-multi-chip {
+    border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 999px;
+    padding: .28rem .65rem; font-size: .75rem; font-weight: 700; cursor: pointer; transition: .15s;
+}
+.dr-multi-chip:hover { border-color: #3b82f6; color: #1e40af; }
+.dr-multi-chip.is-on { background: linear-gradient(135deg, #2563eb, #1d4ed8); border-color: transparent; color: #fff; box-shadow: 0 4px 10px rgba(37,99,235,.28); }
+.dr-multi-actions { display: flex; gap: .35rem; margin-bottom: .35rem; }
+.dr-multi-actions button { border: 0; background: #e2e8f0; color: #334155; border-radius: 999px; padding: .12rem .5rem; font-size: .68rem; font-weight: 700; cursor: pointer; }
+.dr-multi-actions button:hover { background: #bfdbfe; }
+.dr-multi-hidden { display: none !important; }
+</style>
 {% endblock %}
 {% block content %}
 
@@ -15,15 +28,16 @@
             <p class="page-subtitle mb-0">
                 {% if scope.kind == 'department_fixed' %}
                     <strong>{{ department.name }}</strong>
-                {% elif scope.all_departments %}
-                    <strong>All departments</strong>
-                    {% if scope.selected_semester_id == 'all' %}<span class="text-muted">(all academic semesters)</span>{% endif %}
+                {% elif scope.all_departments and scope.all_semesters %}
+                    <strong>All semesters · all departments</strong>
+                {% elif scope.departments|length > 1 %}
+                    <strong>{{ scope.departments|length }} departments</strong> selected
                 {% elif scope.effective_department %}
                     <strong>{{ scope.effective_department.name }}</strong>
                 {% elif department %}
                     <strong>{{ department.name }}</strong>
                 {% endif %}
-                — Same report as <strong>My DR weekly load</strong> on the faculty portal: weekly combine from saved attendance, with <strong>0.75×</strong> / ETL rules. Choose scope, then a faculty to review detail, or download Excel for everyone in scope up to the cutoff week.
+                — Same report as <strong>My DR weekly load</strong> on the faculty portal. Pick scope, then faculty for detail, or download Excel for everyone in scope.
             </p>
             {% if scope.managed_semester and not scope.show_semester_dropdown %}
             <p class="small text-muted mb-0 mt-1"><i class="fas fa-calendar-check me-1"></i>Academic semester: <strong>{{ scope.managed_semester.label }}</strong></p>
@@ -32,10 +46,10 @@
     </div>
     <div class="d-flex flex-wrap gap-2 align-self-start align-self-md-center flex-shrink-0">
         {% if upto_choices and faculties %}
-        <a href="{% url 'core:admin_faculty_teaching_ds_load_excel' %}?{{ request.GET.urlencode }}" class="btn btn-success btn-sm rounded-pill px-3 fw-semibold shadow-sm report-export-busy" title="One row per faculty: cumulative load through cutoff week">
+        <a href="{% url 'core:admin_faculty_teaching_ds_load_excel' %}?{{ request.GET.urlencode }}" class="btn btn-success btn-sm rounded-pill px-3 fw-semibold shadow-sm report-export-busy" id="drSummaryExcel" title="One row per faculty: cumulative load through cutoff week">
             <i class="fas fa-file-excel me-1"></i> Summary Excel
         </a>
-        <a href="{% url 'core:admin_faculty_teaching_ds_load_excel_detail' %}?{{ request.GET.urlencode }}" class="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold shadow-sm report-export-busy" title="Daily Report style: Week-1 … through cutoff, then Combined sheet with faculty totals over the full range">
+        <a href="{% url 'core:admin_faculty_teaching_ds_load_excel_detail' %}?{{ request.GET.urlencode }}" class="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold shadow-sm report-export-busy" id="drDetailExcel" title="Daily Report style week sheets + Combined totals">
             <i class="fas fa-table me-1"></i> Detailed Excel
         </a>
         {% endif %}
@@ -45,11 +59,24 @@
     </div>
 </div>
 
-{% if upto_choices and faculties %}
-<form method="get" class="card dr-load-filter-card mb-4">
+{% if upto_choices and faculties or scope.allow_multi_department or scope.allow_multi_semester or scope.show_department_dropdown %}
+<form method="get" class="card dr-load-filter-card mb-4" id="drLoadFilterForm">
     <div class="card-body">
+        {% if scope.managed_semester and not scope.allow_multi_semester and scope.selected_semester_id %}
+        <input type="hidden" name="institute_semester_id" value="{{ scope.selected_semester_id }}">
+        {% endif %}
         <div class="row g-3 align-items-end">
-            {% if scope.show_semester_dropdown %}
+            {% if scope.allow_multi_semester and scope.scope_catalog.semesters %}
+            <div class="col-xl-4 col-lg-6">
+                <label class="form-label"><i class="fas fa-calendar-alt text-primary me-1"></i>Academic semester <span class="text-muted fw-normal">(multi)</span></label>
+                <div class="dr-multi-actions">
+                    <button type="button" data-dr-multi="sem" data-dr-mode="all">All</button>
+                    <button type="button" data-dr-multi="sem" data-dr-mode="none">Clear</button>
+                </div>
+                <div class="dr-multi-wrap" id="drSemChips"></div>
+                <div id="drSemInputs" class="dr-multi-hidden"></div>
+            </div>
+            {% elif scope.show_semester_dropdown %}
             <div class="col-xl-3 col-lg-4 col-md-6">
                 <label class="form-label"><i class="fas fa-calendar-alt text-primary me-1"></i>Academic semester</label>
                 <select name="institute_semester_id" class="form-select" onchange="this.form.submit()">
@@ -62,7 +89,18 @@
                 </select>
             </div>
             {% endif %}
-            {% if scope.show_department_dropdown %}
+
+            {% if scope.allow_multi_department and scope.scope_catalog.departments %}
+            <div class="col-xl-4 col-lg-6">
+                <label class="form-label"><i class="fas fa-building text-primary me-1"></i>Department <span class="text-muted fw-normal">(multi)</span></label>
+                <div class="dr-multi-actions">
+                    <button type="button" data-dr-multi="dept" data-dr-mode="all">All</button>
+                    <button type="button" data-dr-multi="dept" data-dr-mode="none">Clear</button>
+                </div>
+                <div class="dr-multi-wrap" id="drDeptChips"></div>
+                <div id="drDeptInputs" class="dr-multi-hidden"></div>
+            </div>
+            {% elif scope.show_department_dropdown %}
             <div class="col-xl-3 col-lg-4 col-md-6">
                 <label class="form-label"><i class="fas fa-building text-primary me-1"></i>Department</label>
                 <select name="department_id" class="form-select" onchange="this.form.submit()">
@@ -75,39 +113,187 @@
                 </select>
             </div>
             {% endif %}
+
+            {% if faculties %}
             <div class="col-xl-3 col-lg-4 col-md-6">
                 <label class="form-label"><i class="fas fa-chalkboard-teacher text-primary me-1"></i>Faculty</label>
-                <select name="faculty_id" class="form-select" onchange="this.form.submit()">
+                <select name="faculty_id" class="form-select" id="drFacultySelect">
                     {% for f in faculties %}
                     <option value="{{ f.id }}" {% if selected_faculty and f.id == selected_faculty.id %}selected{% endif %}>{{ f.short_name }} — {{ f.full_name }}</option>
                     {% endfor %}
                 </select>
             </div>
+            {% endif %}
+            {% if upto_choices %}
             <div class="col-xl-3 col-lg-4 col-md-6">
                 <label class="form-label"><i class="fas fa-filter text-primary me-1"></i>Show totals up to</label>
-                <select name="upto" class="form-select" onchange="this.form.submit()">
+                <select name="upto" class="form-select" id="drUptoSelect">
                     {% for c in upto_choices %}
                     <option value="{{ c.value }}" {% if c.value == selected_upto %}selected{% endif %}>{{ c.label }}</option>
                     {% endfor %}
                 </select>
             </div>
+            {% endif %}
             <div class="col-lg-2 col-md-12">
                 <button type="submit" class="btn btn-dr-apply w-100"><i class="fas fa-check me-1"></i> Apply</button>
             </div>
         </div>
-                <p class="small text-muted mb-0 mt-3">Earlier weeks stay included for the cutoff. Semester and department filters submit on change; Apply refreshes with all selections. <strong>Summary Excel</strong> lists every faculty in scope with cumulative totals through this week; the <strong>Department</strong> column lists only departments where that faculty has teaching, doubt, or project load in range, plus <strong>Cancelled TT lectures</strong>; <strong>Scheduled TT (gross)</strong> is net timetable + cancelled so <em>Gross − Cancelled = Net</em> and when all net slots are marked, <em>Taken lectures = Gross − Cancelled</em>. <strong>Taken effective load</strong> matches the DR combine cache (same basis as <strong>Total effective load</strong> teaching slice, plus Doubt/Project/Outside). <strong>Extra vs 100 load</strong> column (total effective minus 100: over 100 positive, under 100 negative). <strong>Detailed Excel</strong> matches the Daily Report <strong>WEEKLY COMBINE</strong> layout: one sheet per global week (Week-1 … up to your cutoff), all faculty, with merged blocks per faculty — includes every department in your current scope. A final <strong>Combined</strong> sheet gives the same layout with <strong>faculty-wise cumulative totals</strong> across all those weeks (lectures, effective load, doubt hours, project hours, and overall).</p>
+        <p class="small text-muted mb-0 mt-3">
+            {% if scope.allow_multi_semester or scope.allow_multi_department %}
+            Select one or more academic semesters and departments, then <strong>Apply</strong>. <strong>Summary Excel</strong> and <strong>Detailed Excel</strong> export every faculty in the selected scope through the cutoff week.
+            {% else %}
+            Earlier weeks stay included for the cutoff. <strong>Summary Excel</strong> / <strong>Detailed Excel</strong> use your current department scope.
+            {% endif %}
+        </p>
     </div>
 </form>
 
-{% if selected_faculty %}
-{% include 'core/partials/dr_weekly_combine_report.html' with detail=detail selected_label=selected_label selected_faculty=selected_faculty %}
+{% if scope.allow_multi_semester or scope.allow_multi_department %}
+{{ scope.scope_catalog|json_script:"dr-scope-catalog" }}
+{{ scope.selected_semester_ids|json_script:"dr-selected-sems" }}
+{{ scope.selected_department_ids|json_script:"dr-selected-depts" }}
+{% if scope.managed_semester and not scope.allow_multi_semester %}
+<input type="hidden" name="institute_semester_id" value="{{ scope.managed_semester.pk }}" form="drLoadFilterForm">
+{% endif %}
+<script>
+(function () {
+    var catEl = document.getElementById('dr-scope-catalog');
+    if (!catEl) return;
+    var catalog = JSON.parse(catEl.textContent || '{}');
+    var selectedSem = new Set(JSON.parse((document.getElementById('dr-selected-sems') || {}).textContent || '[]').map(String));
+    var selectedDept = new Set(JSON.parse((document.getElementById('dr-selected-depts') || {}).textContent || '[]').map(String));
+    var allowSem = {{ scope.allow_multi_semester|yesno:"true,false" }};
+    var allowDept = {{ scope.allow_multi_department|yesno:"true,false" }};
+    var fixedSemId = "{% if scope.managed_semester and not scope.allow_multi_semester %}{{ scope.managed_semester.pk }}{% endif %}";
+    var semWrap = document.getElementById('drSemChips');
+    var deptWrap = document.getElementById('drDeptChips');
+    var semInputs = document.getElementById('drSemInputs');
+    var deptInputs = document.getElementById('drDeptInputs');
+    var summary = document.getElementById('drSummaryExcel');
+    var detail = document.getElementById('drDetailExcel');
+
+    function visibleDepts() {
+        if (!allowSem) return catalog.departments || [];
+        return (catalog.departments || []).filter(function (d) {
+            return selectedSem.has(String(d.semester_id));
+        });
+    }
+
+    function syncDeptSelection() {
+        var vis = new Set(visibleDepts().map(function (d) { return String(d.id); }));
+        Array.from(selectedDept).forEach(function (id) {
+            if (!vis.has(id)) selectedDept.delete(id);
+        });
+    }
+
+    function renderChips(wrap, items, selected, onToggle, labelKey) {
+        if (!wrap) return;
+        wrap.innerHTML = '';
+        items.forEach(function (item) {
+            var id = String(item.id);
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'dr-multi-chip' + (selected.has(id) ? ' is-on' : '');
+            btn.textContent = item[labelKey] || item.label || item.name;
+            btn.addEventListener('click', function () {
+                if (selected.has(id)) selected.delete(id); else selected.add(id);
+                onToggle();
+            });
+            wrap.appendChild(btn);
+        });
+    }
+
+    function writeHidden(container, name, selected) {
+        if (!container) return;
+        container.innerHTML = '';
+        selected.forEach(function (id) {
+            var inp = document.createElement('input');
+            inp.type = 'hidden';
+            inp.name = name;
+            inp.value = id;
+            container.appendChild(inp);
+        });
+    }
+
+    function syncExcelLinks() {
+        var params = new URLSearchParams();
+        if (allowSem) {
+            selectedSem.forEach(function (id) { params.append('institute_semester_id', id); });
+        } else if (fixedSemId) {
+            params.append('institute_semester_id', fixedSemId);
+        }
+        if (allowDept) {
+            selectedDept.forEach(function (id) { params.append('department_id', id); });
+        }
+        var fac = document.getElementById('drFacultySelect');
+        var upto = document.getElementById('drUptoSelect');
+        if (fac && fac.value) params.set('faculty_id', fac.value);
+        if (upto && upto.value) params.set('upto', upto.value);
+        var q = params.toString();
+        if (summary) summary.href = summary.getAttribute('data-base') + '?' + q;
+        if (detail) detail.href = detail.getAttribute('data-base') + '?' + q;
+    }
+
+    function renderAll() {
+        if (allowSem) {
+            renderChips(semWrap, catalog.semesters || [], selectedSem, function () {
+                syncDeptSelection();
+                renderAll();
+            }, 'label');
+            writeHidden(semInputs, 'institute_semester_id', selectedSem);
+        }
+        if (allowDept) {
+            renderChips(deptWrap, visibleDepts(), selectedDept, function () { renderAll(); }, 'name');
+            writeHidden(deptInputs, 'department_id', selectedDept);
+        }
+        syncExcelLinks();
+    }
+
+    document.querySelectorAll('[data-dr-multi]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var kind = btn.getAttribute('data-dr-multi');
+            var mode = btn.getAttribute('data-dr-mode');
+            if (kind === 'sem') {
+                if (mode === 'all') selectedSem = new Set((catalog.semesters || []).map(function (s) { return String(s.id); }));
+                else { selectedSem = new Set(); selectedDept = new Set(); }
+                syncDeptSelection();
+            } else {
+                var rows = visibleDepts();
+                if (mode === 'all') selectedDept = new Set(rows.map(function (d) { return String(d.id); }));
+                else selectedDept = new Set();
+            }
+            renderAll();
+        });
+    });
+
+    ['drFacultySelect', 'drUptoSelect'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.addEventListener('change', syncExcelLinks);
+    });
+
+    if (summary) summary.setAttribute('data-base', summary.href.split('?')[0]);
+    if (detail) detail.setAttribute('data-base', detail.href.split('?')[0]);
+
+    if (allowSem && !selectedSem.size && (catalog.semesters || []).length) {
+        selectedSem.add(String(catalog.semesters[0].id));
+    }
+    syncDeptSelection();
+    if (allowDept && !selectedDept.size) {
+        visibleDepts().forEach(function (d) { selectedDept.add(String(d.id)); });
+    }
+    renderAll();
+})();
+</script>
+{% endif %}
 {% endif %}
 
+{% if selected_faculty and detail %}
+{% include 'core/partials/dr_weekly_combine_report.html' with detail=detail selected_label=selected_label selected_faculty=selected_faculty %}
 {% elif not faculties %}
-<div class="alert alert-warning border-0 rounded-3 shadow-sm"><i class="fas fa-users-slash me-2"></i>No faculties in this department.</div>
-{% else %}
+<div class="alert alert-warning border-0 rounded-3 shadow-sm"><i class="fas fa-users-slash me-2"></i>No faculties in this selection. Pick semester/department and Apply.</div>
+{% elif not upto_choices %}
 <div class="alert alert-info border-0 rounded-3 shadow-sm" style="background: linear-gradient(135deg, #eff6ff 0%, #e0e7ff 100%); color: #1e3a8a;">
-    <i class="fas fa-calendar-alt me-2"></i>Term phases are not set up or have no lecture weeks. Configure <strong>Term phases</strong> for {{ department.name }}.
+    <i class="fas fa-calendar-alt me-2"></i>Term phases are not set up or have no lecture weeks. Configure <strong>Term phases</strong> for the selected department(s).
 </div>
 {% endif %}
 {% include 'core/admin/includes/report_export_busy_overlay.html' %}
