@@ -156,6 +156,7 @@
                         {% if multi_dept %}<th>Dept</th>{% endif %}
                         <th>Roll</th>
                         <th>Name</th>
+                        <th>Enrollment No</th>
                         <th>Batch</th>
                         <th>Mentor</th>
                         <th class="text-end">Actions</th>
@@ -167,6 +168,7 @@
                         {% if multi_dept %}<td class="small">{{ s.department.name }}</td>{% endif %}
                         <td class="fw-semibold">{{ s.roll_no }}</td>
                         <td>{{ s.name }}</td>
+                        <td class="text-secondary font-monospace small">{{ s.enrollment_no|default:"—" }}</td>
                         <td>{{ s.batch.name }}</td>
                         <td class="small">{% if s.mentor %}{{ s.mentor.full_name }}{% else %}—{% endif %}</td>
                         <td class="text-end text-nowrap">
@@ -177,7 +179,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="{% if multi_dept %}6{% else %}5{% endif %}" class="text-center text-muted py-5">No students match. Adjust filters or ensure SIF is enabled for departments in this period.</td>
+                        <td colspan="{% if multi_dept %}7{% else %}6{% endif %}" class="text-center text-muted py-5">No students match. Adjust filters or ensure SIF is enabled for departments in this period.</td>
                     </tr>
                     {% endfor %}
                 </tbody>

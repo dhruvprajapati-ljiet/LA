@@ -784,7 +784,7 @@ def lines_summary_text(raw) -> str:
         # Avoid repeating description when it already became the Others label
         desc = (line.get('description') or '').strip()
         if desc and desc not in (main, sub):
-            bits.append(desc)
+            bits.append(f'Remarks: {desc}')
         if line.get('mode') == 'hours':
             bits.append(f"Hours {line.get('hours')} ({line.get('rule_label')})")
         elif line.get('mode') == 'count':

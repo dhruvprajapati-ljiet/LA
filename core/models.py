@@ -2707,7 +2707,7 @@ class NonTeachingDrEntry(models.Model):
         max_digits=8,
         decimal_places=2,
         default=0,
-        help_text='Daily absent number entry value (credit = value ÷ 75).',
+        help_text='Daily absent number entry(manual) value (credit = value ÷ 75).',
     )
     eos_phd_btech_credit = models.DecimalField(
         max_digits=8,

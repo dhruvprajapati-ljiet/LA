@@ -1,0 +1,197 @@
+{% extends 'base.html' %}
+{% block title %}Compile NT DR{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/nt_dr/_styles.html' %}
+<style>
+.nt-mw-panel {
+    border-radius: 20px;
+    border: 1px solid rgba(15, 23, 42, .08);
+    background: linear-gradient(155deg, #0f172a 0%, #1e3a5f 48%, #0e7490 130%);
+    box-shadow: 0 16px 42px rgba(15, 23, 42, .22);
+    color: #f8fafc;
+    overflow: hidden;
+    position: relative;
+}
+.nt-mw-panel::before {
+    content: '';
+    position: absolute; width: 220px; height: 220px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(56, 189, 248, .35), transparent 70%);
+    top: -60px; right: -30px; pointer-events: none;
+}
+.nt-mw-inner { position: relative; z-index: 1; padding: 1.2rem 1.3rem 1.15rem; }
+.nt-mw-title { margin: 0; font-size: 1.2rem; font-weight: 800; letter-spacing: -.02em; }
+.nt-mw-sub { margin: .25rem 0 0; color: #bae6fd; font-size: .88rem; }
+.nt-mw-grid {
+    display: grid; gap: .55rem;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    margin-top: 1rem; max-height: 340px; overflow: auto; padding: .15rem;
+}
+.nt-mw-week {
+    display: flex; gap: .65rem; align-items: flex-start;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
+    border-radius: 14px; padding: .7rem .8rem; cursor: pointer;
+    transition: border-color .15s, background .15s, transform .15s;
+}
+.nt-mw-week:hover { border-color: rgba(56, 189, 248, .55); background: rgba(255,255,255,.12); }
+.nt-mw-week.is-on {
+    background: linear-gradient(135deg, rgba(14, 165, 233, .45), rgba(6, 182, 212, .35));
+    border-color: transparent; transform: translateY(-1px);
+}
+.nt-mw-week input { margin-top: .2rem; accent-color: #22d3ee; width: 1.05rem; height: 1.05rem; }
+.nt-mw-week strong { display: block; font-size: .92rem; }
+.nt-mw-week span { display: block; font-size: .75rem; color: #e0f2fe; margin-top: .15rem; }
+.nt-mw-actions {
+    display: flex; flex-wrap: wrap; gap: .5rem; align-items: center;
+    justify-content: space-between; margin-top: 1rem;
+    padding-top: .9rem; border-top: 1px solid rgba(255,255,255,.12);
+}
+.nt-mw-stats { font-size: .85rem; font-weight: 700; color: #a5f3fc; }
+.nt-mw-btn {
+    background: linear-gradient(135deg, #22c55e, #16a34a) !important;
+    border: 0 !important; color: #fff !important; font-weight: 800 !important;
+    border-radius: 12px !important; padding: .65rem 1.2rem !important;
+    box-shadow: 0 10px 22px rgba(22, 163, 74, .35);
+}
+.nt-mw-btn:hover { filter: brightness(1.05); color: #fff !important; }
+.nt-mw-btn.is-disabled { opacity: .5; pointer-events: none; }
+.nt-mw-chip {
+    border: 0; border-radius: 999px; padding: .2rem .65rem; font-size: .72rem; font-weight: 700;
+    background: rgba(255,255,255,.14); color: #ecfeff; cursor: pointer;
+}
+.nt-mw-chip:hover { background: rgba(56, 189, 248, .35); }
+.nt-mw-legend {
+    margin-top: .85rem; font-size: .78rem; color: #cbd5e1; line-height: 1.5;
+    background: rgba(15, 23, 42, .35); border-radius: 12px; padding: .7rem .85rem;
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="nt-hero">
+    <div>
+        <h1>Compile NT DR</h1>
+        <p>{% if department %}{{ department.name }}{% elif scope.all_departments %}All departments{% endif %} · select multiple weeks · one Excel with daily sheets + COMPILE</p>
+    </div>
+    <a href="{% url 'core:hod_nt_dr_hub' %}{{ scope_qs }}" class="btn btn-outline-light btn-sm rounded-pill">All NT DR</a>
+</div>
+
+{% include 'core/nt_dr/_scope_bar.html' %}
+
+{% if not weeks %}
+<div class="alert alert-warning">Set start and end date in <a href="{% url 'core:hod_nt_dr_management' %}{{ scope_qs }}">management</a> first.</div>
+{% else %}
+<div class="nt-mw-panel" id="ntMwPanel">
+    <div class="nt-mw-inner">
+        <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+            <div>
+                <h2 class="nt-mw-title"><i class="fas fa-object-group me-2"></i>Compile NT DR</h2>
+                <p class="nt-mw-sub">Tick Week 1, 2, 3… then download. Excel includes every date sheet for each week, a week summary sheet, and a final COMPILE of all selected weeks.</p>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="nt-mw-chip" id="ntMwAll">Select all</button>
+                <button type="button" class="nt-mw-chip" id="ntMwNone">Clear</button>
+            </div>
+        </div>
+
+        <div class="nt-mw-grid" id="ntMwGrid">
+            {% for w in weeks %}
+            <label class="nt-mw-week" data-week-card>
+                <input type="checkbox" name="week" value="{{ w.year }}-{{ w.week }}" data-mw-week>
+                <div>
+                    <strong>Week {{ w.week }}</strong>
+                    <span>{{ w.monday|date:"d M Y" }} – {{ w.saturday|date:"d M Y" }} · {{ w.days|length }} day(s)</span>
+                </div>
+            </label>
+            {% endfor %}
+        </div>
+
+        <div class="nt-mw-legend">
+            <strong>Excel layout:</strong>
+            IMP RULES →
+            {% for w in weeks|slice:":3" %}Week {{ w.week }} dates{% if not forloop.last %} → {% endif %}{% endfor %}{% if weeks|length > 3 %} → …{% endif %}
+            → each week summary (WK…) → <strong>COMPILE</strong> (all selected weeks combined).
+            Credits, Extra Activity remarks, and Daily absent number entry(manual) columns are included.
+        </div>
+
+        <div class="nt-mw-actions">
+            <div class="nt-mw-stats" id="ntMwStats">0 week(s) selected</div>
+            <div class="d-flex flex-wrap gap-2">
+                {% if scope.show_all_departments_option and scope.selected_department_id == 'all' %}
+                <a href="#" id="ntMwZip" class="btn btn-outline-light fw-bold rounded-pill is-disabled report-export-busy"
+                   data-report-export-title="Building multi-week ZIP…"
+                   data-report-export-detail="Creating one Compile NT DR workbook per department.">
+                    <i class="fas fa-file-archive me-2"></i>Download all departments (ZIP)
+                </a>
+                {% endif %}
+                <a href="#" id="ntMwDownload" class="btn nt-mw-btn is-disabled report-export-busy"
+                   data-report-export-title="Building Compile NT DR…"
+                   data-report-export-detail="Writing daily sheets for each selected week, then the final COMPILE sheet.">
+                    <i class="fas fa-file-excel me-2"></i>Download Compile Excel
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    var excelUrl = "{% url 'core:hod_nt_dr_multi_week_excel' %}";
+    var checks = Array.prototype.slice.call(document.querySelectorAll('[data-mw-week]'));
+    var stats = document.getElementById('ntMwStats');
+    var btn = document.getElementById('ntMwDownload');
+    var zipBtn = document.getElementById('ntMwZip');
+    var deptId = "{{ scope.selected_department_id|default:'' }}";
+    var semId = "{{ scope.selected_semester_id|default:'' }}";
+
+    function selected() {
+        return checks.filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+    }
+    function syncCards() {
+        document.querySelectorAll('[data-week-card]').forEach(function (card) {
+            var inp = card.querySelector('[data-mw-week]');
+            card.classList.toggle('is-on', !!(inp && inp.checked));
+        });
+    }
+    function buildHref(extraScope) {
+        var weeks = selected();
+        var params = new URLSearchParams();
+        weeks.forEach(function (w) { params.append('week', w); });
+        if (deptId) params.set('department_id', deptId);
+        if (semId) params.set('institute_semester_id', semId);
+        if (extraScope) params.set('scope', extraScope);
+        return excelUrl + '?' + params.toString();
+    }
+    function update() {
+        var n = selected().length;
+        var days = 0;
+        checks.forEach(function (c) {
+            if (!c.checked) return;
+            var label = c.closest('[data-week-card]');
+            var span = label && label.querySelector('span');
+            if (span) {
+                var m = span.textContent.match(/(\d+)\s*day/);
+                if (m) days += parseInt(m[1], 10) || 0;
+            }
+        });
+        stats.textContent = n + ' week(s) selected · ~' + days + ' day sheet(s) + COMPILE';
+        var ok = n > 0;
+        btn.classList.toggle('is-disabled', !ok);
+        btn.href = ok ? buildHref('') : '#';
+        if (zipBtn) {
+            zipBtn.classList.toggle('is-disabled', !ok);
+            zipBtn.href = ok ? buildHref('all_departments') : '#';
+        }
+        syncCards();
+    }
+    checks.forEach(function (c) { c.addEventListener('change', update); });
+    var allBtn = document.getElementById('ntMwAll');
+    var noneBtn = document.getElementById('ntMwNone');
+    if (allBtn) allBtn.addEventListener('click', function () { checks.forEach(function (c) { c.checked = true; }); update(); });
+    if (noneBtn) noneBtn.addEventListener('click', function () { checks.forEach(function (c) { c.checked = false; }); update(); });
+    // Default: select first 4 weeks if available (common compile use)
+    checks.slice(0, Math.min(4, checks.length)).forEach(function (c) { c.checked = true; });
+    update();
+})();
+</script>
+{% endif %}
+{% endblock %}

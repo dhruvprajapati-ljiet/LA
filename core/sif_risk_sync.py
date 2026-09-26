@@ -33,6 +33,64 @@ def _views():
     return v
 
 
+def _sif_row_has_call_data(payload: dict, row_num: int) -> bool:
+    """True if the row has real call/attendance data (Sem alone does not count as filled)."""
+    for c in (3, 4, 5, 6, 7, 8, 9, 10):
+        if str(payload.get(f'R{row_num}C{c}') or '').strip():
+            return True
+    return False
+
+
+def _sif_row_week_num(payload: dict, row_num: int) -> int | None:
+    raw = str(payload.get(f'R{row_num}C6') or '').strip()
+    if not raw:
+        return None
+    try:
+        return int(float(raw))
+    except (TypeError, ValueError):
+        return None
+
+
+def _pick_sif_slots_for_weeks(
+    slot_meta: list[dict],
+    sorted_weeks: list[int],
+) -> dict[int, dict]:
+    """
+    Map global week number → slot meta.
+    Prefer: existing same-week row → free row after last filled → any free row.
+    """
+    slot_by_week = {m['week']: m for m in slot_meta if m['week'] is not None}
+    occupied_idx = {m['idx'] for m in slot_meta if m['filled']}
+    last_filled_idx = max(occupied_idx) if occupied_idx else -1
+    free_after = [m for m in slot_meta if m['idx'] > last_filled_idx and not m['filled']]
+    free_any = [m for m in slot_meta if not m['filled']]
+
+    used_slot_idx: set[int] = set()
+    out: dict[int, dict] = {}
+    for gw in sorted_weeks:
+        chosen = slot_by_week.get(gw)
+        if chosen is not None and chosen['idx'] not in used_slot_idx:
+            used_slot_idx.add(chosen['idx'])
+            out[gw] = chosen
+            continue
+        while free_after and free_after[0]['idx'] in used_slot_idx:
+            free_after.pop(0)
+        if free_after:
+            chosen = free_after.pop(0)
+            used_slot_idx.add(chosen['idx'])
+            out[gw] = chosen
+            continue
+        while free_any and free_any[0]['idx'] in used_slot_idx:
+            free_any.pop(0)
+        # Prefer free slots that are still free (gaps before last filled)
+        free_any = [m for m in free_any if m['idx'] not in used_slot_idx and not m['filled']]
+        if free_any:
+            chosen = free_any.pop(0)
+            used_slot_idx.add(chosen['idx'])
+            out[gw] = chosen
+    return out
+
+
 def _less_attendance_sections(sections: list[dict]) -> list[dict]:
     out = []
     for s in sections:
@@ -328,9 +386,7 @@ def sync_sif_from_risk_save(
     sections = load_sif_sections()
     if not sections:
         return False
-    if not getattr(student, 'batch_id', None):
-        return False
-
+    # Batch helps attendance %; still allow SIF write without it (Sem / call fields).
     if kind == RiskStudentMentorLog.KIND_ATTENDANCE_WEEK:
         return _sync_less_attendance(
             student,
@@ -487,9 +543,6 @@ def bulk_sync_less_attendance_to_sif(
     for stu in students:
         dept = stu.department
         if not dept or not v.faculty_sif_enabled_for_department(dept):
-            skipped += 1
-            continue
-        if not getattr(stu, 'batch_id', None):
             skipped += 1
             continue
         faculty = _faculty_for_student_sync(stu)
@@ -711,19 +764,10 @@ def _sync_less_attendance_daily(
         )
 
     def row_has_data(payload: dict, row_num: int) -> bool:
-        for c in range(2, 11):
-            if str(payload.get(f'R{row_num}C{c}') or '').strip():
-                return True
-        return False
+        return _sif_row_has_call_data(payload, row_num)
 
     def row_week(payload: dict, row_num: int) -> int | None:
-        raw = str(payload.get(f'R{row_num}C6') or '').strip()
-        if not raw:
-            return None
-        try:
-            return int(float(raw))
-        except (TypeError, ValueError):
-            return None
+        return _sif_row_week_num(payload, row_num)
 
     slot_meta = []
     for idx, (sec, row_num, _sr) in enumerate(slots):
@@ -740,6 +784,7 @@ def _sync_less_attendance_daily(
     occupied_idx = {m['idx'] for m in slot_meta if m['filled']}
     last_filled_idx = max(occupied_idx) if occupied_idx else -1
     free_after = [m for m in slot_meta if m['idx'] > last_filled_idx and not m['filled']]
+    free_any = [m for m in slot_meta if not m['filled']]
 
     def row_call_signature(payload: dict, row_num: int) -> tuple[str, str]:
         date_s = str(payload.get(f'R{row_num}C3') or '').strip()
@@ -763,6 +808,9 @@ def _sync_less_attendance_daily(
     if assignment is None:
         if free_after:
             chosen = free_after.pop(0)
+            assignment = (chosen['sec'], chosen['row'])
+        elif free_any:
+            chosen = free_any[0]
             assignment = (chosen['sec'], chosen['row'])
 
     if not assignment:
@@ -821,9 +869,10 @@ def _sync_less_attendance(
     if not less_secs:
         return False
 
-    week_map, _, _ = v._student_phase_weeks_and_dates(dept, student.batch)
+    batch = getattr(student, 'batch', None)
+    week_map, _, _ = v._student_phase_weeks_and_dates(dept, batch)
     phase_week_offsets = v._get_phase_week_offsets(week_map)
-    cancelled_set = v.get_cancelled_lectures_set(dept)
+    cancelled_set = v.get_cancelled_lectures_set(dept) if batch else set()
 
     logs = RiskStudentMentorLog.objects.filter(
         student=student,
@@ -832,6 +881,7 @@ def _sync_less_attendance(
     ).order_by('-updated_at')
     if phase_filter in {'T1', 'T2', 'T3', 'T4'}:
         logs = logs.filter(phase=phase_filter)
+        # week_index_filter=None means all weeks in this phase (cumulative / All)
         if isinstance(week_index_filter, int) and week_index_filter >= 0:
             logs = logs.filter(week_index=week_index_filter)
 
@@ -876,21 +926,6 @@ def _sync_less_attendance(
             dict(rec.payload) if rec and isinstance(rec.payload, dict) else {}
         )
 
-    def row_has_data(payload: dict, row_num: int) -> bool:
-        for c in range(2, 11):
-            if str(payload.get(f'R{row_num}C{c}') or '').strip():
-                return True
-        return False
-
-    def row_week(payload: dict, row_num: int) -> int | None:
-        raw = str(payload.get(f'R{row_num}C6') or '').strip()
-        if not raw:
-            return None
-        try:
-            return int(float(raw))
-        except (TypeError, ValueError):
-            return None
-
     slot_meta = []
     for idx, (sec, row_num, _sr) in enumerate(slots):
         payload = existing_payload_by_key.get(sec['key']) or {}
@@ -899,31 +934,21 @@ def _sync_less_attendance(
                 'idx': idx,
                 'sec': sec,
                 'row': row_num,
-                'filled': row_has_data(payload, row_num),
-                'week': row_week(payload, row_num),
+                'filled': _sif_row_has_call_data(payload, row_num),
+                'week': _sif_row_week_num(payload, row_num),
             }
         )
-    occupied_idx = {m['idx'] for m in slot_meta if m['filled']}
-    last_filled_idx = max(occupied_idx) if occupied_idx else -1
-    free_after = [m for m in slot_meta if m['idx'] > last_filled_idx and not m['filled']]
-    slot_by_week = {m['week']: m for m in slot_meta if m['week'] is not None}
 
-    # Update same week row if already present; otherwise append after last filled row.
+    picked = _pick_sif_slots_for_weeks(slot_meta, [gw for gw, _ in sorted_logs])
     assignments: list[tuple[dict, int, int, RiskStudentMentorLog]] = []
-    used_slot_idx = set()
     for gw, lg in sorted_logs:
-        chosen = slot_by_week.get(gw)
-        if chosen is not None and chosen['idx'] not in used_slot_idx:
-            used_slot_idx.add(chosen['idx'])
-            assignments.append((chosen['sec'], chosen['row'], gw, lg))
+        chosen = picked.get(gw)
+        if not chosen:
             continue
-        while free_after and free_after[0]['idx'] in used_slot_idx:
-            free_after.pop(0)
-        if not free_after:
-            continue
-        chosen = free_after.pop(0)
-        used_slot_idx.add(chosen['idx'])
         assignments.append((chosen['sec'], chosen['row'], gw, lg))
+
+    if not assignments:
+        return False
 
     by_sec: dict[str, list[tuple[int, int, RiskStudentMentorLog]]] = {}
     for sec, row_num, gw, lg in assignments:
@@ -948,27 +973,27 @@ def _sync_less_attendance(
                     continue
                 weeks = week_map.get(lg.phase, []) or []
                 widx = lg.week_index
-                if widx < 0 or widx >= len(weeks):
-                    continue
-                cum_dates = _cum_dates_through_phase_week(week_map, lg.phase, widx)
-                batch_scheduled = set()
-                v._add_batch_schedule_pairs_for_attendance(
-                    dept, student.batch, cum_dates, batch_scheduled, cancelled_set
-                )
-                batch_att_map = {}
-                for att in FacultyAttendance.objects.filter(batch=student.batch, date__in=cum_dates).only(
-                    'date', 'lecture_slot', 'absent_roll_numbers'
-                ):
-                    batch_att_map[(att.date, att.lecture_slot)] = set(
-                        x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()
+                pct = 0.0
+                if batch and widx is not None and 0 <= widx < len(weeks):
+                    cum_dates = _cum_dates_through_phase_week(week_map, lg.phase, widx)
+                    batch_scheduled = set()
+                    v._add_batch_schedule_pairs_for_attendance(
+                        dept, batch, cum_dates, batch_scheduled, cancelled_set
                     )
-                held = len(batch_scheduled)
-                attended = sum(
-                    1
-                    for (d, slot) in batch_scheduled
-                    if (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)]
-                )
-                pct = round(attended / held * 100, 2) if held else 0
+                    batch_att_map = {}
+                    for att in FacultyAttendance.objects.filter(batch=batch, date__in=cum_dates).only(
+                        'date', 'lecture_slot', 'absent_roll_numbers'
+                    ):
+                        batch_att_map[(att.date, att.lecture_slot)] = set(
+                            x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()
+                        )
+                    held = len(batch_scheduled)
+                    attended = sum(
+                        1
+                        for (d, slot) in batch_scheduled
+                        if (d, slot) in batch_att_map and str_roll not in batch_att_map[(d, slot)]
+                    )
+                    pct = round(attended / held * 100, 2) if held else 0
                 parent_remarks, faculty_remarks = _risk_log_remarks_for_sif(lg)
 
                 def set_cell(r: int, c: int, val) -> None:

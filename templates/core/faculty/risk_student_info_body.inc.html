@@ -277,6 +277,7 @@
             <input type="hidden" name="risk_date" value="{{ selected_risk_date|date:'Y-m-d' }}">
             {% elif mode != 'introduction' %}
             <input type="hidden" name="phase" value="{{ phase }}">
+            <input type="hidden" name="week_scope" value="{% if selected_week == 'all' or not selected_week %}all{% else %}week{% endif %}">
             <input type="hidden" name="log_week_idx" value="{% if log_week_idx != None %}{{ log_week_idx }}{% endif %}">
             {% endif %}
             {% if is_admin_proxy and scope_faculty %}

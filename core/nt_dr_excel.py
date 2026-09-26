@@ -38,37 +38,72 @@ def _build_attribution_map(entries: list, default_hod_id: int | None) -> dict[in
 
 
 THIN = Border(
-    left=Side(style='thin', color='334155'),
-    right=Side(style='thin', color='334155'),
-    top=Side(style='thin', color='334155'),
-    bottom=Side(style='thin', color='334155'),
+    left=Side(style='thin', color='FF475569'),
+    right=Side(style='thin', color='FF475569'),
+    top=Side(style='thin', color='FF475569'),
+    bottom=Side(style='thin', color='FF475569'),
+)
+MED = Border(
+    left=Side(style='medium', color='FF1E293B'),
+    right=Side(style='medium', color='FF1E293B'),
+    top=Side(style='medium', color='FF1E293B'),
+    bottom=Side(style='medium', color='FF1E293B'),
 )
 WRAP = Alignment(wrap_text=True, vertical='center', horizontal='center')
 LEFT = Alignment(wrap_text=True, vertical='center', horizontal='left')
 
+# Section band colours (row 3) — solid, high-contrast with white labels
 FILLS = {
-    'title': PatternFill('solid', fgColor='1E293B'),
-    'sub': PatternFill('solid', fgColor='334155'),
-    'fac': PatternFill('solid', fgColor='FDE68A'),
-    'scope': PatternFill('solid', fgColor='A5F3FC'),
-    'load': PatternFill('solid', fgColor='FBCFE8'),
-    'parent': PatternFill('solid', fgColor='BAE6FD'),
-    'follow': PatternFill('solid', fgColor='BBF7D0'),
-    'sif': PatternFill('solid', fgColor='FEF08A'),
-    'ewh': PatternFill('solid', fgColor='FED7AA'),
-    'aoa': PatternFill('solid', fgColor='FECACA'),
-    'hod': PatternFill('solid', fgColor='FCA5A5'),
-    'total': PatternFill('solid', fgColor='C4B5FD'),
-    'white': PatternFill('solid', fgColor='FFFFFF'),
-    'alt': PatternFill('solid', fgColor='F8FAFC'),
-    'rules': PatternFill('solid', fgColor='DBEAFE'),
+    'title': PatternFill('solid', fgColor='FF0F172A'),
+    'sub': PatternFill('solid', fgColor='FF1E3A8A'),
+    'fac': PatternFill('solid', fgColor='FF1D4ED8'),
+    'scope': PatternFill('solid', fgColor='FF0891B2'),
+    'load': PatternFill('solid', fgColor='FFDB2777'),
+    'parent': PatternFill('solid', fgColor='FF0284C7'),
+    'follow': PatternFill('solid', fgColor='FF16A34A'),
+    'sif': PatternFill('solid', fgColor='FFCA8A04'),
+    'ewh': PatternFill('solid', fgColor='FFEA580C'),
+    'aoa': PatternFill('solid', fgColor='FFDC2626'),
+    'bos': PatternFill('solid', fgColor='FFD97706'),
+    'eos': PatternFill('solid', fgColor='FF7C3AED'),
+    'once_sem': PatternFill('solid', fgColor='FF7C3AED'),
+    'hod': PatternFill('solid', fgColor='FFBE123C'),
+    'extra_act': PatternFill('solid', fgColor='FF0D9488'),
+    'total': PatternFill('solid', fgColor='FF4C1D95'),
+    'white': PatternFill('solid', fgColor='FFFFFFFF'),
+    'alt': PatternFill('solid', fgColor='FFF1F5F9'),
+    'rules': PatternFill('solid', fgColor='FFDBEAFE'),
+    'credit_hi': PatternFill('solid', fgColor='FFFEF3C7'),
 }
 
-WHITE = Font(color='FFFFFF', bold=True, size=10, name='Calibri')
-WHITE_LG = Font(color='FFFFFF', bold=True, size=14, name='Calibri')
-HDR = Font(bold=True, size=8, name='Calibri', color='0F172A')
-BODY = Font(size=9, name='Calibri', color='0F172A')
-RED = Font(bold=True, size=7, name='Calibri', color='B91C1C')
+# Lighter sub-header fills (row 4) — readable with dark bold text
+SUB_BAND = {
+    'fac': PatternFill('solid', fgColor='FFBFDBFE'),
+    'scope': PatternFill('solid', fgColor='FFA5F3FC'),
+    'load': PatternFill('solid', fgColor='FFFBCFE8'),
+    'parent': PatternFill('solid', fgColor='FFBAE6FD'),
+    'follow': PatternFill('solid', fgColor='FFBBF7D0'),
+    'sif': PatternFill('solid', fgColor='FFFEF08A'),
+    'ewh': PatternFill('solid', fgColor='FFFED7AA'),
+    'aoa': PatternFill('solid', fgColor='FFFECACA'),
+    'bos': PatternFill('solid', fgColor='FFFDE68A'),
+    'eos': PatternFill('solid', fgColor='FFE9D5FF'),
+    'once_sem': PatternFill('solid', fgColor='FFE9D5FF'),
+    'hod': PatternFill('solid', fgColor='FFFECDD3'),
+    'extra_act': PatternFill('solid', fgColor='FF99F6E4'),
+    'total': PatternFill('solid', fgColor='FFDDD6FE'),
+}
+
+WHITE = Font(color='FFFFFFFF', bold=True, size=11, name='Calibri')
+WHITE_LG = Font(color='FFFFFFFF', bold=True, size=16, name='Calibri')
+WHITE_MD = Font(color='FFFFFFFF', bold=True, size=12, name='Calibri')
+SECTION_HDR = Font(color='FFFFFFFF', bold=True, size=11, name='Calibri')
+HDR = Font(bold=True, size=10, name='Calibri', color='FF0F172A')
+BODY = Font(size=11, name='Calibri', color='FF0F172A')
+BODY_BOLD = Font(bold=True, size=11, name='Calibri', color='FF0F172A')
+CREDIT_FONT = Font(bold=True, size=11, name='Calibri', color='FF1E3A8A')
+TOTAL_FONT = Font(bold=True, size=12, name='Calibri', color='FFFFFFFF')
+RED = Font(bold=True, size=10, name='Calibri', color='FFB91C1C')
 
 
 def _cell(ws, r, c, value, fill=None, font=None, align=WRAP, border=THIN, merge=None):
@@ -84,9 +119,13 @@ def _cell(ws, r, c, value, fill=None, font=None, align=WRAP, border=THIN, merge=
     if merge:
         for rr in range(r, merge[0] + 1):
             for cc in range(c, merge[1] + 1):
-                ws.cell(rr, cc).border = border
+                mc = ws.cell(rr, cc)
+                mc.border = border
+                mc.alignment = align
                 if fill:
-                    ws.cell(rr, cc).fill = fill
+                    mc.fill = fill
+                if font:
+                    mc.font = font
     return cell
 
 
@@ -130,20 +169,22 @@ def _write_rules_sheet(wb: Workbook):
     ws = wb.active
     ws.title = 'IMP RULES'
     _cell(ws, 1, 1, 'IMP LJU RULES FOR DR ENTRY', FILLS['title'], WHITE_LG, merge=(1, 3))
-    ws.row_dimensions[1].height = 28
-    _cell(ws, 2, 1, '#', FILLS['sub'], WHITE)
-    _cell(ws, 2, 2, 'Activity', FILLS['sub'], WHITE)
-    _cell(ws, 2, 3, 'Credit calculation', FILLS['sub'], WHITE)
+    ws.row_dimensions[1].height = 34
+    _cell(ws, 2, 1, '#', FILLS['sub'], WHITE_MD)
+    _cell(ws, 2, 2, 'Activity', FILLS['sub'], WHITE_MD)
+    _cell(ws, 2, 3, 'Credit calculation', FILLS['sub'], WHITE_MD)
+    ws.row_dimensions[2].height = 24
     for rule in RULES:
         r = rule['n'] + 2
-        _cell(ws, r, 1, rule['n'], FILLS['rules'], HDR)
-        _cell(ws, r, 2, rule['name'], FILLS['rules'], HDR, LEFT)
+        _cell(ws, r, 1, rule['n'], FILLS['rules'], BODY_BOLD)
+        _cell(ws, r, 2, rule['name'], FILLS['rules'], BODY_BOLD, LEFT)
         _cell(ws, r, 3, rule['logic'], FILLS['white'], BODY, LEFT)
-        ws.row_dimensions[r].height = 36
+        ws.row_dimensions[r].height = 42
     ws.column_dimensions['A'].width = 8
-    ws.column_dimensions['B'].width = 36
-    ws.column_dimensions['C'].width = 88
+    ws.column_dimensions['B'].width = 40
+    ws.column_dimensions['C'].width = 92
     ws.freeze_panes = 'A3'
+    ws.sheet_view.showGridLines = False
     ws.page_setup.orientation = 'landscape'
     ws.page_setup.fitToPage = True
     ws.page_setup.fitToWidth = 1
@@ -230,7 +271,7 @@ SUB_HEADERS = [
     (45, 'Group projects\n(0.025 each)'),
     (46, 'Softcopy att.\neffective load'),
     (47, 'Softcopy credit\n(load × 0.02)'),
-    (48, 'Daily absent\nentry value'),
+    (48, 'Daily absent\nentry(manual)'),
     (49, 'Daily absent\ncredit (÷75)'),
     (50, 'Weekly att.\ncompile weeks'),
     (51, 'Weekly att.\ncredit (15m/wk)'),
@@ -255,40 +296,38 @@ SUB_HEADERS = [
     (70, 'Other HOD minus'),
     (71, 'Other HOD plus'),
     (72, 'HOD net credit'),
-    (73, 'Extra Activity\ndetails'),
+    (73, 'Extra Activity\n+ remarks'),
     (74, 'Extra Activity\ncredit'),
     (75, 'Total NT credit'),
     (76, 'Faculty initials'),
 ]
 
 COL_WIDTHS = {
-    1: 6, 2: 22, 3: 12, 4: 14, 5: 10,
-    6: 12, 7: 12, 8: 10,
-    9: 18, 10: 18, 11: 14, 12: 12, 13: 12, 14: 14, 15: 14, 16: 12,
+    1: 7, 2: 26, 3: 13, 4: 14, 5: 11,
+    6: 12, 7: 12, 8: 11,
+    9: 16, 10: 16, 11: 14, 12: 12, 13: 12, 14: 13, 15: 12, 16: 12,
     17: 12, 18: 12, 19: 12, 20: 12, 21: 10, 22: 12,
     23: 18, 24: 12, 25: 12, 26: 12, 27: 12,
     28: 12, 29: 12, 30: 12, 31: 12, 32: 12,
-    33: 22, 34: 12, 35: 10,
-    36: 18, 37: 12, 38: 18, 39: 10, 40: 12,
+    33: 20, 34: 12, 35: 11,
+    36: 16, 37: 12, 38: 16, 39: 11, 40: 12,
     41: 12, 42: 12, 43: 12,
-    44: 12, 45: 12, 46: 12, 47: 12, 48: 12, 49: 12, 50: 12, 51: 12, 52: 12, 53: 12,
-    54: 12, 55: 10, 56: 12,
-    57: 10, 58: 16, 59: 10, 60: 16, 61: 12, 62: 16, 63: 10, 64: 12,
+    44: 12, 45: 12, 46: 13, 47: 12, 48: 13, 49: 12, 50: 12, 51: 12, 52: 12, 53: 12,
+    54: 12, 55: 11, 56: 12,
+    57: 10, 58: 16, 59: 11, 60: 16, 61: 12, 62: 16, 63: 11, 64: 12,
     65: 16, 66: 12, 67: 16, 68: 12, 69: 12, 70: 12, 71: 12, 72: 12,
-    73: 28, 74: 12, 75: 14, 76: 12,
+    73: 32, 74: 13, 75: 14, 76: 12,
 }
 
-FILLS['bos'] = PatternFill('solid', fgColor='FDBA74')
-FILLS['eos'] = PatternFill('solid', fgColor='C4B5FD')
-FILLS['once_sem'] = PatternFill('solid', fgColor='C4B5FD')
-FILLS['extra_act'] = PatternFill('solid', fgColor='99F6E4')
-
 SUB_FILL_BY_COL = {}
+SUB_KEY_BY_COL = {}
 for a, b, _t, key in HEADERS_ROW3:
     for c in range(a, b + 1):
-        SUB_FILL_BY_COL[c] = FILLS[key]
+        SUB_FILL_BY_COL[c] = SUB_BAND.get(key, FILLS.get(key, FILLS['white']))
+        SUB_KEY_BY_COL[c] = key
 
-_LEFT_COLS = {2, 9, 10, 23, 33, 36, 38, 58, 60, 62, 65, 67, 73}
+# Center almost everything for a clean report look (long text still wraps).
+_LEFT_COLS = set()
 _CREDIT_COLS = {8, 16, 22, 27, 32, 35, 40, 43, 47, 49, 51, 53, 54, 56, 72, 74, 75}
 _DAILY_SUM_COLS = {
     6, 7, 8,
@@ -339,17 +378,22 @@ def _sheet_layout(with_scope: bool):
         if col == 1:
             continue
         subs.append((col + off, text))
-    widths = {1: 6, 2: 22, 3: 22}
+    widths = {1: 7, 2: 24, 3: 24}
     for col, w in COL_WIDTHS.items():
         if col == 1:
             continue
         widths[col + off] = w
-    sub_fill = {1: FILLS['fac'], 2: FILLS['scope'], 3: FILLS['scope']}
+    sub_fill = {
+        1: SUB_BAND['fac'],
+        2: SUB_BAND['scope'],
+        3: SUB_BAND['scope'],
+    }
     for a, b, _t, key in headers:
+        band = SUB_BAND.get(key, FILLS.get(key, FILLS['white']))
         for c in range(a, b + 1):
             if c not in sub_fill:
-                sub_fill[c] = FILLS[key]
-    left = {2, 3} | {c + off for c in _LEFT_COLS}
+                sub_fill[c] = band
+    left = {c + off for c in _LEFT_COLS}
     credit = {c + off for c in _CREDIT_COLS}
     sums = {c + off for c in _DAILY_SUM_COLS}
     return NCOLS + off, headers, subs, widths, sub_fill, left, credit, sums, 7
@@ -383,11 +427,13 @@ def _merge_identical_column_runs(ws, col: int, start_row: int, end_row: int) -> 
             )
             top = ws.cell(run_start, col)
             top.alignment = Alignment(wrap_text=True, vertical='center', horizontal='center')
-            top.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
+            top.font = BODY_BOLD
             for rr in range(run_start, r):
                 cell = ws.cell(rr, col)
-                cell.fill = FILLS['scope']
+                cell.fill = SUB_BAND['scope']
                 cell.border = THIN
+                cell.alignment = WRAP
+                cell.font = BODY_BOLD
         run_start = r
         run_val = cur if r <= end_row else None
 
@@ -534,7 +580,7 @@ def _write_daily_sheet(
         WHITE_LG,
         merge=(1, ncols),
     )
-    ws.row_dimensions[1].height = 26
+    ws.row_dimensions[1].height = 34
     _cell(
         ws,
         2,
@@ -542,25 +588,28 @@ def _write_daily_sheet(
         'L.J. Institute of Engineering and Technology  ·  Credits auto-calculated as per IMP RULES'
         + ('  ·  Grouped by Academic semester → Department → Faculty (merged cells)' if with_scope else ''),
         FILLS['sub'],
-        WHITE,
+        WHITE_MD,
         merge=(2, ncols),
     )
-    ws.row_dimensions[2].height = 18
+    ws.row_dimensions[2].height = 24
 
     for a, b, text, key in headers:
-        _cell(ws, 3, a, text.upper(), FILLS[key], HDR, merge=(3, b) if a != b else None)
-        if a != b:
-            for c in range(a, b + 1):
-                ws.cell(3, c).fill = FILLS[key]
-                ws.cell(3, c).border = THIN
-    ws.row_dimensions[3].height = 22
+        _cell(ws, 3, a, text.upper(), FILLS[key], SECTION_HDR, merge=(3, b) if a != b else None)
+        for c in range(a, b + 1):
+            cell = ws.cell(3, c)
+            cell.fill = FILLS[key]
+            cell.border = THIN
+            cell.font = SECTION_HDR
+            cell.alignment = WRAP
+    ws.row_dimensions[3].height = 28
 
     for col, text in subs:
         _cell(ws, 4, col, text, sub_fill[col], HDR)
-    ws.row_dimensions[4].height = 48
+    ws.row_dimensions[4].height = 56
 
     for col, w in widths.items():
         ws.column_dimensions[get_column_letter(col)].width = w
+    ws.sheet_view.showGridLines = False
 
     for i, fac in enumerate(faculties, start=1):
         r = 4 + i
@@ -655,14 +704,22 @@ def _write_daily_sheet(
         for c, v in vals.items():
             row_fill = fill
             if with_scope and c in (2, 3):
-                row_fill = FILLS['scope'] if i % 2 else PatternFill('solid', fgColor='CFFAFE')
-            cell = _cell(
-                ws, r, c, v, row_fill, BODY, LEFT if c in left_cols else WRAP
-            )
+                row_fill = SUB_BAND['scope'] if i % 2 else PatternFill('solid', fgColor='FFCFFAFE')
+            # Name / initials / total: bold; credit columns: bold blue
+            font = BODY
+            if c in credit_cols or c in (2, 5, 75 + (2 if with_scope else 0)):
+                font = CREDIT_FONT if c in credit_cols else BODY_BOLD
+            # Faculty name column is always bold and centered
+            name_col = 4 if with_scope else 2
+            if c == name_col:
+                font = BODY_BOLD
+            cell = _cell(ws, r, c, v, row_fill, font, WRAP)
             if c in credit_cols:
-                cell.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
                 cell.number_format = '0.00'
-        ws.row_dimensions[r].height = 32
+                if c == (75 + (2 if with_scope else 0)):
+                    cell.fill = FILLS['credit_hi']
+                    cell.font = BODY_BOLD
+        ws.row_dimensions[r].height = 28
 
     if with_scope and faculties:
         data_start = 5
@@ -671,11 +728,13 @@ def _write_daily_sheet(
         _merge_identical_column_runs(ws, 3, data_start, data_end)
 
     tot_row = 5 + len(faculties)
-    _cell(ws, tot_row, 1, 'TOTAL', FILLS['total'], HDR, merge=(tot_row, id_end))
+    _cell(ws, tot_row, 1, 'TOTAL', FILLS['total'], TOTAL_FONT, merge=(tot_row, id_end))
     for c in range(1, ncols + 1):
-        ws.cell(tot_row, c).fill = FILLS['total']
-        ws.cell(tot_row, c).border = THIN
-        ws.cell(tot_row, c).font = HDR
+        cell = ws.cell(tot_row, c)
+        cell.fill = FILLS['total']
+        cell.border = THIN
+        cell.font = TOTAL_FONT
+        cell.alignment = WRAP
     start_data = 5
     end_data = 4 + len(faculties)
     if faculties:
@@ -683,10 +742,11 @@ def _write_daily_sheet(
             letter = get_column_letter(c)
             cell = ws.cell(tot_row, c, f'=SUM({letter}{start_data}:{letter}{end_data})')
             cell.number_format = '0.00'
-            cell.font = HDR
+            cell.font = TOTAL_FONT
             cell.fill = FILLS['total']
             cell.border = THIN
             cell.alignment = WRAP
+    ws.row_dimensions[tot_row].height = 26
     ws.auto_filter.ref = f'A4:{get_column_letter(ncols)}{end_data if faculties else 4}'
     return ws
 
@@ -707,6 +767,9 @@ def _write_compile_sheet(
     attr_map_by_date: dict | None = None,
     faculty_display_names: dict | None = None,
     faculty_scope_meta: dict | None = None,
+    sheet_title: str | None = None,
+    banner_title: str | None = None,
+    banner_subtitle: str | None = None,
 ):
     """
     Compile sheet: same column structure as daily sheets,
@@ -720,8 +783,11 @@ def _write_compile_sheet(
     )
     days = week['days']
     week_no = week.get('week') or 0
-    sheet_title = 'RANGE COMPILE' if week_no == 0 else f'(WK {week_no}) COMPILE'
-    ws = wb.create_sheet(sheet_title[:31])
+    if sheet_title:
+        title = sheet_title[:31]
+    else:
+        title = 'RANGE COMPILE' if week_no == 0 else f'(WK {week_no}) COMPILE'
+    ws = wb.create_sheet(title[:31])
     ws.page_setup.orientation = 'landscape'
     ws.page_setup.fitToPage = True
     ws.page_setup.fitToWidth = 1
@@ -732,42 +798,51 @@ def _write_compile_sheet(
     ws.freeze_panes = 'H5' if with_scope else 'F5'
 
     week_label = _week_range_label(week)
-    if week_no == 0:
+    if banner_title:
+        title_line = banner_title
+    elif week_no == 0:
         title_line = (
             f'NON-TEACHING DR COMPILED RANGE  ·  {dept.name}  ·  {inst_label}  ·  {week_label}'
-        )
-        sub_line = (
-            f'L.J. Institute of Engineering and Technology  ·  Combined totals for '
-            f'{len(days)} day(s)  ·  Grouped Academic semester → Department → Faculty'
         )
     else:
         title_line = (
             f'NON-TEACHING DR WEEKLY COMPILE  ·  {dept.name}  ·  {inst_label}  ·  '
             f'ISO Week {week_no}  ·  {week_label}'
         )
+    if banner_subtitle:
+        sub_line = banner_subtitle
+    elif week_no == 0:
+        sub_line = (
+            f'L.J. Institute of Engineering and Technology  ·  Combined totals for '
+            f'{len(days)} day(s)  ·  Grouped Academic semester → Department → Faculty'
+        )
+    else:
         sub_line = (
             f'L.J. Institute of Engineering and Technology  ·  Week {week_no} combined totals  ·  '
             f'{", ".join(d.strftime("%d %b %a") for d in days)}'
         )
     _cell(ws, 1, 1, title_line, FILLS['title'], WHITE_LG, merge=(1, ncols))
-    ws.row_dimensions[1].height = 26
-    _cell(ws, 2, 1, sub_line, FILLS['sub'], WHITE, merge=(2, ncols))
-    ws.row_dimensions[2].height = 18
+    ws.row_dimensions[1].height = 34
+    _cell(ws, 2, 1, sub_line, FILLS['sub'], WHITE_MD, merge=(2, ncols))
+    ws.row_dimensions[2].height = 24
 
     for a, b, text, key in headers:
-        _cell(ws, 3, a, text.upper(), FILLS[key], HDR, merge=(3, b) if a != b else None)
-        if a != b:
-            for c in range(a, b + 1):
-                ws.cell(3, c).fill = FILLS[key]
-                ws.cell(3, c).border = THIN
-    ws.row_dimensions[3].height = 22
+        _cell(ws, 3, a, text.upper(), FILLS[key], SECTION_HDR, merge=(3, b) if a != b else None)
+        for c in range(a, b + 1):
+            cell = ws.cell(3, c)
+            cell.fill = FILLS[key]
+            cell.border = THIN
+            cell.font = SECTION_HDR
+            cell.alignment = WRAP
+    ws.row_dimensions[3].height = 28
 
     for col, text in subs:
         _cell(ws, 4, col, text, sub_fill[col], HDR)
-    ws.row_dimensions[4].height = 48
+    ws.row_dimensions[4].height = 56
 
     for col, w in widths.items():
         ws.column_dimensions[get_column_letter(col)].width = w
+    ws.sheet_view.showGridLines = False
 
     # ── Faculty data rows ────────────────────────────────────────
     for i, fac in enumerate(faculties, start=1):
@@ -911,12 +986,21 @@ def _write_compile_sheet(
         for c, v in vals.items():
             row_fill = fill
             if with_scope and c in (2, 3):
-                row_fill = FILLS['scope'] if i % 2 else PatternFill('solid', fgColor='CFFAFE')
-            cell = _cell(ws, r, c, v, row_fill, BODY, LEFT if c in left_cols else WRAP)
+                row_fill = SUB_BAND['scope'] if i % 2 else PatternFill('solid', fgColor='FFCFFAFE')
+            font = BODY
+            total_col = 75 + (2 if with_scope else 0)
+            name_col = 4 if with_scope else 2
             if c in credit_cols:
-                cell.font = Font(bold=True, size=9, name='Calibri', color='0F172A')
+                font = CREDIT_FONT
+            if c in (name_col, 5 + (2 if with_scope else 0), total_col):
+                font = BODY_BOLD
+            cell = _cell(ws, r, c, v, row_fill, font, WRAP)
+            if c in credit_cols:
                 cell.number_format = '0.00'
-        ws.row_dimensions[r].height = 36
+                if c == total_col:
+                    cell.fill = FILLS['credit_hi']
+                    cell.font = BODY_BOLD
+        ws.row_dimensions[r].height = 30
 
     if with_scope and faculties:
         data_start = 5
@@ -932,13 +1016,15 @@ def _write_compile_sheet(
         1,
         'RANGE TOTAL' if week_no == 0 else 'WEEKLY TOTAL',
         FILLS['total'],
-        HDR,
+        TOTAL_FONT,
         merge=(tot_row, id_end),
     )
     for c in range(1, ncols + 1):
-        ws.cell(tot_row, c).fill = FILLS['total']
-        ws.cell(tot_row, c).border = THIN
-        ws.cell(tot_row, c).font = HDR
+        cell = ws.cell(tot_row, c)
+        cell.fill = FILLS['total']
+        cell.border = THIN
+        cell.font = TOTAL_FONT
+        cell.alignment = WRAP
     start_data = 5
     end_data = 4 + len(faculties)
     if faculties:
@@ -946,10 +1032,11 @@ def _write_compile_sheet(
             letter = get_column_letter(c)
             cell = ws.cell(tot_row, c, f'=SUM({letter}{start_data}:{letter}{end_data})')
             cell.number_format = '0.00'
-            cell.font = HDR
+            cell.font = TOTAL_FONT
             cell.fill = FILLS['total']
             cell.border = THIN
             cell.alignment = WRAP
+    ws.row_dimensions[tot_row].height = 26
     ws.auto_filter.ref = f'A4:{get_column_letter(ncols)}{end_data if faculties else 4}'
     return ws
 
@@ -1321,6 +1408,139 @@ def build_nt_dr_workbook(dept, faculties, entries, days: list[date], week: dict 
         _write_daily_sheet(wb, dept, d, faculties, entries_by_date_fid.get(d, {}), inst, attr_map=day_attr)
     if week is not None:
         _write_compile_sheet(wb, dept, week, faculties, entries_map, inst, attr_map_by_date=attr_map_by_date)
+    return wb
+
+
+def build_nt_dr_multi_week_workbook(dept, faculties, entries, weeks: list[dict]) -> Workbook:
+    """
+    Multi-week Compile NT DR workbook:
+      IMP RULES → for each selected week: all daily date sheets → then WK compile sheet
+      → final COMPILE sheet across all selected weeks.
+    """
+    weeks = [w for w in (weeks or []) if w.get('days')]
+    if not weeks:
+        wb = Workbook()
+        ws = wb.active
+        ws.title = 'Compile'
+        ws.cell(1, 1, 'No weeks selected.')
+        return wb
+
+    all_days: list[date] = []
+    seen_days: set[date] = set()
+    for w in weeks:
+        for d in w['days']:
+            if d not in seen_days:
+                seen_days.add(d)
+                all_days.append(d)
+    all_days.sort()
+
+    inst = ''
+    if getattr(dept, 'institute_semester', None):
+        inst = dept.institute_semester.label
+
+    period = None
+    try:
+        from core.models import NonTeachingDrPeriod
+        from core.nt_dr_hod import build_hod_attribution_for_date
+
+        period = NonTeachingDrPeriod.objects.filter(department=dept).first()
+    except Exception:
+        build_hod_attribution_for_date = None  # type: ignore
+
+    entries_by_date_fid: dict[date, dict] = {}
+    entries_map: dict[tuple, object] = {}
+    entries_by_date: dict[date, list] = {}
+    for e in entries:
+        entries_by_date_fid.setdefault(e.report_date, {})[e.faculty_id] = e
+        entries_map[(e.faculty_id, e.report_date)] = e
+        entries_by_date.setdefault(e.report_date, []).append(e)
+
+    attr_map_by_date: dict[tuple, Decimal] = {}
+    if build_hod_attribution_for_date:
+        for d in all_days:
+            day_map, _ = build_hod_attribution_for_date(dept, d, period)
+            for fac_id, plus in day_map.items():
+                attr_map_by_date[(fac_id, d)] = plus
+    else:
+        default_hod_id = None
+        try:
+            from core.nt_dr_hod import default_hod_faculty_id
+
+            default_hod_id = default_hod_faculty_id(dept, period)
+        except Exception:
+            pass
+        for d, day_entries in entries_by_date.items():
+            if d not in seen_days:
+                continue
+            day_map = _build_attribution_map(day_entries, default_hod_id)
+            for fac_id, plus in day_map.items():
+                attr_map_by_date[(fac_id, d)] = plus
+
+    wb = Workbook()
+    _write_rules_sheet(wb)
+
+    used_week_sheet_names: set[str] = {'IMP RULES', 'COMPILE'}
+    for w in weeks:
+        week_no = w.get('week') or 0
+        mon = w['monday'].strftime('%d%b')
+        sat = w['saturday'].strftime('%d%b')
+        for d in w['days']:
+            day_attr = {fac_id: plus for (fac_id, day), plus in attr_map_by_date.items() if day == d}
+            _write_daily_sheet(
+                wb, dept, d, faculties, entries_by_date_fid.get(d, {}), inst, attr_map=day_attr
+            )
+
+        wk_sheet = f'WK{week_no} {mon}-{sat}'[:31]
+        n = 2
+        while wk_sheet.upper() in {s.upper() for s in used_week_sheet_names} or wk_sheet in wb.sheetnames:
+            wk_sheet = f'WK{week_no}_{n}'[:31]
+            n += 1
+        used_week_sheet_names.add(wk_sheet)
+        _write_compile_sheet(
+            wb,
+            dept,
+            w,
+            faculties,
+            entries_map,
+            inst,
+            attr_map_by_date=attr_map_by_date,
+            sheet_title=wk_sheet,
+            banner_title=(
+                f'NON-TEACHING DR  ·  WEEK {week_no}  ·  {dept.name}  ·  {inst}  ·  '
+                f'{_week_range_label(w)}'
+            ),
+            banner_subtitle=(
+                f'All dates in Week {week_no}: '
+                f'{", ".join(d.strftime("%d %b %a") for d in w["days"])}'
+            ),
+        )
+
+    grand = {
+        'year': all_days[0].year,
+        'week': 0,
+        'monday': all_days[0],
+        'saturday': all_days[-1],
+        'days': all_days,
+    }
+    week_labels = ', '.join(f'W{w.get("week")}' for w in weeks)
+    _write_compile_sheet(
+        wb,
+        dept,
+        grand,
+        faculties,
+        entries_map,
+        inst,
+        attr_map_by_date=attr_map_by_date,
+        sheet_title='COMPILE',
+        banner_title=(
+            f'NON-TEACHING DR COMPILE  ·  {dept.name}  ·  {inst}  ·  '
+            f'{len(weeks)} week(s): {week_labels}'
+        ),
+        banner_subtitle=(
+            f'Combined totals for all selected weeks  ·  {len(all_days)} day(s)  ·  '
+            f'{all_days[0].strftime("%d %b %Y")} – {all_days[-1].strftime("%d %b %Y")}'
+        ),
+    )
     return wb
 
 

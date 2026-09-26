@@ -136,6 +136,16 @@ urlpatterns = [
         name='admin_sif_bulk_upload_marksheet',
     ),
     path('admin/sif-bulk-import/personal/', views.admin_sif_import_personal_excel, name='admin_sif_import_personal'),
+    path(
+        'admin/sif-bulk-import/enrollment-abc-template/',
+        views.admin_sif_enrollment_abc_template,
+        name='admin_sif_enrollment_abc_template',
+    ),
+    path(
+        'admin/sif-bulk-import/enrollment-abc/',
+        views.admin_sif_import_enrollment_abc_excel,
+        name='admin_sif_import_enrollment_abc',
+    ),
     path('admin/sif-bulk-import/mooc/', views.admin_sif_import_mooc_excel, name='admin_sif_import_mooc'),
     path(
         'admin/sif-bulk-import/project-titles/',
@@ -1156,7 +1166,9 @@ urlpatterns = [
     path('admin/nt-dr/edit-faculty/', nt_dr_views.hod_nt_dr_edit_faculty, name='hod_nt_dr_edit_faculty'),
     path('admin/nt-dr/delete-entry/', nt_dr_views.hod_nt_dr_delete_entry, name='hod_nt_dr_delete_entry'),
     path('admin/nt-dr/reports/', nt_dr_views.hod_nt_dr_reports, name='hod_nt_dr_reports'),
+    path('admin/nt-dr/compile/', nt_dr_views.hod_nt_dr_compile, name='hod_nt_dr_compile'),
     path('admin/nt-dr/analytics/', nt_dr_views.hod_nt_dr_analytics, name='hod_nt_dr_analytics'),
     path('admin/nt-dr/excel/', nt_dr_views.hod_nt_dr_excel, name='hod_nt_dr_excel'),
+    path('admin/nt-dr/multi-week-excel/', nt_dr_views.hod_nt_dr_multi_week_excel, name='hod_nt_dr_multi_week_excel'),
     path('admin/nt-dr/compiled-excel/', nt_dr_views.hod_nt_dr_compiled_excel, name='hod_nt_dr_compiled_excel'),
 ]

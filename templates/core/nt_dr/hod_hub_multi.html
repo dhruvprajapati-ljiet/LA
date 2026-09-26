@@ -27,6 +27,7 @@
                     <a class="btn btn-sm btn-primary" href="{% url 'core:hod_nt_dr_details' %}?department_id={{ d.pk }}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">Details</a>
                     <a class="btn btn-sm btn-warning text-dark fw-bold" href="{% url 'core:hod_nt_dr_analytics' %}?department_id={{ d.pk }}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">Analytics</a>
                     <a class="btn btn-sm btn-success" href="{% url 'core:hod_nt_dr_reports' %}?department_id={{ d.pk }}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">Reports</a>
+                    <a class="btn btn-sm btn-info text-dark fw-bold" href="{% url 'core:hod_nt_dr_compile' %}?department_id={{ d.pk }}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">Compile NT DR</a>
                 </div>
             </div>
         </div>
@@ -43,6 +44,9 @@
         <p class="small text-muted">Download Excel for every department (one file per department in a ZIP), or use <strong>Reports → combined NT DR</strong> for one workbook with all departments on shared sheets.</p>
         <a class="btn btn-success fw-semibold" href="{% url 'core:hod_nt_dr_reports' %}?department_id=all{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">
             <i class="fas fa-file-excel me-2"></i>Go to reports (all departments)
+        </a>
+        <a class="btn btn-info text-dark fw-semibold" href="{% url 'core:hod_nt_dr_compile' %}?department_id=all{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">
+            <i class="fas fa-object-group me-2"></i>Compile NT DR (multi-week)
         </a>
         <a class="btn btn-warning text-dark fw-semibold" href="{% url 'core:hod_nt_dr_analytics' %}?department_id=all{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">
             <i class="fas fa-chart-line me-2"></i>Analytics (all departments)

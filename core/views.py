@@ -116,6 +116,7 @@ from . import sif_less_attendance_excel_import
 from . import sif_poor_result_excel_import
 from . import sif_misc_semester_excel_import
 from . import sif_project_title_excel_import
+from . import sif_enrollment_abc_excel_import
 from . import sif_template
 from . import admission_views
 from .sif_unlock_password import (
@@ -20896,6 +20897,13 @@ def admin_sif_bulk_import(request):
         poor_preview_path = poor_sess.get('path')
         poor_preview_sem = poor_sess.get('poor_semester')
         poor_preview_detected = poor_sess.get('detected_semesters') or []
+    enr_abc_sess = request.session.get('sif_enrollment_abc_last_preview')
+    enrollment_abc_preview_rows = None
+    if (
+        isinstance(enr_abc_sess, dict)
+        and enr_abc_sess.get('owner_id') == request.user.id
+    ):
+        enrollment_abc_preview_rows = enr_abc_sess.get('rows')
     sections = sif_template.load_sif_sections()
     sif_marksheet_sem_choices = [
         {'value': sem_no, 'label': f'Sem-{sem_no}'}
@@ -20944,6 +20952,7 @@ def admin_sif_bulk_import(request):
         'sif_marksheet_sem_choices': sif_marksheet_sem_choices,
         'sif_academic_semester_choices': academic_semesters,
         'selected_academic_semester_id': selected_academic_semester_id,
+        'enrollment_abc_preview_rows': enrollment_abc_preview_rows,
     }
     return render(request, 'core/admin/sif_bulk_import.html', ctx)
 
@@ -21388,6 +21397,179 @@ def admin_sif_import_personal_excel(request):
         f'{sections_touched} section record(s) updated · '
         f'{skipped_no_student} row(s) skipped (enrollment not in admin scope) · '
         f'{skipped_no_enrollment} row(s) skipped (no enrollment in row).',
+    )
+    return redirect(redirect_name)
+
+
+def _admin_sif_apply_enrollment_abc_rows(rows, students_qs):
+    """
+    Match Excel rows to students (Application No → Enrollment → unique Name),
+    update Student.enrollment_no, write SIF page 1 enrollment + ABC ID.
+    Returns (updated, skipped, preview_rows).
+    """
+    students = list(students_qs.select_related('department', 'batch'))
+    lookup = sif_enrollment_abc_excel_import.build_student_lookup(students)
+    sections = sif_template.load_sif_sections()
+    sec_meta = next(
+        (s for s in sections if s.get('key') == sif_enrollment_abc_excel_import.SIF_PAGE1_SECTION_KEY),
+        None,
+    )
+    section_key = sif_enrollment_abc_excel_import.SIF_PAGE1_SECTION_KEY
+    section_label = (sec_meta or {}).get('label') or 'PERSONAL INFO1 L'
+
+    updated = 0
+    skipped = 0
+    preview_rows = []
+    for row in rows:
+        student, how, warn = sif_enrollment_abc_excel_import.match_student(row, lookup)
+        cells = sif_enrollment_abc_excel_import.page1_payload_updates(row)
+        if not student:
+            skipped += 1
+            preview_rows.append(
+                {
+                    'application': row.get('application') or '—',
+                    'name': row.get('name') or '—',
+                    'enrollment': row.get('enrollment') or '—',
+                    'abc_id': row.get('abc_id') or '—',
+                    'match': '—',
+                    'student_name': '',
+                    'ok': False,
+                    'notes': warn or 'No match',
+                }
+            )
+            continue
+        if not cells and not (row.get('enrollment') or '').strip():
+            skipped += 1
+            preview_rows.append(
+                {
+                    'application': row.get('application') or '—',
+                    'name': row.get('name') or student.name,
+                    'enrollment': '—',
+                    'abc_id': row.get('abc_id') or '—',
+                    'match': how,
+                    'student_name': student.name,
+                    'ok': False,
+                    'notes': 'Row has no Enrollment No or ABC ID to write',
+                }
+            )
+            continue
+
+        new_en = (row.get('enrollment') or '').strip()
+        if new_en and (student.enrollment_no or '').strip() != new_en:
+            student.enrollment_no = new_en[:64]
+            student.save(update_fields=['enrollment_no'])
+            # Keep enrollment map fresh for later rows that match by enrollment
+            lookup['by_enrollment'][normalize_enrollment(new_en)] = student
+
+        if cells:
+            rec = StudentSifRecord.objects.filter(student=student, section_key=section_key).first()
+            old = dict(rec.payload) if rec and isinstance(rec.payload, dict) else {}
+            merged = {**old, **cells}
+            student_sif_record_update_or_create_retry(
+                student=student,
+                section_key=section_key,
+                defaults={
+                    'department': student.department,
+                    'section_label': section_label,
+                    'payload': merged,
+                    'updated_by': None,
+                },
+            )
+        updated += 1
+        preview_rows.append(
+            {
+                'application': row.get('application') or (student.merit_number or '—'),
+                'name': row.get('name') or student.name,
+                'enrollment': new_en or (student.enrollment_no or '—'),
+                'abc_id': row.get('abc_id') or '—',
+                'match': how,
+                'student_name': student.name,
+                'ok': True,
+                'notes': 'Updated',
+            }
+        )
+    return updated, skipped, preview_rows
+
+
+@login_required
+def admin_sif_enrollment_abc_template(request):
+    """Download Excel template: Student Name, Application No, Enrollment No, ABC ID."""
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    data = sif_enrollment_abc_excel_import.template_bytes()
+    resp = HttpResponse(
+        data,
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+    resp['Content-Disposition'] = 'attachment; filename="sif_enrollment_abc_id_template.xlsx"'
+    return resp
+
+
+@login_required
+def admin_sif_import_enrollment_abc_excel(request):
+    """
+    HOD / semester admin / super admin: upload Enrollment No + ABC ID Excel,
+    match by Application No (merit), write Student.enrollment_no + SIF page 1.
+    """
+    if not user_can_admin(request):
+        return redirect('accounts:role_redirect')
+    if request.method != 'POST':
+        return redirect('core:admin_sif_bulk_import')
+    redirect_name = 'core:admin_sif_bulk_import'
+    students_qs = _admin_sif_import_students_queryset(request)
+    if not students_qs.exists():
+        messages.error(request, 'No students in scope with SIF enabled for their department.')
+        return redirect(redirect_name)
+
+    up = request.FILES.get('enrollment_abc_excel')
+    if not up:
+        messages.error(request, 'Choose an Excel file (.xlsx).')
+        return redirect(redirect_name)
+    if not up.name.lower().endswith('.xlsx'):
+        messages.error(request, 'Upload a .xlsx file only.')
+        return redirect(redirect_name)
+
+    sheet_name = (request.POST.get('sheet_name') or '').strip()
+    raw = up.read()
+    try:
+        rows, parse_warnings = sif_enrollment_abc_excel_import.parse_enrollment_abc_workbook(
+            raw, sheet_name=sheet_name
+        )
+    except Exception as exc:
+        messages.error(request, f'Could not read Excel: {exc}')
+        return redirect(redirect_name)
+
+    for w in parse_warnings:
+        messages.warning(request, w)
+    if not rows:
+        messages.error(
+            request,
+            'No data rows found. Use the template: Student Name, Application No, Enrollment No, ABC ID.',
+        )
+        return redirect(redirect_name)
+
+    try:
+        updated, skipped, preview_rows = _admin_sif_apply_enrollment_abc_rows(rows, students_qs)
+    except OperationalError as exc:
+        msg = str(exc).lower()
+        if 'database is locked' in msg or 'database table is locked' in msg:
+            messages.error(
+                request,
+                'Database is busy with another write process. Retry in a few seconds.',
+            )
+            return redirect(redirect_name)
+        raise
+
+    request.session['sif_enrollment_abc_last_preview'] = {
+        'owner_id': request.user.id,
+        'rows': preview_rows[:200],
+    }
+    request.session.modified = True
+    messages.success(
+        request,
+        f'Enrollment / ABC ID import finished: {updated} student(s) updated · '
+        f'{skipped} row(s) skipped (no match or empty). '
+        f'SIF page 1 (enrollment + ABC ID) and student enrollment number were written where matched.',
     )
     return redirect(redirect_name)
 
@@ -26452,19 +26634,27 @@ def _risk_student_info_save_to_sif_commit(
     elif mode in {'attendance', 'marks'}:
         if phase not in {'T1', 'T2', 'T3', 'T4'}:
             phase = 'T1'
+        week_scope = (request.POST.get('week_scope') or '').strip().lower()
+        # Cumulative / All weeks: sync every saved week log for this phase.
+        sync_all_weeks = week_scope in {'all', 'cumulative'} or (
+            week_scope == '' and (request.POST.get('log_week_idx') or '').strip() == ''
+        )
         if mode == 'attendance':
             kind = RiskStudentMentorLog.KIND_ATTENDANCE_WEEK
-            try:
-                widx = int(request.POST.get('log_week_idx', ''))
-            except (TypeError, ValueError):
-                return False, q_fallback, 0, 0
+            widx = None
+            if not sync_all_weeks:
+                try:
+                    widx = int(request.POST.get('log_week_idx', ''))
+                except (TypeError, ValueError):
+                    return False, q_fallback, 0, 0
             logs_qs = RiskStudentMentorLog.objects.filter(
                 department=dept,
                 kind=kind,
                 phase=phase,
-                week_index=widx,
                 student__mentor_id__in=m_ids_allow,
             )
+            if widx is not None:
+                logs_qs = logs_qs.filter(week_index=widx)
         else:
             kind = RiskStudentMentorLog.KIND_MARKS_SUBJECT
             logs_qs = RiskStudentMentorLog.objects.filter(
@@ -26483,27 +26673,32 @@ def _risk_student_info_save_to_sif_commit(
 
     from core.sif_risk_sync import sync_sif_from_risk_save
 
+    # Load by id (do not drop students if mentor/dept edge cases); still prefer mentees in scope.
     students = {
         s.id: s
-        for s in Student.objects.filter(
-            id__in=student_ids,
-            department=dept,
-            mentor_id__in=m_ids_allow,
-        ).select_related('mentor', 'batch', 'department', 'department__institute_semester')
+        for s in Student.objects.filter(id__in=student_ids)
+        .select_related('mentor', 'batch', 'department', 'department__institute_semester')
     }
     synced_n = 0
     for sid in student_ids:
         stu = students.get(sid)
         if not stu:
             continue
+        # Prefer working dept; fall back to student's department for SIF write.
+        write_dept = dept if (not stu.department_id or stu.department_id == dept.pk) else (stu.department or dept)
         fac = scope_faculty or stu.mentor
         if not fac:
             continue
-        kwargs = {'kind': kind, 'phase': phase, 'week_index': widx}
+        kwargs = {'kind': kind, 'phase': phase}
+        if mode == 'attendance':
+            kwargs['week_index'] = None if sync_all_weeks else widx
         if mode == 'daily':
             kwargs['risk_date'] = risk_date
-        if sync_sif_from_risk_save(stu, dept, fac, **kwargs):
-            synced_n += 1
+        try:
+            if sync_sif_from_risk_save(stu, write_dept, fac, **kwargs):
+                synced_n += 1
+        except Exception:
+            continue
     return True, q_fallback, synced_n, len(student_ids)
 
 
@@ -26854,8 +27049,9 @@ def faculty_risk_student_info_save_to_sif(request):
         if attempted_n > synced_n:
             messages.warning(
                 request,
-                f'{attempted_n - synced_n} student(s) had a saved log but could not be written to SIF '
-                '(check SIF is enabled and semester mapping).',
+                f'{attempted_n - synced_n} student(s) had a saved log but could not be written to SIF. '
+                'Usually the less-attendance SIF sheets are full for that student, or faculty SIF is off for this semester. '
+                'Try again after this update frees unused Sem-only rows, or clear old phone-call rows in SIF.',
             )
     if q:
         return redirect(f'{reverse(list_url)}?{q}')
@@ -26947,8 +27143,9 @@ def admin_risk_student_info_save_to_sif(request):
         if attempted_n > synced_n:
             messages.warning(
                 request,
-                f'{attempted_n - synced_n} student(s) had a saved log but could not be written to SIF '
-                '(check SIF is enabled and semester mapping).',
+                f'{attempted_n - synced_n} student(s) had a saved log but could not be written to SIF. '
+                'Usually the less-attendance SIF sheets are full for that student, or faculty SIF is off for this semester. '
+                'Try again after this update frees unused Sem-only rows, or clear old phone-call rows in SIF.',
             )
     if q:
         return redirect(f'{reverse(list_url)}?{q}')

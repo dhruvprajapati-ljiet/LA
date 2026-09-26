@@ -30,6 +30,7 @@ from core.nt_dr_extra_activity import catalog_for_json
 from core.nt_dr_excel import (
     build_nt_dr_combined_workbook,
     build_nt_dr_compiled_range_workbook,
+    build_nt_dr_multi_week_workbook,
     build_nt_dr_workbook,
     iso_weeks_in_range,
     workbook_response,
@@ -809,7 +810,7 @@ def _detail_sections_for_row(
                 bd.get('eos_softcopy'),
             ),
             (
-                'Daily absent number entry (÷ 75)',
+                'Daily absent number entry(manual) (÷ 75)',
                 get('eos_daily_absent_entry', 0),
                 bd.get('eos_daily_absent'),
             ),
@@ -844,7 +845,7 @@ def _detail_sections_for_row(
         detail = f"{main} → {sub} → {role}"
         desc = (line.get('description') or '').strip()
         if desc and desc not in (main, sub):
-            detail += f" | {desc}"
+            detail += f" | Remarks: {desc}"
         if line.get('mode') == 'hours':
             detail += f" | Hours {line.get('hours')} ({line.get('rule_label')})"
         elif line.get('mode') == 'count':
@@ -1413,6 +1414,155 @@ def hod_nt_dr_excel(request):
         NonTeachingDrEntry.objects.filter(department=dept, report_date__in=days).select_related('faculty')
     )
     wb = build_nt_dr_workbook(dept, faculties, entries, days, week=week_meta)
+    return workbook_response(wb, fname)
+
+
+@login_required
+def hod_nt_dr_compile(request):
+    """Compile NT DR: multi-week select UI → Excel with daily sheets per week + final COMPILE."""
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    scope = _nt_dr_scope(request)
+    dept, scope = _resolve_admin_dept(request, scope)
+    if not dept and not scope.get('all_departments'):
+        return redirect('core:admin_dashboard')
+    period = get_or_create_period(dept) if dept else None
+    weeks = (
+        iso_weeks_in_range(period.start_date, period.end_date)
+        if period and period.start_date and period.end_date
+        else []
+    )
+    # For all-departments scope, union weeks across departments that have periods
+    if scope.get('all_departments') and not weeks:
+        seen = set()
+        weeks = []
+        for d in scope.get('departments') or []:
+            p = get_or_create_period(d)
+            if not p.start_date or not p.end_date:
+                continue
+            for w in iso_weeks_in_range(p.start_date, p.end_date):
+                key = (w['year'], w['week'])
+                if key not in seen:
+                    seen.add(key)
+                    weeks.append(w)
+        weeks.sort(key=lambda x: (x['year'], x['week']))
+
+    return render(
+        request,
+        'core/nt_dr/hod_compile_weeks.html',
+        {
+            'department': dept,
+            'period': period,
+            'weeks': weeks,
+            'scope': scope,
+            'scope_qs': _scope_query_suffix(scope),
+        },
+    )
+
+
+@login_required
+@require_http_methods(['GET'])
+def hod_nt_dr_multi_week_excel(request):
+    """Download multi-week Compile NT DR Excel (daily sheets per week + WK sheets + COMPILE)."""
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    scope = _nt_dr_scope(request)
+
+    raw_weeks = request.GET.getlist('week')
+    if not raw_weeks:
+        messages.error(request, 'Select at least one week.')
+        return _redirect_nt('core:hod_nt_dr_compile', scope)
+
+    def _parse_week_keys(raw_list):
+        keys = []
+        for raw in raw_list:
+            raw = (raw or '').strip()
+            if '-' not in raw:
+                continue
+            try:
+                y, w = raw.split('-', 1)
+                keys.append((int(y), int(w)))
+            except ValueError:
+                continue
+        return keys
+
+    wanted = _parse_week_keys(raw_weeks)
+    if not wanted:
+        messages.error(request, 'Select at least one valid week.')
+        return _redirect_nt('core:hod_nt_dr_compile', scope)
+
+    # All-departments ZIP of multi-week workbooks
+    if scope.get('all_departments') and (request.GET.get('scope') or '') == 'all_departments':
+        buf = io.BytesIO()
+        count = 0
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+            for dept in scope.get('departments') or []:
+                period = get_or_create_period(dept)
+                if not period.start_date or not period.end_date:
+                    continue
+                weeks_all = iso_weeks_in_range(period.start_date, period.end_date)
+                sel = [w for w in weeks_all if (w['year'], w['week']) in set(wanted)]
+                if not sel:
+                    continue
+                days = []
+                seen = set()
+                for w in sel:
+                    for d in w['days']:
+                        if d not in seen:
+                            seen.add(d)
+                            days.append(d)
+                faculties = _dept_faculty_list(dept)
+                entries = list(
+                    NonTeachingDrEntry.objects.filter(
+                        department=dept, report_date__in=days
+                    ).select_related('faculty')
+                )
+                wb = build_nt_dr_multi_week_workbook(dept, faculties, entries, sel)
+                inner = io.BytesIO()
+                wb.save(inner)
+                wks = '_'.join(f'W{w["week"]}' for w in sel[:6])
+                fname = f'NT_DR_Compile_{dept.name}_{wks}.xlsx'.replace(' ', '_')
+                zf.writestr(fname, inner.getvalue())
+                count += 1
+        if not count:
+            messages.error(request, 'No departments had data for the selected weeks.')
+            return _redirect_nt('core:hod_nt_dr_compile', scope)
+        buf.seek(0)
+        resp = HttpResponse(buf.getvalue(), content_type='application/zip')
+        resp['Content-Disposition'] = 'attachment; filename="NT_DR_Compile_multi_week_all_depts.zip"'
+        return resp
+
+    dept, scope = _resolve_admin_dept(request, scope)
+    if not dept:
+        return _redirect_nt('core:hod_nt_dr_compile', scope)
+    period = get_or_create_period(dept)
+    if not period.start_date or not period.end_date:
+        messages.error(request, 'Set start and end date in Non-teaching DR management first.')
+        return _redirect_nt('core:hod_nt_dr_management', scope)
+
+    weeks_all = iso_weeks_in_range(period.start_date, period.end_date)
+    sel = [w for w in weeks_all if (w['year'], w['week']) in set(wanted)]
+    if not sel:
+        messages.error(request, 'Selected weeks are outside this department period.')
+        return _redirect_nt('core:hod_nt_dr_compile', scope)
+
+    days = []
+    seen = set()
+    for w in sel:
+        for d in w['days']:
+            if d not in seen:
+                seen.add(d)
+                days.append(d)
+
+    faculties = _dept_faculty_list(dept)
+    entries = list(
+        NonTeachingDrEntry.objects.filter(department=dept, report_date__in=days).select_related('faculty')
+    )
+    wb = build_nt_dr_multi_week_workbook(dept, faculties, entries, sel)
+    wks = '_'.join(f'W{w["week"]}' for w in sel[:8])
+    fname = f'NT_DR_Compile_{dept.name}_{wks}_{timezone.now().strftime("%Y%m%d")}.xlsx'.replace(' ', '_')
     return workbook_response(wb, fname)
 
 

@@ -87,6 +87,70 @@
 </div>
 
 <div class="card admin-card mb-4">
+    <div class="card-header"><i class="fas fa-id-badge me-2"></i>Upload Enrollment No + ABC ID (SIF page 1)</div>
+    <div class="card-body">
+        <p class="small text-secondary mb-2">
+            Match students by <strong>Application No</strong> (ACPC / merit number), then write
+            <strong>Enrollment No</strong> and <strong>ABC ID</strong> into the student record and
+            <strong>SIF page 1</strong> (LJU Enrollment + ABC ID). All later SIF mapping uses that enrollment.
+        </p>
+        <p class="small mb-3">
+            <a href="{% url 'core:admin_sif_enrollment_abc_template' %}" class="fw-semibold">
+                <i class="fas fa-download me-1"></i>Download template
+            </a>
+            <span class="text-secondary"> — columns: Student Name · Application No · Enrollment No · ABC ID</span>
+        </p>
+        <form method="post" action="{% url 'core:admin_sif_import_enrollment_abc' %}" enctype="multipart/form-data" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <div class="col-md-5 col-lg-4">
+                <label class="form-label small fw-semibold">Excel (.xlsx)</label>
+                <input type="file" name="enrollment_abc_excel" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-md-4 col-lg-4">
+                <label class="form-label small fw-semibold">Sheet <span class="text-secondary fw-normal">(optional)</span></label>
+                <input type="text" name="sheet_name" class="form-control form-control-sm" placeholder="First sheet if blank">
+            </div>
+            <div class="col-md-3 col-lg-4 d-grid">
+                <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-cloud-upload-alt me-1"></i>Upload &amp; write to SIF</button>
+            </div>
+        </form>
+        {% if enrollment_abc_preview_rows %}
+        <div class="mt-4 pt-3 border-top">
+            <h3 class="h6">Last import result (up to 200 rows)</h3>
+            <div class="table-responsive rounded border" style="font-size: 0.85rem;">
+                <table class="table table-sm table-striped mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Application</th>
+                            <th>Name (file)</th>
+                            <th>Matched student</th>
+                            <th>Enrollment</th>
+                            <th>ABC ID</th>
+                            <th>Match by</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in enrollment_abc_preview_rows %}
+                        <tr>
+                            <td class="font-monospace">{{ row.application }}</td>
+                            <td>{{ row.name }}</td>
+                            <td>{% if row.ok %}<span class="text-success fw-semibold">{{ row.student_name }}</span>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="font-monospace">{{ row.enrollment }}</td>
+                            <td class="font-monospace">{{ row.abc_id }}</td>
+                            <td class="small">{{ row.match }}</td>
+                            <td class="small">{% if row.ok %}<span class="text-success">{{ row.notes }}</span>{% else %}<span class="text-warning-emphasis">{{ row.notes }}</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card admin-card mb-4">
     <div class="card-header"><i class="fas fa-id-card me-2"></i>Import personal info (pages 1–4)</div>
     <div class="card-body">
         <p class="small text-secondary">Same layout as <strong>D2D … SIF Page 1 to 4 Entry</strong> (row 4 = headers, data from row 5). Match by enrollment.</p>

@@ -442,7 +442,9 @@ def sidebar_links(request):
                         'hod_nt_dr_edit_faculty',
                         'hod_nt_dr_delete_entry',
                         'hod_nt_dr_reports',
+                        'hod_nt_dr_compile',
                         'hod_nt_dr_excel',
+                        'hod_nt_dr_multi_week_excel',
                         'hod_nt_dr_analytics',
                     ),
                 )
@@ -585,7 +587,9 @@ def sidebar_links(request):
                         'hod_nt_dr_edit_faculty',
                         'hod_nt_dr_delete_entry',
                         'hod_nt_dr_reports',
+                        'hod_nt_dr_compile',
                         'hod_nt_dr_excel',
+                        'hod_nt_dr_multi_week_excel',
                         'hod_nt_dr_analytics',
                     ),
                 )

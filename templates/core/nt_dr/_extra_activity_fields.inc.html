@@ -5,7 +5,7 @@
             <span class="nt-credit-pill">Credit <span data-cr="extra_activity">{{ bd.extra_activity|default:0|creditformat }}</span></span>
         </div>
         <div class="nt-body">
-            <p class="nt-rule mb-3">Select Main Head → Sub Head → Role. Credits follow fixed portal rules (Hours÷N or count × rate). Choose <strong>Others</strong> to enter a description and direct credit.</p>
+            <p class="nt-rule mb-3">Select Main Head → Sub Head → Role. Credits follow fixed portal rules (Hours÷N or count × rate). Optionally add an <strong>Activity description / Remarks</strong> for any row. Choose <strong>Others</strong> for free-form work and direct credit.</p>
             <input type="hidden" name="extra_activity_lines_json" id="extraActivityLinesJson" value="">
             <div id="extraActivityRows" class="ea-rows"></div>
             <button type="button" class="btn btn-outline-primary btn-sm mt-2" id="eaAddRow">
@@ -53,7 +53,7 @@
           '<div class="col-md-4"><label class="form-label nt">Main Head</label><select class="form-select ea-main"></select></div>'+
           '<div class="col-md-4"><label class="form-label nt">Sub Head</label><select class="form-select ea-sub"></select></div>'+
           '<div class="col-md-4"><label class="form-label nt">Role</label><select class="form-select ea-role"></select></div>'+
-          '<div class="col-md-6 ea-desc-wrap d-none"><label class="form-label nt">Description</label><input type="text" class="form-control ea-desc" value="'+esc(data.description||'')+'" placeholder="Enter activity description"></div>'+
+          '<div class="col-12 ea-desc-wrap d-none"><label class="form-label nt">Activity description / Remarks</label><textarea class="form-control ea-desc" rows="2" maxlength="500" placeholder="Optional remarks for this activity (if any)">'+esc(data.description||'')+'</textarea></div>'+
           '<div class="col-md-3 ea-hours-wrap d-none"><label class="form-label nt">Enter hours</label><input type="number" min="0" step="0.25" class="form-control nt-in ea-hours" value="'+esc(data.hours||0)+'"><div class="small text-muted mt-1 ea-rule-hint"></div></div>'+
           '<div class="col-md-3 ea-count-wrap d-none"><label class="form-label nt">Enter count</label><input type="number" min="0" step="1" class="form-control nt-in ea-count" value="'+esc(data.count||0)+'"><div class="small text-muted mt-1 ea-count-hint"></div></div>'+
           '<div class="col-md-3 ea-direct-wrap d-none"><label class="form-label nt">Direct credit</label><input type="number" min="0" step="0.001" class="form-control nt-in ea-direct" value="'+esc(data.direct_credit||0)+'"></div>'+
@@ -128,7 +128,9 @@
   function syncVisibility(row){
     var isOther = isOtherRow(row);
     var rule = ruleFor(row);
-    row.querySelector('.ea-desc-wrap').classList.toggle('d-none', !isOther);
+    var main = row.querySelector('.ea-main').value;
+    // Show remarks whenever an activity (or Others) is selected
+    row.querySelector('.ea-desc-wrap').classList.toggle('d-none', !main);
     row.querySelector('.ea-direct-wrap').classList.toggle('d-none', !isOther);
     row.querySelector('.ea-hours-wrap').classList.toggle('d-none', !(rule && rule.mode==='hours'));
     row.querySelector('.ea-count-wrap').classList.toggle('d-none', !(rule && rule.mode==='count'));

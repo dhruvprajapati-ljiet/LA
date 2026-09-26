@@ -15,7 +15,7 @@
 {% include 'core/nt_dr/_compiled_download.html' %}
 
 <div class="row g-3">
-    <div class="col-md-6 col-xl-3">
+    <div class="col-md-6 col-xl-4">
         <a class="nt-card d-block text-decoration-none text-reset h-100" href="{% url 'core:hod_nt_dr_management' %}{{ scope_qs }}">
             <div class="nt-head"><span><i class="fas fa-sliders me-2"></i>Non-teaching DR management</span></div>
             <div class="nt-body">
@@ -24,7 +24,7 @@
             </div>
         </a>
     </div>
-    <div class="col-md-6 col-xl-3">
+    <div class="col-md-6 col-xl-4">
         <a class="nt-card d-block text-decoration-none text-reset h-100" href="{% url 'core:hod_nt_dr_details' %}{{ scope_qs }}">
             <div class="nt-head"><span><i class="fas fa-table me-2"></i>DR details</span></div>
             <div class="nt-body">
@@ -33,7 +33,7 @@
             </div>
         </a>
     </div>
-    <div class="col-md-6 col-xl-3">
+    <div class="col-md-6 col-xl-4">
         <a class="nt-card d-block text-decoration-none text-reset h-100" href="{% url 'core:hod_nt_dr_analytics' %}{{ scope_qs }}">
             <div class="nt-head"><span><i class="fas fa-chart-line me-2"></i>Analytics</span></div>
             <div class="nt-body">
@@ -42,12 +42,21 @@
             </div>
         </a>
     </div>
-    <div class="col-md-6 col-xl-3">
+    <div class="col-md-6 col-xl-4">
         <a class="nt-card d-block text-decoration-none text-reset h-100" href="{% url 'core:hod_nt_dr_reports' %}{{ scope_qs }}">
             <div class="nt-head"><span><i class="fas fa-file-excel me-2"></i>DR report generation</span></div>
             <div class="nt-body">
                 <p class="mb-1 fw-semibold text-dark">{{ weeks|length }} calendar week(s)</p>
                 <p class="small text-muted mb-0">Download one day or a full week (IMP RULES + daily sheets + compile).</p>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <a class="nt-card d-block text-decoration-none text-reset h-100" href="{% url 'core:hod_nt_dr_compile' %}{{ scope_qs }}">
+            <div class="nt-head" style="background:linear-gradient(135deg,#0e7490,#155e75);"><span><i class="fas fa-object-group me-2"></i>Compile NT DR</span></div>
+            <div class="nt-body">
+                <p class="mb-1 fw-semibold text-dark">Multi-week Excel</p>
+                <p class="small text-muted mb-0">Select Week 1, 2, 3… — all dates per week, then a final COMPILE of everything.</p>
             </div>
         </a>
     </div>

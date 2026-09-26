@@ -47,7 +47,7 @@ RULES = [
             'Individual projects: 0.025 per student. '
             'Group projects: 0.025 per group. '
             'Softcopy attendance: effective teaching load (credit = load × 0.02). '
-            'Daily absent number entry: credit = value ÷ 75. '
+            'Daily absent number entry(manual): credit = value ÷ 75. '
             'Weekly attendance compilation: 15 min per week; credit = (weeks × 15 min as hours) ÷ 3. '
             'Daily absent report: 10 min per teaching day; credit = (days × 10 min as hours) ÷ 3. '
             'PhD completed/pursuing, BE/BTech: manual credit (fees paid). '
