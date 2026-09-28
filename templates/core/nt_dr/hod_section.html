@@ -46,7 +46,8 @@
         <div class="row g-3">
             <div class="col-md-2">
                 <label class="form-label nt">No. of leave</label>
-                <input type="number" min="0" step="1" name="hod_leave_count" class="form-control" value="{{ entry.hod_leave_count|default:0 }}" placeholder="0">
+                <input type="number" min="0" step="any" name="hod_leave_count" class="form-control" value="{{ entry.hod_leave_count|default:0 }}" placeholder="0">
+                <div class="small text-muted mt-1">Any value OK (e.g. 0.25 / 0.5 / 0.75 / 1)</div>
             </div>
             <div class="col-md-6">
                 <label class="form-label nt">Description of leave</label>

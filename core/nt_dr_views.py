@@ -510,7 +510,7 @@ def _apply_hod_post(
 ):
     from core.models import Faculty
 
-    entry.hod_leave_count = _int(post.get('hod_leave_count'))
+    entry.hod_leave_count = max(Decimal('0'), _dec(post.get('hod_leave_count')))
     entry.hod_delay_days = _int(post.get('hod_delay_days'))
     for f in HOD_DEC_FIELDS:
         setattr(entry, f, _dec(post.get(f)))

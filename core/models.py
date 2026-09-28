@@ -2736,7 +2736,12 @@ class NonTeachingDrEntry(models.Model):
     )
 
     hod_on_leave = models.BooleanField(default=False)
-    hod_leave_count = models.PositiveIntegerField(default=0)
+    hod_leave_count = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        default=0,
+        help_text='No. of leave days (supports fractions e.g. 0.25 / 0.5 / 0.75).',
+    )
     hod_leave_taken = models.TextField(blank=True, default='', help_text='Description of leave.')
     hod_leave_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
     hod_error_desc = models.TextField(blank=True, default='')
