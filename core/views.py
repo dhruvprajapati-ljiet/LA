@@ -2075,6 +2075,16 @@ def exam_phase_detail(request, phase_id):
         messages.success(request, f'Added {added} subject(s) to phase.')
         return redirect('core:exam_phase_detail', phase_id=phase.id)
 
+    from core.student_marks_utils import repair_oversized_student_marks
+
+    repaired_phase = repair_oversized_student_marks(exam_phase_id=phase.id)
+    if repaired_phase:
+        messages.warning(
+            request,
+            f'Cleared {repaired_phase} invalid mark value(s) in this phase '
+            f'(numbers too large for marks, e.g. enrollment saved as marks). Re-upload those subjects.',
+        )
+
     batches = list(Batch.objects.filter(department=dept).order_by('name'))
     selected_subject_id = request.GET.get('subject_id')
     selected_batch_id = request.GET.get('batch_id')
@@ -2169,21 +2179,41 @@ def exam_phase_upload_marks(request):
         return redirect('core:exam_phase_detail', phase_id=phase.id)
 
     try:
+        from core.student_marks_utils import repair_oversized_student_marks
+
+        repair_oversized_student_marks(exam_phase_id=phase.id, subject_id=subject.id)
         stats = process_exam_marksheet_worksheet(
             ws,
             template_phase=phase,
             template_subject=subject,
             department_ids=department_ids,
         )
+    except Exception as e:
+        messages.error(
+            request,
+            f'Marksheet upload failed for {subject.name}. Please check the Excel columns '
+            f'(Enrollment No + Marks) and try again. ({e})',
+        )
+        return redirect('core:exam_phase_detail', phase_id=phase.id)
     finally:
-        wb.close()
+        try:
+            wb.close()
+        except Exception:
+            pass
 
+    bad = int(stats.get('skipped_bad_marks') or 0)
+    extra = (
+        f' {bad} row(s) skipped (marks value out of range — often Enrollment in Marks column).'
+        if bad
+        else ''
+    )
     messages.success(
         request,
         f'Marks uploaded: {stats["created"]} new, {stats["updated"]} updated. '
         f'{stats["skipped"]} row(s) skipped (enrollment not found or ambiguous). '
         f'{stats["skipped_no_target"]} skipped (no phase/subject link in that department). '
-        f'{stats["branch_filled"]} student(s) had branch filled from the sheet.',
+        f'{stats["branch_filled"]} student(s) had branch filled from the sheet.'
+        f'{extra}',
     )
     return redirect('core:exam_phase_detail', phase_id=phase.id)
 
@@ -27805,6 +27835,16 @@ def exam_admin_exam_phase_detail(request, phase_id):
         messages.success(request, f'Added {added} subject(s) to phase.')
         return redirect('core:exam_admin_exam_phase_detail', phase_id=phase.id)
 
+    from core.student_marks_utils import repair_oversized_student_marks
+
+    repaired_phase = repair_oversized_student_marks(exam_phase_id=phase.id)
+    if repaired_phase:
+        messages.warning(
+            request,
+            f'Cleared {repaired_phase} invalid mark value(s) in this phase '
+            f'(numbers too large for marks, e.g. enrollment saved as marks). Re-upload those subjects.',
+        )
+
     batches = list(Batch.objects.filter(department=dept).order_by('name'))
     selected_subject_id = request.GET.get('subject_id')
     selected_batch_id = request.GET.get('batch_id')
@@ -27905,21 +27945,41 @@ def exam_admin_exam_phase_upload_marks(request):
         return redirect('core:exam_admin_exam_phase_detail', phase_id=phase.id)
 
     try:
+        from core.student_marks_utils import repair_oversized_student_marks
+
+        repair_oversized_student_marks(exam_phase_id=phase.id, subject_id=subject.id)
         stats = process_exam_marksheet_worksheet(
             ws,
             template_phase=phase,
             template_subject=subject,
             department_ids=department_ids,
         )
+    except Exception as e:
+        messages.error(
+            request,
+            f'Marksheet upload failed for {subject.name}. Please check the Excel columns '
+            f'(Enrollment No + Marks) and try again. ({e})',
+        )
+        return redirect('core:exam_admin_exam_phase_detail', phase_id=phase.id)
     finally:
-        wb.close()
+        try:
+            wb.close()
+        except Exception:
+            pass
 
+    bad = int(stats.get('skipped_bad_marks') or 0)
+    extra = (
+        f' {bad} row(s) skipped (marks value out of range — often Enrollment in Marks column).'
+        if bad
+        else ''
+    )
     messages.success(
         request,
         f'Marks uploaded: {stats["created"]} new, {stats["updated"]} updated. '
         f'{stats["skipped"]} row(s) skipped (enrollment not found or ambiguous). '
         f'{stats["skipped_no_target"]} skipped (no phase/subject link in that department). '
-        f'{stats["branch_filled"]} student(s) had branch filled from the sheet.',
+        f'{stats["branch_filled"]} student(s) had branch filled from the sheet.'
+        f'{extra}',
     )
     return redirect('core:exam_admin_exam_phase_detail', phase_id=phase.id)
 

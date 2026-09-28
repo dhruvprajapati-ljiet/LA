@@ -251,8 +251,8 @@
                 </div>
                 <div class="col-md-4">
                     <label class="form-label nt">Not-defined hours</label>
-                    <input type="number" step="0.25" min="0" name="aoa_undefined_hours" class="form-control nt-in" value="{{ entry.aoa_undefined_hours|default:0 }}">
-                    <div class="small text-muted mt-1">1 cr = 3 hours</div>
+                    <input type="number" step="any" min="0" name="aoa_undefined_hours" class="form-control nt-in" value="{{ entry.aoa_undefined_hours|default:0 }}">
+                    <div class="small text-muted mt-1">1 cr = 3 hours (any hours OK, e.g. 1.83)</div>
                 </div>
             </div>
         </div>
@@ -275,8 +275,8 @@
                 </div>
                 <div class="col-md-4">
                     <label class="form-label nt">Enter hours</label>
-                    <input type="number" step="0.25" min="0" name="ewh_hours" class="form-control nt-in" value="{{ entry.ewh_hours|default:0 }}">
-                    <div class="small text-muted mt-1">Credit = hours ÷ 5</div>
+                    <input type="number" step="any" min="0" name="ewh_hours" class="form-control nt-in" value="{{ entry.ewh_hours|default:0 }}">
+                    <div class="small text-muted mt-1">Credit = hours ÷ 5 (any hours OK)</div>
                 </div>
             </div>
         </div>

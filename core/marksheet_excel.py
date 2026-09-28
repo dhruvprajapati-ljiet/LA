@@ -5,7 +5,11 @@ import re
 from typing import Any
 
 from core.models import ExamPhase, ExamPhaseSubject, Student, StudentMark, Subject
-from core.student_marks_utils import normalize_student_mark
+from core.student_marks_utils import (
+    mark_value_out_of_range,
+    normalize_student_mark,
+    repair_oversized_student_marks,
+)
 
 BRANCH_MAX_LEN = 80
 
@@ -96,7 +100,13 @@ def detect_marksheet_columns(
         if marks_col is None:
             for c_idx, cell_orig in enumerate(row):
                 cell_lo = row_lower[c_idx] if c_idx < len(row_lower) else ''
-                if 'mark' in cell_lo and 'enroll' not in cell_lo:
+                if cell_lo in ('mark', 'marks', 'marks obtained', 'mark obtained'):
+                    marks_col = c_idx
+                    break
+        if marks_col is None:
+            for c_idx, cell_orig in enumerate(row):
+                cell_lo = row_lower[c_idx] if c_idx < len(row_lower) else ''
+                if 'mark' in cell_lo and 'enroll' not in cell_lo and 'remark' not in cell_lo:
                     marks_col = c_idx
                     break
 
@@ -107,7 +117,8 @@ def detect_marksheet_columns(
     if enroll_col is None:
         enroll_col = 3
     if marks_col is None:
-        marks_col = 6
+        # Prefer column G (index 6) only when it is not the enrollment column.
+        marks_col = 6 if enroll_col != 6 else 5
     if data_start_row == 0:
         data_start_row = 1
 
@@ -144,7 +155,14 @@ def process_exam_marksheet_worksheet(
             continue
         by_enroll.setdefault(key, []).append(s)
 
-    created = updated = skipped = skipped_no_target = 0
+    # Clear corrupt oversized marks first so update_or_create / ORM reads never 500.
+    for did in department_ids:
+        ep = ExamPhase.objects.filter(department_id=did, name=phase_name).first()
+        su = Subject.objects.filter(department_id=did, name=subj_name).first()
+        if ep and su:
+            repair_oversized_student_marks(exam_phase_id=ep.id, subject_id=su.id)
+
+    created = updated = skipped = skipped_no_target = skipped_bad_marks = 0
     branch_updates: dict[int, Student] = {}
 
     phase_cache: dict[int, ExamPhase | None] = {}
@@ -200,6 +218,11 @@ def process_exam_marksheet_worksheet(
             continue
 
         marks_val = row[marks_col] if marks_col < len(row) else None
+        # Enrollment (or other IDs) mis-mapped into the marks column must never be saved —
+        # they exceed DecimalField and make every later upload/view for that subject 500.
+        if mark_value_out_of_range(marks_val):
+            skipped_bad_marks += 1
+            continue
         marks_decimal = normalize_student_mark(marks_val)
 
         if branch_col is not None and branch_col < len(row):
@@ -209,12 +232,25 @@ def process_exam_marksheet_worksheet(
                 student.branch = bval[:BRANCH_MAX_LEN]
                 branch_updates[student.pk] = student
 
-        obj, created_flag = StudentMark.objects.update_or_create(
-            student=student,
-            exam_phase=phase,
-            subject=subject,
-            defaults={'marks_obtained': marks_decimal},
-        )
+        try:
+            obj, created_flag = StudentMark.objects.update_or_create(
+                student=student,
+                exam_phase=phase,
+                subject=subject,
+                defaults={'marks_obtained': marks_decimal},
+            )
+        except Exception:
+            # Last-resort: wipe corrupt row(s) for this triple and retry once.
+            repair_oversized_student_marks(exam_phase_id=phase.id, subject_id=subject.id)
+            StudentMark.objects.filter(
+                student=student, exam_phase=phase, subject=subject
+            ).delete()
+            obj, created_flag = StudentMark.objects.update_or_create(
+                student=student,
+                exam_phase=phase,
+                subject=subject,
+                defaults={'marks_obtained': marks_decimal},
+            )
         if created_flag:
             created += 1
         else:
@@ -228,5 +264,6 @@ def process_exam_marksheet_worksheet(
         'updated': updated,
         'skipped': skipped,
         'skipped_no_target': skipped_no_target,
+        'skipped_bad_marks': skipped_bad_marks,
         'branch_filled': len(branch_updates),
     }

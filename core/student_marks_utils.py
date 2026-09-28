@@ -1,11 +1,20 @@
 """Normalize marks from DB or spreadsheet cells for analytics and uploads."""
 
+from __future__ import annotations
 
-def normalize_student_mark(raw):
+from typing import Any
+
+# Must fit StudentMark.marks_obtained DecimalField(max_digits=6, decimal_places=2).
+# Values outside this range (e.g. enrollment numbers mis-mapped as marks) crash ORM reads.
+MARKS_ABS_MAX = 9999.99
+
+
+def normalize_student_mark(raw: Any):
     """
-    Return a float for numeric marks, or None if absent.
+    Return a float for numeric marks, or None if absent / invalid.
 
     Absent: null/blank, textual AB/ABS/ABSENT, dash placeholders, or unparseable values.
+    Out-of-range numbers (bigger than DecimalField allows) are treated as invalid → None.
     """
     if raw is None:
         return None
@@ -14,6 +23,53 @@ def normalize_student_mark(raw):
         if s in ('', '-', '--', 'AB', 'ABS', 'ABSENT'):
             return None
     try:
-        return float(raw)
+        v = float(raw)
     except (TypeError, ValueError):
         return None
+    if v != v:  # NaN
+        return None
+    if abs(v) > MARKS_ABS_MAX:
+        return None
+    return v
+
+
+def mark_value_out_of_range(raw: Any) -> bool:
+    """True when the cell looks numeric but exceeds StudentMark DecimalField capacity."""
+    if raw is None:
+        return False
+    if isinstance(raw, str):
+        s = ''.join(raw.split()).upper()
+        if s in ('', '-', '--', 'AB', 'ABS', 'ABSENT'):
+            return False
+    try:
+        v = float(raw)
+    except (TypeError, ValueError):
+        return False
+    if v != v:
+        return False
+    return abs(v) > MARKS_ABS_MAX
+
+
+def repair_oversized_student_marks(*, exam_phase_id=None, subject_id=None) -> int:
+    """
+    Clear marks_obtained that SQLite stored outside DecimalField capacity.
+    Those rows make ORM get/list/update_or_create raise decimal.InvalidOperation (HTTP 500).
+    Returns number of rows cleared.
+    """
+    from django.db import connection
+
+    clauses = [
+        'marks_obtained IS NOT NULL',
+        '(CAST(marks_obtained AS REAL) > %s OR CAST(marks_obtained AS REAL) < %s)',
+    ]
+    params: list[Any] = [MARKS_ABS_MAX, -MARKS_ABS_MAX]
+    if exam_phase_id is not None:
+        clauses.append('exam_phase_id = %s')
+        params.append(int(exam_phase_id))
+    if subject_id is not None:
+        clauses.append('subject_id = %s')
+        params.append(int(subject_id))
+    sql = 'UPDATE core_studentmark SET marks_obtained = NULL WHERE ' + ' AND '.join(clauses)
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        return int(cursor.rowcount or 0)
