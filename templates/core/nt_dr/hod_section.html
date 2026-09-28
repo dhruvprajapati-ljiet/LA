@@ -55,7 +55,7 @@
             </div>
             <div class="col-md-4">
                 <label class="form-label nt">Leave credit</label>
-                <input type="number" step="0.01" name="hod_leave_credit" class="form-control" value="{{ entry.hod_leave_credit|default:0 }}" placeholder="-1">
+                <input type="number" step="any" name="hod_leave_credit" class="form-control" value="{{ entry.hod_leave_credit|default:0 }}" placeholder="-1">
                 <div class="small text-muted mt-1">e.g. <strong>-1</strong> to deduct, <strong>0</strong> for none.</div>
             </div>
             <div class="col-md-8">
@@ -64,7 +64,7 @@
             </div>
             <div class="col-md-4">
                 <label class="form-label nt">Error credit</label>
-                <input type="number" step="0.01" name="hod_error_credit" class="form-control" value="{{ entry.hod_error_credit|default:0 }}" placeholder="-10">
+                <input type="number" step="any" name="hod_error_credit" class="form-control" value="{{ entry.hod_error_credit|default:0 }}" placeholder="-10">
             </div>
             <div class="col-md-6">
                 <label class="form-label nt">Delay in work — description</label>
@@ -76,7 +76,7 @@
             </div>
             <div class="col-md-3">
                 <label class="form-label nt">Delay credit</label>
-                <input type="number" step="0.01" name="hod_delay_credit" class="form-control" value="{{ entry.hod_delay_credit|default:0 }}" placeholder="-10">
+                <input type="number" step="any" name="hod_delay_credit" class="form-control" value="{{ entry.hod_delay_credit|default:0 }}" placeholder="-10">
             </div>
             <div class="col-md-8">
                 <label class="form-label nt">Any other HOD comment</label>
@@ -84,7 +84,7 @@
             </div>
             <div class="col-md-4">
                 <label class="form-label nt">Comment credit</label>
-                <input type="number" step="0.01" name="hod_comment_credit" class="form-control" value="{{ entry.hod_comment_credit|default:0 }}" placeholder="-5">
+                <input type="number" step="any" name="hod_comment_credit" class="form-control" value="{{ entry.hod_comment_credit|default:0 }}" placeholder="-5">
             </div>
             <div class="col-md-8">
                 <label class="form-label nt">Extra work assigned by HOD</label>
@@ -92,7 +92,7 @@
             </div>
             <div class="col-md-4">
                 <label class="form-label nt">Extra credit (plus)</label>
-                <input type="number" step="0.01" name="hod_extra_credit" class="form-control" value="{{ entry.hod_extra_credit|default:0 }}" placeholder="5">
+                <input type="number" step="any" name="hod_extra_credit" class="form-control" value="{{ entry.hod_extra_credit|default:0 }}" placeholder="5">
             </div>
             <div class="col-md-4">
                 <label class="form-label nt">Attributed HOD (receives plus from minus)</label>
@@ -114,11 +114,11 @@
             </div>
             <div class="col-md-4">
                 <label class="form-label nt">Other HOD credit</label>
-                <input type="number" step="0.01" name="hod_other_minus" class="form-control" value="{{ entry.hod_other_minus|default:0 }}" placeholder="-3">
+                <input type="number" step="any" name="hod_other_minus" class="form-control" value="{{ entry.hod_other_minus|default:0 }}" placeholder="-3">
             </div>
             <div class="col-md-4">
                 <label class="form-label nt">Other HOD plus</label>
-                <input type="number" step="0.01" min="0" name="hod_other_plus" class="form-control" value="{{ entry.hod_other_plus|default:0 }}" placeholder="2">
+                <input type="number" step="any" min="0" name="hod_other_plus" class="form-control" value="{{ entry.hod_other_plus|default:0 }}" placeholder="2">
             </div>
         </div>
         <div class="nt-save-bar">

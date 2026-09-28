@@ -56,7 +56,7 @@
           '<div class="col-12 ea-desc-wrap d-none"><label class="form-label nt">Activity description / Remarks</label><textarea class="form-control ea-desc" rows="2" maxlength="500" placeholder="Optional remarks for this activity (if any)">'+esc(data.description||'')+'</textarea></div>'+
           '<div class="col-md-3 ea-hours-wrap d-none"><label class="form-label nt">Enter hours</label><input type="number" min="0" step="any" class="form-control nt-in ea-hours" value="'+esc(data.hours||0)+'"><div class="small text-muted mt-1 ea-rule-hint"></div></div>'+
           '<div class="col-md-3 ea-count-wrap d-none"><label class="form-label nt">Enter count</label><input type="number" min="0" step="1" class="form-control nt-in ea-count" value="'+esc(data.count||0)+'"><div class="small text-muted mt-1 ea-count-hint"></div></div>'+
-          '<div class="col-md-3 ea-direct-wrap d-none"><label class="form-label nt">Direct credit</label><input type="number" min="0" step="0.001" class="form-control nt-in ea-direct" value="'+esc(data.direct_credit||0)+'"></div>'+
+          '<div class="col-md-3 ea-direct-wrap d-none"><label class="form-label nt">Direct credit</label><input type="number" min="0" step="any" class="form-control nt-in ea-direct" value="'+esc(data.direct_credit||0)+'"></div>'+
           '<div class="col-md-3"><label class="form-label nt">Line credit</label><div class="form-control-plaintext fw-bold ea-line-credit">0.0000</div></div>'+
         '</div>'+
       '</div>'
