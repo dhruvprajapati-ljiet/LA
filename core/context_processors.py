@@ -1227,6 +1227,24 @@ def sidebar_links(request):
         links = [
             _make_link(request, 'Dashboard', 'core:faculty_dashboard', 'fa-tachometer-alt', 'faculty_dashboard'),
         ]
+        # Wishes inbox (birthday + work anniversary)
+        try:
+            from core.faculty_birthday import unread_wish_count_for_faculty
+
+            _wish_n = unread_wish_count_for_faculty(faculty)
+        except Exception:
+            _wish_n = 0
+        _wish_label = f'Wishes ({_wish_n})' if _wish_n else 'Wishes'
+        links.append(
+            _make_link(
+                request,
+                _wish_label,
+                'core:faculty_birthday_wishes',
+                'fa-heart',
+                'faculty_birthday_wishes',
+                active_name_extra=('send_faculty_birthday_wish',),
+            )
+        )
         if flags['show_mark_attendance']:
             links.append(
                 _make_link(

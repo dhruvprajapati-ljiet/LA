@@ -246,7 +246,7 @@ body.sif-list-layout--table .sif-layout-table-wrap { display: block; }
                         <i class="fas fa-id-card me-2"></i>Open SIF
                     </a>
                     <a href="{% url 'core:faculty_sif_student_view' s.id %}" class="btn btn-outline-primary btn-sm" title="Full SIF view (read-only)" target="_blank" rel="noopener">View</a>
-                    <a href="{% url 'core:faculty_sif_student_pdf' s.id %}" class="btn btn-outline-secondary btn-sm" title="Download PDF"><i class="fas fa-file-pdf"></i></a>
+                    <a href="{% url 'core:faculty_sif_student_pdf' s.id %}" class="btn btn-outline-secondary btn-sm sif-pdf-dl-link" title="Download PDF" data-sif-pdf-prewarm="{% url 'core:faculty_sif_student_pdf' s.id %}?prewarm=1"><i class="fas fa-file-pdf"></i></a>
                 </div>
             </div>
         </div>
@@ -288,7 +288,7 @@ body.sif-list-layout--table .sif-layout-table-wrap { display: block; }
                         <td class="text-end text-nowrap">
                             <a href="{% url 'core:faculty_sif_student_detail' s.id %}" class="btn btn-sm btn-primary">Open SIF</a>
                             <a href="{% url 'core:faculty_sif_student_view' s.id %}" class="btn btn-sm btn-outline-primary" title="Full SIF view" target="_blank" rel="noopener">View</a>
-                            <a href="{% url 'core:faculty_sif_student_pdf' s.id %}" class="btn btn-sm btn-outline-secondary" title="PDF"><i class="fas fa-file-pdf"></i></a>
+                            <a href="{% url 'core:faculty_sif_student_pdf' s.id %}" class="btn btn-sm btn-outline-secondary sif-pdf-dl-link" title="PDF" data-sif-pdf-prewarm="{% url 'core:faculty_sif_student_pdf' s.id %}?prewarm=1"><i class="fas fa-file-pdf"></i></a>
                         </td>
                     </tr>
                     {% empty %}
@@ -315,6 +315,21 @@ body.sif-list-layout--table .sif-layout-table-wrap { display: block; }
         btn.addEventListener('click', function () {
             apply(btn.getAttribute('data-sif-layout') || 'cards');
         });
+    });
+
+    var warmed = {};
+    function prewarm(url) {
+        if (!url || warmed[url]) { return; }
+        warmed[url] = 1;
+        try {
+            fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        } catch (e) { /* ignore */ }
+    }
+    document.querySelectorAll('[data-sif-pdf-prewarm]').forEach(function (el) {
+        var url = el.getAttribute('data-sif-pdf-prewarm');
+        el.addEventListener('mouseenter', function () { prewarm(url); });
+        el.addEventListener('focus', function () { prewarm(url); });
+        el.addEventListener('touchstart', function () { prewarm(url); }, { passive: true });
     });
 })();
 </script>

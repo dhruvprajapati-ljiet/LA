@@ -533,6 +533,13 @@ def build_sif_view_rows_for_section(section: dict, payload: dict | None) -> list
         from core.student_friends_details import enrich_manishbhai_rows_with_friend_photos
 
         enrich_manishbhai_rows_with_friend_photos(selected_rows, payload)
+    from core.sif_home_visit_signatures import (
+        enrich_home_visit_rows_with_parent_signs,
+        is_home_visit_or_ptm_section_key,
+    )
+
+    if is_home_visit_or_ptm_section_key(section.get('key') or ''):
+        enrich_home_visit_rows_with_parent_signs(selected_rows, payload)
     return selected_rows
 
 

@@ -3,6 +3,7 @@ from . import admission_views
 from . import student_portal_views
 from . import dr_facilities_views
 from . import exam_coordination_views
+from . import faculty_birthday_views
 from .exam_proxy_adjustment import (
     dept_exam_proxy_checking,
     dept_exam_proxy_hub,
@@ -916,6 +917,16 @@ urlpatterns = [
 
     # Faculty
     path('faculty-dashboard/', views.faculty_dashboard, name='faculty_dashboard'),
+    path(
+        'faculty/birthday-wishes/',
+        faculty_birthday_views.faculty_birthday_wishes,
+        name='faculty_birthday_wishes',
+    ),
+    path(
+        'faculty/birthday-wishes/send/',
+        faculty_birthday_views.send_faculty_birthday_wish,
+        name='send_faculty_birthday_wish',
+    ),
     path(
         'faculty/feedback/',
         faculty_feedback_views.faculty_feedback,

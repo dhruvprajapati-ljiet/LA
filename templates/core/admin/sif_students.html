@@ -174,7 +174,7 @@
                         <td class="text-end text-nowrap">
                             <a href="{% url 'core:admin_sif_student_detail' s.id %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" class="btn btn-sm btn-primary">Open SIF</a>
                             <a href="{% url 'core:admin_sif_student_view' s.id %}" class="btn btn-sm btn-outline-primary" title="Full SIF view (read-only, same layout as PDF)" target="_blank" rel="noopener">View</a>
-                            <a href="{% url 'core:admin_sif_student_pdf' s.id %}" class="btn btn-sm btn-outline-secondary" title="PDF"><i class="fas fa-file-pdf"></i></a>
+                            <a href="{% url 'core:admin_sif_student_pdf' s.id %}" class="btn btn-sm btn-outline-secondary sif-pdf-dl-link" title="PDF" data-sif-pdf-prewarm="{% url 'core:admin_sif_student_pdf' s.id %}?prewarm=1"><i class="fas fa-file-pdf"></i></a>
                         </td>
                     </tr>
                     {% empty %}
@@ -190,4 +190,23 @@
 {% include 'core/admin/includes/sif_long_operation_overlay.html' with sif_long_op_wrapper_id='sif-students-admin-root' %}
 {% include 'core/admin/includes/report_export_busy_overlay.html' %}
 </div>
+<script>
+(function () {
+    /* Hover/focus starts background PDF warm so the click often hits cache. */
+    var warmed = {};
+    function prewarm(url) {
+        if (!url || warmed[url]) { return; }
+        warmed[url] = 1;
+        try {
+            fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        } catch (e) { /* ignore */ }
+    }
+    document.querySelectorAll('[data-sif-pdf-prewarm]').forEach(function (el) {
+        var url = el.getAttribute('data-sif-pdf-prewarm');
+        el.addEventListener('mouseenter', function () { prewarm(url); });
+        el.addEventListener('focus', function () { prewarm(url); });
+        el.addEventListener('touchstart', function () { prewarm(url); }, { passive: true });
+    });
+})();
+</script>
 {% endblock %}

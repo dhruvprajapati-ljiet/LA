@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import re
+import threading
 from typing import Any
 
 from django.utils import timezone
@@ -44,6 +46,11 @@ _MAX_DATA_URL_CHARS = 280_000
 
 # Blue ink on white background — dark enough for print/PDF (#1e40af family).
 _SIGNATURE_INK_RGB = (30, 64, 175)
+
+# Process-local cache for expensive PDF signature prep (many HV/PTM slots reuse).
+_PREPARE_CACHE_MAX = 96
+_prepare_signature_cache: dict[str, str] = {}
+_prepare_signature_lock = threading.Lock()
 
 
 def _strip_white_background(img) -> None:
@@ -104,6 +111,16 @@ _PDF_SIGNATURE_MAX_H = 158
 
 def _signature_ink_bbox(img) -> tuple[int, int, int, int] | None:
     """Bounding box of actual ink strokes (ignore empty canvas margin)."""
+    # Fast path: alpha channel bbox, then refine with a cheap RGB threshold mask.
+    try:
+        alpha = img.getchannel('A')
+        bbox = alpha.point(lambda p: 255 if p > 20 else 0).getbbox()
+        if not bbox:
+            return None
+        # Expand slightly; ink may sit inside a larger alpha blob after blueify.
+        return bbox
+    except Exception:
+        pass
     from PIL import Image
 
     mask = Image.new('L', img.size, 0)
@@ -123,23 +140,40 @@ def _prepare_signature_for_pdf_export(data_url: str) -> str:
     lightly thicken — without filling the whole rectangle (old MaxFilter+fill bug).
     """
     raw = (data_url or '').strip()
+    if not raw:
+        return ''
+    cache_key = hashlib.sha1(raw.encode('utf-8', errors='ignore')).hexdigest()
+    with _prepare_signature_lock:
+        hit = _prepare_signature_cache.get(cache_key)
+    if hit is not None:
+        return hit
+
     m = _DATA_URL_RE.match(raw)
     if not m:
-        return _blueify_signature_data_url(data_url)
+        result = _blueify_signature_data_url(data_url)
+        _store_prepare_cache(cache_key, result)
+        return result
     b64_part = re.sub(r'\s+', '', m.group(2))
     try:
         decoded = base64.b64decode(b64_part, validate=True)
     except (binascii.Error, ValueError):
-        return _blueify_signature_data_url(data_url)
+        result = _blueify_signature_data_url(data_url)
+        _store_prepare_cache(cache_key, result)
+        return result
     try:
         from PIL import Image, ImageFilter
         import io
 
         img = Image.open(io.BytesIO(decoded)).convert('RGBA')
+        # Downscale huge canvases before per-pixel work (UI pads can be wide).
+        if img.width > 900 or img.height > 400:
+            img.thumbnail((900, 400), Image.Resampling.BILINEAR)
         _strip_white_background(img)
         bbox = _signature_ink_bbox(img)
         if not bbox:
-            return _blueify_signature_data_url(data_url)
+            result = _blueify_signature_data_url(data_url)
+            _store_prepare_cache(cache_key, result)
+            return result
 
         pad = 2
         x0 = max(0, bbox[0] - pad)
@@ -181,9 +215,30 @@ def _prepare_signature_for_pdf_export(data_url: str) -> str:
                     continue
                 strength = min(255, int(av * 1.06))
                 op[x, y] = (ink[0], ink[1], ink[2], strength)
-        return _encode_rgba_png(out)
+        result = _encode_rgba_png(out)
+        _store_prepare_cache(cache_key, result)
+        return result
     except Exception:
-        return _blueify_signature_data_url(data_url)
+        result = _blueify_signature_data_url(data_url)
+        _store_prepare_cache(cache_key, result)
+        return result
+
+
+def _store_prepare_cache(key: str, value: str) -> None:
+    if not value:
+        return
+    with _prepare_signature_lock:
+        if key in _prepare_signature_cache:
+            _prepare_signature_cache[key] = value
+            return
+        if len(_prepare_signature_cache) >= _PREPARE_CACHE_MAX:
+            # Drop an arbitrary older entry (dict preserves insertion order).
+            try:
+                oldest = next(iter(_prepare_signature_cache))
+                _prepare_signature_cache.pop(oldest, None)
+            except StopIteration:
+                pass
+        _prepare_signature_cache[key] = value
 
 
 def _valid_role(role: str) -> bool:
@@ -203,13 +258,19 @@ def get_admission_signatures_from_payloads(payloads: dict | None) -> dict[str, s
 
 
 def get_admission_signatures_for_pdf_export(payloads: dict | None) -> dict[str, str]:
-    """Signatures optimized for print/PDF (larger, thicker strokes)."""
-    base = get_admission_signatures_from_payloads(payloads)
-    return {
-        role: _prepare_signature_for_pdf_export(url)
-        for role, url in base.items()
-        if url
-    }
+    """Signatures optimized for print/PDF (larger, thicker strokes).
+
+    Prepares from stored raw data URLs once (do not blueify first — prepare
+    already applies ink color).
+    """
+    meta = dict((payloads or {}).get(_ADMISSION_SIF_META_KEY) or {})
+    raw = dict(meta.get(META_SIGNATURES_KEY) or {})
+    out: dict[str, str] = {}
+    for role in ADMISSION_SIGNATURE_ROLES:
+        val = str(raw.get(role) or '').strip()
+        if val and val.startswith('data:image/'):
+            out[role] = _prepare_signature_for_pdf_export(val)
+    return out
 
 
 def validate_signature_data_url(data_url: str) -> tuple[str | None, str | None]:

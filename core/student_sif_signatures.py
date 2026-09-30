@@ -44,12 +44,16 @@ def get_student_portal_signatures_for_pdf_export(
     student: Student, *, sync_from_draft: bool = True
 ) -> dict[str, str]:
     """Portal signatures cropped/scaled/thickened for xhtml2pdf."""
-    sigs = get_student_portal_signatures(student, sync_from_draft=sync_from_draft)
-    return {
-        role: _prepare_signature_for_pdf_export(url)
-        for role, url in sigs.items()
-        if url
-    }
+    if sync_from_draft:
+        # Ensure draft copy runs once; then prepare from raw payload (not blueified).
+        get_student_portal_signatures(student, sync_from_draft=True)
+    payload = _read_payload(student)
+    out: dict[str, str] = {}
+    for role in ADMISSION_SIGNATURE_ROLES:
+        val = str(payload.get(role) or '').strip()
+        if val and val.startswith('data:image/'):
+            out[role] = _prepare_signature_for_pdf_export(val)
+    return out
 
 
 def get_student_portal_signatures(student: Student, *, sync_from_draft: bool = True) -> dict[str, str]:

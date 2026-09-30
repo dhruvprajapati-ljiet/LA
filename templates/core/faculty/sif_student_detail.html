@@ -186,6 +186,38 @@
     border: none !important;
     filter: contrast(1.12) saturate(1.08);
 }
+.sif-hv-parent-signs {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
+}
+.sif-hv-sign-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+}
+.sif-hv-sign-label {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #334155;
+    text-transform: uppercase;
+}
+.sif-hv-sig-preview.adm-sig-preview {
+    min-height: 42px;
+    height: 48px;
+    margin-bottom: 0;
+}
+.sif-preset-home-visit-form .sif-hv-sign-slot .adm-sig-action-btn {
+    min-height: 1.7rem;
+    font-size: 0.72rem;
+    padding: 0.25rem 0.4rem;
+}
+.sif-hv-sign-note {
+    font-size: 0.75rem !important;
+}
 .adm-sig-action-btn {
     display: inline-flex;
     align-items: center;
@@ -2130,7 +2162,30 @@ tr.sif-phone-data-row--active td.value-cell {
                                         <img src="{{ cell.friend_photo }}" alt="Friend photo" class="sif-friend-photo-img" loading="lazy">
                                     </div>
                                     {% endif %}
-                                    {% if sif_layout_preset == 'mooc_family' and 'mooc' in selected_section.key and cell.c == 9 %}
+                                    {% if sif_layout_preset == 'home_visit_form' and cell.c == 8 %}
+                                    <div class="sif-hv-parent-signs" data-hv-field="{{ cell.key }}">
+                                        <div class="sif-hv-sign-slot">
+                                            <span class="sif-hv-sign-label">Father</span>
+                                            <div class="adm-sig-preview sif-hv-sig-preview" data-adm-sig-preview="{{ cell.key }}|father">{% if cell.father_sign %}<img class="sif-signature-img" src="{{ cell.father_sign }}" alt="Father signature">{% else %}<span class="adm-sig-preview-empty">—</span>{% endif %}</div>
+                                            {% if hv_parent_signs_editable and signature_save_url %}
+                                            <button type="button" class="btn btn-sm adm-sig-action-btn{% if cell.father_sign %} is-saved{% endif %}" data-adm-sig-open="{{ cell.key }}|father" data-hv-section="{{ selected_section.key }}">{% if cell.father_sign %}View / Replace{% else %}Add sign{% endif %}</button>
+                                            {% endif %}
+                                        </div>
+                                        <div class="sif-hv-sign-slot">
+                                            <span class="sif-hv-sign-label">Mother</span>
+                                            <div class="adm-sig-preview sif-hv-sig-preview" data-adm-sig-preview="{{ cell.key }}|mother">{% if cell.mother_sign %}<img class="sif-signature-img" src="{{ cell.mother_sign }}" alt="Mother signature">{% else %}<span class="adm-sig-preview-empty">—</span>{% endif %}</div>
+                                            {% if hv_parent_signs_editable and signature_save_url %}
+                                            <button type="button" class="btn btn-sm adm-sig-action-btn{% if cell.mother_sign %} is-saved{% endif %}" data-adm-sig-open="{{ cell.key }}|mother" data-hv-section="{{ selected_section.key }}">{% if cell.mother_sign %}View / Replace{% else %}Add sign{% endif %}</button>
+                                            {% endif %}
+                                        </div>
+                                        {# Keep text field for optional note / legacy; not required #}
+                                        <input type="text" name="field_{% firstof cell.form_name cell.key %}" id="id_field_{% firstof cell.form_name cell.key %}" value="{{ cell.value }}"
+                                               class="form-control form-control-sm mt-1 sif-hv-sign-note" maxlength="120" autocomplete="off"
+                                               {% if sif_read_only or is_page_locked and not is_page_unlocked %}readonly{% endif %}
+                                               placeholder="Optional note"
+                                               aria-label="Parent sign note {% firstof cell.form_name cell.key %}">
+                                    </div>
+                                    {% elif sif_layout_preset == 'mooc_family' and 'mooc' in selected_section.key and cell.c == 9 %}
                                     <input type="url" name="field_{% firstof cell.form_name cell.key %}" value="{{ cell.value }}"
                                            class="form-control" maxlength="2048" autocomplete="off" inputmode="url"
                                            {% if sif_read_only or is_page_locked and not is_page_unlocked %}readonly{% endif %}

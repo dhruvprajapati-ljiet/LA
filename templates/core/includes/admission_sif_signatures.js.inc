@@ -1,6 +1,11 @@
 (function () {
     var saveUrl = '{{ signature_save_url|escapejs }}';
     if (!saveUrl) { return; }
+    var sifSectionKey = '{{ selected_section.key|escapejs }}';
+    if (!sifSectionKey) {
+        var skInput = document.querySelector('form input[name="section_key"]');
+        if (skInput && skInput.value) { sifSectionKey = skInput.value; }
+    }
 
     var modal = document.getElementById('adm-sig-modal');
     var canvas = document.getElementById('adm-sig-canvas');
@@ -20,8 +25,22 @@
     var currentRole = '';
     var drawing = false;
     var hasStroke = false;
-    var labels = { father: "Father's signature", mother: "Mother's signature", student: "Student's signature" };
+    var labels = {
+        father: "Father's signature",
+        mother: "Mother's signature",
+        student: "Student's signature"
+    };
     var SIG_INK = '#2563eb';
+
+    function roleLabel(role) {
+        if (labels[role]) { return labels[role]; }
+        if (role && role.indexOf('|') >= 0) {
+            var parts = role.split('|');
+            var who = parts[parts.length - 1];
+            return (who === 'mother' ? "Mother's" : "Father's") + ' signature (this visit)';
+        }
+        return 'Draw signature';
+    }
 
     function getCsrf() {
         var m = document.cookie.match(/csrftoken=([^;]+)/);
@@ -262,6 +281,11 @@
     }
 
     function afterSignatureSaved(data) {
+        if (data.hv_parent_sign) {
+            setPreview(data.role, data.data_url || '');
+            closeModal();
+            return;
+        }
         window.__admSigFilledCount = data.filled_count;
         applyAllSignatures(data.signatures || {});
         if (data.signatures_updated_display) {
@@ -281,7 +305,7 @@
     function openModal(role, existingUrl) {
         currentRole = role;
         showError('');
-        titleEl.textContent = labels[role] || 'Draw signature';
+        titleEl.textContent = roleLabel(role);
         modal.hidden = false;
         modal.setAttribute('aria-hidden', 'false');
         document.body.classList.add('adm-sig-modal-open');
@@ -319,7 +343,25 @@
     function postSignature(action, imageData) {
         var fd = new FormData();
         fd.append('action', action);
-        fd.append('role', currentRole);
+        var sectionKey = sifSectionKey;
+        if (!sectionKey) {
+            var skEl = document.querySelector('form input[name="section_key"]');
+            if (skEl && skEl.value) { sectionKey = skEl.value; }
+        }
+        if (sectionKey) {
+            fd.append('section_key', sectionKey);
+        }
+        if (currentRole && currentRole.indexOf('|') >= 0) {
+            var bits = currentRole.split('|');
+            var who = (bits[bits.length - 1] || '').toLowerCase();
+            if (who.indexOf('moth') >= 0) { who = 'mother'; }
+            else { who = 'father'; }
+            fd.append('field_key', bits[0]);
+            fd.append('role', who);
+            fd.append('composite_role', bits[0] + '|' + who);
+        } else {
+            fd.append('role', currentRole);
+        }
         if (imageData) { fd.append('image_data', imageData); }
         btnSave.disabled = true;
         if (btnRemove) { btnRemove.disabled = true; }
@@ -344,6 +386,8 @@
     document.querySelectorAll('[data-adm-sig-open]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             var role = btn.getAttribute('data-adm-sig-open');
+            var hvSec = btn.getAttribute('data-hv-section');
+            if (hvSec) { sifSectionKey = hvSec; }
             var prev = document.querySelector('[data-adm-sig-preview="' + role + '"] img');
             openModal(role, prev ? prev.src : '');
         });

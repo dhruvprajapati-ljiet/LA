@@ -506,6 +506,11 @@ class Faculty(models.Model):
     email = models.EmailField(blank=True)
     mobile_no = models.CharField(max_length=20, blank=True)
     date_of_joining = models.DateField(null=True, blank=True)
+    date_of_birth = models.DateField(
+        null=True,
+        blank=True,
+        help_text='Used for birthday wishes on the HOD/admin dashboard.',
+    )
     designation = models.CharField(
         max_length=200,
         blank=True,
@@ -584,6 +589,50 @@ class Faculty(models.Model):
 
     def __str__(self):
         return f"{self.full_name} ({self.short_name})"
+
+
+class FacultyBirthdayWish(models.Model):
+    """Birthday / work-anniversary message from HOD/admin/peer to a faculty member."""
+
+    WISH_KIND_BIRTHDAY = 'birthday'
+    WISH_KIND_ANNIVERSARY = 'anniversary'
+    WISH_KIND_CHOICES = (
+        (WISH_KIND_BIRTHDAY, 'Birthday'),
+        (WISH_KIND_ANNIVERSARY, 'Work anniversary'),
+    )
+
+    recipient = models.ForeignKey(
+        Faculty,
+        on_delete=models.CASCADE,
+        related_name='birthday_wishes_received',
+    )
+    sender_user = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='birthday_wishes_sent',
+    )
+    sender_name = models.CharField(max_length=200, blank=True)
+    wish_kind = models.CharField(
+        max_length=20,
+        choices=WISH_KIND_CHOICES,
+        default=WISH_KIND_BIRTHDAY,
+        db_index=True,
+    )
+    message = models.TextField(max_length=1000)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['recipient', '-created_at']),
+            models.Index(fields=['recipient', 'is_read']),
+        ]
+
+    def __str__(self):
+        return f'{self.wish_kind} wish to {self.recipient_id} from {self.sender_name or self.sender_user_id}'
 
 
 class FacultyPortalReview(models.Model):

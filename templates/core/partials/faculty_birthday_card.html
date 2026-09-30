@@ -1,0 +1,266 @@
+{% comment %}
+Expects: wish_cards_today (list of cards), birthday_wish_next (url name).
+Optional: my_birthday_today, my_anniversary_today, my_anniversary_headline.
+{% endcomment %}
+{% if my_birthday_today or my_anniversary_today or wish_cards_today %}
+<style>
+.bday-strip {
+    --bday-ink: #0f172a;
+    --bday-muted: #64748b;
+    --bday-line: #e2e8f0;
+    --bday-accent: #0d9488;
+    --bday-accent-deep: #0f766e;
+    border: 1px solid var(--bday-line);
+    border-radius: 14px;
+    overflow: hidden;
+    background: #fff;
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+    margin-bottom: 1.25rem;
+}
+.bday-strip__grid {
+    display: grid;
+    grid-template-columns: minmax(160px, 200px) 1fr;
+    min-height: 0;
+}
+@media (max-width: 767.98px) {
+    .bday-strip__grid { grid-template-columns: 1fr; }
+}
+.bday-strip__aside {
+    background: linear-gradient(165deg, #0f172a 0%, #1e293b 55%, #134e4a 100%);
+    color: #fff;
+    padding: 1.15rem 1.2rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.35rem;
+    position: relative;
+}
+.bday-strip__aside::after {
+    content: "";
+    position: absolute;
+    right: -18px; top: 20%; bottom: 20%;
+    width: 36px;
+    background: radial-gradient(circle at left, rgba(13, 148, 136, 0.35), transparent 70%);
+    pointer-events: none;
+}
+.bday-strip__kicker {
+    font-size: 0.7rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: #5eead4;
+    margin: 0;
+}
+.bday-strip__title {
+    font-size: 1.2rem;
+    font-weight: 800;
+    margin: 0;
+    line-height: 1.25;
+    color: #fff;
+}
+.bday-strip__date {
+    font-size: 0.82rem;
+    color: #94a3b8;
+    margin: 0.15rem 0 0;
+}
+.bday-strip__main {
+    padding: 1rem 1.15rem 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+.bday-self-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.65rem;
+    padding: 0.7rem 0.85rem;
+    border-radius: 10px;
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    color: #115e59;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+.bday-self-banner a {
+    color: var(--bday-accent-deep);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+.bday-self-banner--anniv {
+    background: #fff7ed;
+    border-color: #fed7aa;
+    color: #9a3412;
+}
+.bday-person {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.85rem 1rem;
+    align-items: start;
+    padding: 0.9rem 0;
+    border-top: 1px solid var(--bday-line);
+}
+.bday-person:first-of-type { border-top: none; padding-top: 0; }
+.bday-avatar {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    background: linear-gradient(145deg, #14b8a6, #0f766e);
+    color: #fff;
+    font-weight: 800;
+    font-size: 0.95rem;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    letter-spacing: 0.02em;
+}
+.bday-person--anniversary .bday-avatar {
+    background: linear-gradient(145deg, #f59e0b, #b45309);
+}
+.bday-person-body { min-width: 0; }
+.bday-kind-badge {
+    display: inline-block;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 0.15rem 0.45rem;
+    border-radius: 6px;
+    margin-bottom: 0.35rem;
+}
+.bday-person--birthday .bday-kind-badge {
+    background: #ccfbf1;
+    color: #0f766e;
+}
+.bday-person--anniversary .bday-kind-badge {
+    background: #ffedd5;
+    color: #9a3412;
+}
+.bday-person-name {
+    font-weight: 750;
+    font-size: 1.05rem;
+    color: var(--bday-ink);
+    margin: 0 0 0.15rem;
+    line-height: 1.3;
+}
+.bday-person-headline {
+    font-size: 0.88rem;
+    font-weight: 650;
+    color: #0f766e;
+    margin: 0 0 0.25rem;
+}
+.bday-person--anniversary .bday-person-headline {
+    color: #b45309;
+}
+.bday-person-meta {
+    font-size: 0.8rem;
+    color: var(--bday-muted);
+    margin: 0 0 0.65rem;
+}
+.bday-wish-form {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.5rem;
+    align-items: stretch;
+}
+@media (max-width: 575.98px) {
+    .bday-wish-form { grid-template-columns: 1fr; }
+    .bday-person { grid-template-columns: 1fr; }
+}
+.bday-wish-form input[type="text"] {
+    width: 100%;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 0.55rem 0.8rem;
+    font-size: 0.9rem;
+    color: var(--bday-ink);
+    background: #f8fafc;
+}
+.bday-wish-form input[type="text"]:focus {
+    outline: none;
+    border-color: #2dd4bf;
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.15);
+}
+.bday-wish-form .btn-wish {
+    border: none;
+    border-radius: 10px;
+    padding: 0.55rem 1rem;
+    font-weight: 700;
+    font-size: 0.88rem;
+    white-space: nowrap;
+    color: #fff;
+    background: linear-gradient(135deg, #14b8a6 0%, #0f766e 100%);
+}
+.bday-person--anniversary .btn-wish {
+    background: linear-gradient(135deg, #f59e0b 0%, #b45309 100%);
+}
+.bday-wish-form .btn-wish:hover {
+    filter: brightness(1.06);
+    color: #fff;
+}
+.bday-strip__foot {
+    font-size: 0.75rem;
+    color: var(--bday-muted);
+    margin: 0;
+    padding-top: 0.15rem;
+}
+</style>
+<section class="bday-strip" aria-label="Wishes">
+    <div class="bday-strip__grid">
+        <aside class="bday-strip__aside">
+            <p class="bday-strip__kicker"><i class="fas fa-heart me-1"></i> Today</p>
+            <h2 class="bday-strip__title">Wishes</h2>
+            <p class="bday-strip__date">{% now "l, d M Y" %}</p>
+        </aside>
+        <div class="bday-strip__main">
+            {% if my_birthday_today %}
+            <div class="bday-self-banner">
+                <span>It’s your birthday — open</span>
+                <a href="{% url 'core:faculty_birthday_wishes' %}">Wishes</a>
+                <span>to read messages.</span>
+            </div>
+            {% endif %}
+            {% if my_anniversary_today %}
+            <div class="bday-self-banner bday-self-banner--anniv">
+                <span>{{ my_anniversary_headline }} — open</span>
+                <a href="{% url 'core:faculty_birthday_wishes' %}">Wishes</a>
+                <span>to read messages.</span>
+            </div>
+            {% endif %}
+            {% for card in wish_cards_today %}
+            {% with f=card.faculty %}
+            <article class="bday-person bday-person--{{ card.kind }}">
+                <div class="bday-avatar" aria-hidden="true">{% if f.short_name %}{{ f.short_name|slice:":3" }}{% else %}{{ f.full_name|slice:":2" }}{% endif %}</div>
+                <div class="bday-person-body">
+                    <span class="bday-kind-badge">{{ card.badge }}</span>
+                    <h3 class="bday-person-name">{{ card.title }}</h3>
+                    <p class="bday-person-headline">{{ card.subtitle_line }}</p>
+                    <p class="bday-person-meta">
+                        {% if f.short_name %}{{ f.short_name }}{% endif %}
+                        {% if f.designation %}{% if f.short_name %} · {% endif %}{{ f.designation }}{% endif %}
+                        {% if f.department %}{% if f.short_name or f.designation %} · {% endif %}{{ f.department.name }}{% endif %}
+                        {% if card.kind == 'anniversary' and f.date_of_joining %}
+                         · Joined {{ f.date_of_joining|date:"d M Y" }}
+                        {% endif %}
+                    </p>
+                    <form method="post" action="{% url 'core:send_faculty_birthday_wish' %}" class="bday-wish-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="recipient_id" value="{{ f.id }}">
+                        <input type="hidden" name="wish_kind" value="{{ card.kind }}">
+                        <input type="hidden" name="next" value="{% url birthday_wish_next %}">
+                        <input type="text" name="message" maxlength="1000" required
+                               value=""
+                               placeholder="{{ card.placeholder }}"
+                               aria-label="Wish for {{ f.full_name }}">
+                        <button type="submit" class="btn btn-wish"><i class="fas fa-paper-plane me-1"></i> Send wish</button>
+                    </form>
+                </div>
+            </article>
+            {% endwith %}
+            {% endfor %}
+            <p class="bday-strip__foot">Birthdays &amp; work anniversaries for faculty across all active semesters (DOB / DOJ from profile)</p>
+        </div>
+    </div>
+</section>
+{% endif %}

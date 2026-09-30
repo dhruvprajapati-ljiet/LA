@@ -1016,6 +1016,14 @@ def admin_dashboard(request):
         'active_institute_semester': active_sem,
         'admission_years_dashboard': admission_years_dashboard,
     }
+    try:
+        from core.faculty_birthday_views import admin_dashboard_birthday_context
+
+        ctx.update(admin_dashboard_birthday_context(request, dept))
+    except Exception:
+        ctx['wish_cards_today'] = []
+        ctx['birthday_faculties_today'] = []
+        ctx['birthday_wish_next'] = 'core:admin_dashboard'
     return render(request, 'core/admin/dashboard.html', ctx)
 
 
@@ -2321,6 +2329,16 @@ def faculty_dashboard(request):
         'today': today,
         'faculty_batches': faculty_batches,
     }
+    try:
+        from core.faculty_birthday_views import faculty_dashboard_birthday_context
+
+        ctx.update(faculty_dashboard_birthday_context(request, faculty, dept))
+    except Exception:
+        ctx['wish_cards_today'] = []
+        ctx['birthday_faculties_today'] = []
+        ctx['birthday_wish_next'] = 'core:faculty_dashboard'
+        ctx['my_birthday_today'] = False
+        ctx['my_anniversary_today'] = False
     return render(request, 'core/faculty/dashboard.html', ctx)
 
 
@@ -23152,6 +23170,9 @@ def _sif_student_detail_workspace(
                     },
                 )
             messages.success(request, f'SIF section "{merge_label}" saved.')
+            _prewarm_student_sif_pdf_after_save(
+                student, dept, faculty=fetch_faculty or save_updated_by or student.mentor
+            )
             return redirect(detail_base)
 
         selected_key = posted_key
@@ -23292,6 +23313,17 @@ def _sif_student_detail_workspace(
             sif_form_payload_override = out
             sif_form_override_section_key = selected_key
         else:
+            from core.sif_home_visit_signatures import preserve_parent_signs_in_payload
+
+            existing_rec = StudentSifRecord.objects.filter(
+                student=student, section_key=selected_key
+            ).first()
+            old_payload = (
+                dict(existing_rec.payload)
+                if existing_rec and isinstance(existing_rec.payload, dict)
+                else {}
+            )
+            out = preserve_parent_signs_in_payload(out, old_payload)
             student_sif_record_update_or_create_retry(
                 student=student,
                 section_key=selected_key,
@@ -23303,6 +23335,9 @@ def _sif_student_detail_workspace(
                 },
             )
             messages.success(request, f'SIF section "{selected_section["label"]}" saved.')
+            _prewarm_student_sif_pdf_after_save(
+                student, dept, faculty=fetch_faculty or save_updated_by or student.mentor
+            )
             return redirect(f'{_sif_route_reverse(routes, student, "detail")}?section={selected_key}')
 
     detail_url_base = _sif_route_reverse(routes, student, 'detail')
@@ -23518,6 +23553,7 @@ def _sif_student_detail_workspace(
     photo_save_url = ''
     sif_signatures_editable = False
     photo_upload_disabled = True
+    hv_parent_signs_editable = False
     if show_admission_photo_placeholder:
         admission_signatures = get_student_portal_signatures(student, sync_from_draft=True)
         admission_photos = get_student_portal_photos(student, sync_from_draft=True)
@@ -23529,6 +23565,12 @@ def _sif_student_detail_workspace(
             signature_save_url = _sif_route_reverse(routes, student, 'signature')
         if sif_signatures_editable and photo_route:
             photo_save_url = _sif_route_reverse(routes, student, 'photo')
+
+    # Home Visit / PTM (pages 14–17): father/mother row signatures reuse the same AJAX URL.
+    if sif_layout_preset == 'home_visit_form' and not read_only and (not is_page_locked or is_page_unlocked):
+        hv_parent_signs_editable = True
+        if not signature_save_url and routes.get('signature'):
+            signature_save_url = _sif_route_reverse(routes, student, 'signature')
 
     return render(
         request,
@@ -23582,6 +23624,7 @@ def _sif_student_detail_workspace(
             'photo_save_url': photo_save_url,
             'photo_upload_disabled': photo_upload_disabled,
             'sif_signatures_editable': sif_signatures_editable,
+            'hv_parent_signs_editable': hv_parent_signs_editable,
             'admission_sif_form_title': admission_sif_form_title,
             'admission_style_page_progress': admission_style_page_progress,
             'admission_page_index': admission_page_index,
@@ -24194,10 +24237,21 @@ def admin_sif_students_pagewise_excel(request):
 
 
 def _student_sif_signature_json(request, student):
-    """AJAX: save or clear father / mother / student signature on student portal SIF."""
+    """AJAX: save or clear father / mother / student signature on student portal SIF.
+
+    Also supports Home Visit / PTM row signs when ``section_key`` + ``field_key`` are posted
+    (role may be ``father`` / ``mother``, or composite ``R3C8|father``).
+    """
     from django.http import JsonResponse
 
     from core.admission_sif_signatures import signatures_filled_count
+    from core.sif_home_visit_signatures import (
+        clear_home_visit_parent_sign,
+        is_home_visit_or_ptm_section_key,
+        normalize_parent_field_key,
+        normalize_parent_role,
+        save_home_visit_parent_sign,
+    )
     from core.student_sif_signatures import (
         clear_student_portal_signature,
         get_student_signatures_updated_at,
@@ -24207,6 +24261,106 @@ def _student_sif_signature_json(request, student):
     if request.method != 'POST':
         return JsonResponse({'ok': False, 'error': 'POST required.'}, status=405)
 
+    action = (request.POST.get('action') or 'save').strip().lower()
+    role_raw = (request.POST.get('role') or '').strip()
+    section_key = (request.POST.get('section_key') or '').strip()
+    field_key = (request.POST.get('field_key') or '').strip()
+    client_composite = (request.POST.get('composite_role') or '').strip()
+
+    # Composite from UI: "R3C8|father" / "R3C8|mother" (role and/or composite_role)
+    for blob in (role_raw, client_composite, field_key):
+        if blob and '|' in blob:
+            left, right = blob.rsplit('|', 1)
+            left, right = left.strip(), right.strip()
+            if not field_key or '|' in field_key:
+                field_key = left
+            if not role_raw or '|' in role_raw:
+                role_raw = right
+            break
+
+    norm_fk = normalize_parent_field_key(field_key)
+    if norm_fk:
+        field_key = norm_fk
+
+    # --- Home Visit / PTM parent signs (pages 14–17) ---
+    # Route by section OR by row field (R#C8) so we never hit Page-1 SIF role checks.
+    is_hv_request = bool(
+        field_key
+        and (
+            is_home_visit_or_ptm_section_key(section_key)
+            or norm_fk
+            or (client_composite and '|' in client_composite)
+        )
+    )
+    if is_hv_request and section_key:
+        role = normalize_parent_role(role_raw) or (
+            'mother' if 'moth' in (role_raw or '').lower() else 'father'
+        )
+        dept = student.department
+        lock_ctx = _merged_sif_page_lock_for_student(dept, student, section_key)
+        page_locked = bool(lock_ctx.get('is_locked'))
+        unlock_key = lock_ctx.get('unlock_session_key') or ''
+        page_unlocked = bool(unlock_key and request.session.get(unlock_key))
+        if page_locked and not page_unlocked:
+            return JsonResponse(
+                {'ok': False, 'error': 'This SIF page is locked. Unlock it first.'},
+                status=403,
+            )
+        composite = client_composite or f'{field_key}|{role}'
+        sec_label = ''
+        try:
+            for s in sif_template.load_sif_sections():
+                if s.get('key') == section_key:
+                    sec_label = s.get('label') or section_key
+                    break
+        except Exception:
+            sec_label = section_key
+        if action == 'clear':
+            clear_home_visit_parent_sign(
+                student,
+                section_key=section_key,
+                field_key=field_key,
+                role=role,
+                section_label=sec_label,
+            )
+            return JsonResponse(
+                {
+                    'ok': True,
+                    'hv_parent_sign': True,
+                    'role': composite,
+                    'data_url': '',
+                    'signatures': {},
+                }
+            )
+        if action != 'save':
+            return JsonResponse({'ok': False, 'error': 'Invalid action.'}, status=400)
+        data_url = (request.POST.get('image_data') or '').strip()
+        saved, err = save_home_visit_parent_sign(
+            student,
+            section_key=section_key,
+            field_key=field_key,
+            role=role,
+            data_url=data_url,
+            section_label=sec_label,
+        )
+        if err:
+            return JsonResponse({'ok': False, 'error': err}, status=400)
+        return JsonResponse(
+            {
+                'ok': True,
+                'hv_parent_sign': True,
+                'role': composite,
+                'data_url': saved,
+                'signatures': {},
+            }
+        )
+    if is_hv_request and not section_key:
+        return JsonResponse(
+            {'ok': False, 'error': 'Missing SIF page. Refresh and try again.'},
+            status=400,
+        )
+
+    # --- Page 1 portal signatures (father / mother / student) ---
     dept = student.department
     lock_ctx = _merged_sif_page_lock_for_student(dept, student, '1_personal_info1_l')
     page_locked = bool(lock_ctx.get('is_locked'))
@@ -24218,8 +24372,7 @@ def _student_sif_signature_json(request, student):
             status=403,
         )
 
-    action = (request.POST.get('action') or 'save').strip().lower()
-    role = (request.POST.get('role') or '').strip().lower()
+    role = role_raw.lower()
     if action == 'clear':
         signatures = clear_student_portal_signature(student, role)
         sigs_at = get_student_signatures_updated_at(student)
@@ -24482,11 +24635,32 @@ def admin_sif_student_view(request, student_id):
     )
 
 
+def _prewarm_student_sif_pdf_after_save(student, dept, *, faculty=None) -> None:
+    """Kick off background PDF rebuild so Download is warm after edits."""
+    try:
+        payload_by_key = {
+            r.section_key: (dict(r.payload) if isinstance(r.payload, dict) else {})
+            for r in StudentSifRecord.objects.filter(student=student).only('section_key', 'payload')
+        }
+        prewarm_sif_full_pdf_async(
+            student=student,
+            dept=dept,
+            payload_by_key=payload_by_key,
+            faculty=faculty or getattr(student, 'mentor', None),
+        )
+    except Exception:
+        # Never block save on PDF warm failures.
+        return
+
+
 @login_required
 def admin_sif_student_pdf(request, student_id):
     if not user_can_admin(request):
         return redirect('accounts:role_redirect')
-    student = get_object_or_404(Student, pk=student_id)
+    student = get_object_or_404(
+        Student.objects.select_related('department', 'mentor', 'batch'),
+        pk=student_id,
+    )
     if not _admin_sif_import_students_queryset(request).filter(pk=student_id).exists():
         messages.error(request, 'Student is outside your admin scope.')
         return redirect('core:admin_sif_students')
@@ -24494,6 +24668,26 @@ def admin_sif_student_pdf(request, student_id):
     if not faculty_sif_enabled_for_department(dept):
         messages.error(request, 'SIF is not available for this department period.')
         return redirect('core:admin_sif_students')
+
+    return _sif_student_pdf_download_response(
+        request,
+        student=student,
+        dept=dept,
+        faculty=student.mentor,
+        detail_route='core:admin_sif_student_detail',
+    )
+
+
+def _sif_student_pdf_download_response(
+    request,
+    *,
+    student,
+    dept,
+    faculty,
+    detail_route: str,
+):
+    """Build or serve cached full SIF PDF; ``?prewarm=1`` starts background warm only."""
+    from django.http import JsonResponse
 
     record_map = {
         r.section_key: r
@@ -24504,11 +24698,25 @@ def admin_sif_student_pdf(request, student_id):
         for sk, rec in record_map.items()
     }
 
+    want_prewarm = (request.GET.get('prewarm') or '').strip().lower() in (
+        '1',
+        'true',
+        'yes',
+    )
+    if want_prewarm:
+        started = prewarm_sif_full_pdf_async(
+            student=student,
+            dept=dept,
+            payload_by_key=payload_by_key,
+            faculty=faculty,
+        )
+        return JsonResponse({'ok': True, 'warming': bool(started)})
+
     pdf_bytes, warning = build_sif_full_pdf_bytes(
         student=student,
         dept=dept,
         payload_by_key=payload_by_key,
-        faculty=student.mentor,
+        faculty=faculty,
     )
     if warning:
         messages.warning(request, warning)
@@ -24518,7 +24726,7 @@ def admin_sif_student_pdf(request, student_id):
             request,
             'Could not generate the PDF. Please try again or contact support if this persists.',
         )
-        return redirect(reverse('core:admin_sif_student_detail', args=[student.id]))
+        return redirect(reverse(detail_route, args=[student.id]))
 
     roll = re.sub(r'[^\w\-.]+', '_', str(student.roll_no or '').strip() or 'roll')
     name_slug = slugify(student.name or '') or 'student'
@@ -24617,39 +24825,13 @@ def faculty_sif_student_pdf(request, student_id):
         messages.error(request, 'Student not found in your mentorship list.')
         return redirect('core:faculty_sif_students')
 
-    record_map = {
-        r.section_key: r
-        for r in StudentSifRecord.objects.filter(student=student).only('section_key', 'payload')
-    }
-    payload_by_key = {
-        sk: (dict(rec.payload) if isinstance(rec.payload, dict) else {})
-        for sk, rec in record_map.items()
-    }
-
-    pdf_bytes, warning = build_sif_full_pdf_bytes(
+    return _sif_student_pdf_download_response(
+        request,
         student=student,
         dept=dept,
-        payload_by_key=payload_by_key,
         faculty=faculty,
+        detail_route='core:faculty_sif_student_detail',
     )
-    if warning:
-        messages.warning(request, warning)
-
-    if pdf_bytes is None:
-        messages.error(
-            request,
-            'Could not generate the PDF. Please try again or contact support if this persists.',
-        )
-        return redirect(reverse('core:faculty_sif_student_detail', args=[student.id]))
-
-    roll = re.sub(r'[^\w\-.]+', '_', str(student.roll_no or '').strip() or 'roll')
-    name_slug = slugify(student.name or '') or 'student'
-    filename = f'SIF_{roll}_{name_slug}.pdf'
-    inline = (request.GET.get('inline') or '').strip().lower() in ('1', 'true', 'yes', 'inline')
-    disp = 'inline' if inline else 'attachment'
-    response = HttpResponse(pdf_bytes, content_type='application/pdf')
-    response['Content-Disposition'] = f'{disp}; filename="{filename}"'
-    return response
 
 
 def _risk_student_info_excel_week_idx(dept, phase, week_param, batch_for_weeks):

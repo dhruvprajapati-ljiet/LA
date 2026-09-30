@@ -44,6 +44,7 @@ FACULTY_PROFILE_FIELD_KEYS = (
     'designation_norms',
     'date_designated_professor',
     'date_of_joining',
+    'date_of_birth',
     'profile_department_code',
     'department_as_per_qualification',
     'ljiet_role',
@@ -75,6 +76,7 @@ _HEADER_ALIASES: dict[str, tuple[str, ...]] = {
         'date on which designated as professor associate professor',
     ),
     'date_of_joining': ('date of joining the institution', 'date of joining'),
+    'date_of_birth': ('date of birth', 'dob', 'birth date', 'birthday'),
     'profile_department_code': (
         'currnet department as per our system',
         'current department as per our system',
@@ -311,6 +313,10 @@ def apply_profile_row_to_faculty(faculty: Faculty, row: dict[str, str]) -> list[
     if doj and faculty.date_of_joining != doj:
         faculty.date_of_joining = doj
         updated.append('date_of_joining')
+    dob = _parse_flexible_date(row.get('date_of_birth'))
+    if dob and faculty.date_of_birth != dob:
+        faculty.date_of_birth = dob
+        updated.append('date_of_birth')
     dprof = _parse_flexible_date(row.get('date_designated_professor'))
     if dprof and faculty.date_designated_professor != dprof:
         faculty.date_designated_professor = dprof

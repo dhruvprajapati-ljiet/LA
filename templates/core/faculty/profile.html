@@ -561,6 +561,13 @@ body.fp-page-scope .main-content {
               {% if target.date_of_joining %}{{ target.date_of_joining|date:"d M Y" }}{% else %}Not set{% endif %}
             </div>
           </div>
+          <div class="fp-meta-tile fp-meta-tile--dob">
+            <div class="fp-meta-ico"><i class="fas fa-birthday-cake"></i></div>
+            <div class="fp-meta-lbl">Birthday</div>
+            <div class="fp-meta-val {% if not target.date_of_birth %}muted{% endif %}">
+              {% if target.date_of_birth %}{{ target.date_of_birth|date:"d M Y" }}{% else %}Not set{% endif %}
+            </div>
+          </div>
           <div class="fp-meta-tile fp-meta-tile--qual">
             <div class="fp-meta-ico"><i class="fas fa-graduation-cap"></i></div>
             <div class="fp-meta-lbl">Qualification</div>
@@ -659,6 +666,16 @@ body.fp-page-scope .main-content {
                          value="{% if target.date_of_joining %}{{ target.date_of_joining|date:'Y-m-d' }}{% endif %}"
                          {% if not can_edit %}readonly{% endif %}>
                 </div>
+              </div>
+              <div class="col-12 col-md-6 fp-field">
+                <label>Date of birth</label>
+                <div class="fi-wrap">
+                  <span class="fi-ico"><i class="fas fa-birthday-cake"></i></span>
+                  <input type="date" name="date_of_birth"
+                         value="{% if target.date_of_birth %}{{ target.date_of_birth|date:'Y-m-d' }}{% endif %}"
+                         {% if not can_edit %}readonly{% endif %}>
+                </div>
+                <p class="small text-secondary mt-1 mb-0">Used for birthday wishes on the HOD/admin dashboard.</p>
               </div>
             </div>
           </div>

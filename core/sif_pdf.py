@@ -1,30 +1,28 @@
 """HTML → PDF for full SIF export (xhtml2pdf).
 
-The full SIF PDF is split into two pisa runs:
-  1. first 5 admission-style portrait pages (~11 s)
-  2. landscape tail with the remaining ~44 sections (~73 s)
+The full SIF PDF is split into:
 
-xhtml2pdf is the bottleneck and we cannot make it faster without switching
-engines, but we can:
+  1. admission-style portrait pages (pages 1–4)
+  2. landscape tail — split into several section chunks rendered in
+     parallel, then merged (cuts cold wall-time vs one giant pisa run)
 
-  • run both halves concurrently in a thread pool — saves ~10 s every cold
-    request (the tail is the long pole, the first-five run completes inside
-    the tail's wall time).
-  • cache the merged bytes keyed by the student id + the most recent
-    ``StudentSifRecord.updated_at``. Repeat clicks on Print / Download
-    return immediately; the cache invalidates automatically the moment any
-    section is saved (new max-updated-at → new cache key).
+Also:
 
-The result is "first PDF takes ~73 s, every subsequent download with no
-edits is essentially instant".
+  • cache the merged bytes keyed by student id + latest
+    ``StudentSifRecord.updated_at`` (plus disk fallback when enabled)
+  • optional background prewarm (View page / list hover)
+
+Cold downloads are much faster with chunked parallel landscape; subsequent
+downloads with no edits are essentially instant from cache.
 """
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from io import BytesIO
 from pathlib import Path
 
@@ -89,7 +87,7 @@ def sif_html_to_pdf_bytes(html: str) -> tuple[bytes | None, int]:
 # changes in a way that should invalidate already-cached PDFs even if no
 # StudentSifRecord rows have been touched. (e.g. a CSS tweak in
 # `sif_full_pdf.html` affecting layout.)
-SIF_PDF_CACHE_VERSION = '2026-06-03-v39-fix-css-not-selector'
+SIF_PDF_CACHE_VERSION = '2026-09-29-v40-parallel-landscape-chunks'
 
 # Keep cached PDFs around for a week. Per-student records are usually edited
 # infrequently, and the cache key already changes on any edit (max-updated-at
@@ -98,6 +96,37 @@ SIF_PDF_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
 SIF_PDF_PREWARM_LOCK_TTL_SECONDS = 3 * 60
 SIF_PDF_BUILD_LOCK_TTL_SECONDS = 10 * 60
 SIF_PDF_BUILD_WAIT_SECONDS = 95
+
+# Landscape sections are the slow pole; render N chunks in parallel then merge.
+# Override with env SIF_PDF_LANDSCAPE_WORKERS (1–8). Default 4 balances CPU vs RAM.
+def _landscape_chunk_workers() -> int:
+    raw = (os.environ.get('SIF_PDF_LANDSCAPE_WORKERS') or '').strip()
+    if raw.isdigit():
+        return max(1, min(8, int(raw)))
+    # Default 1 = one landscape pisa job (plus portrait in parallel), matching the
+    # fastest cold path on typical machines. Set SIF_PDF_LANDSCAPE_WORKERS=2 to
+    # split the landscape half when CPU/RAM allow.
+    return max(1, min(8, int(getattr(settings, 'SIF_PDF_LANDSCAPE_WORKERS', 1) or 1)))
+
+
+def _split_into_chunks(items: list, n_chunks: int) -> list[list]:
+    """Split ``items`` into up to ``n_chunks`` near-equal contiguous slices."""
+    if not items:
+        return []
+    n = max(1, min(int(n_chunks), len(items)))
+    if n == 1:
+        return [list(items)]
+    total = len(items)
+    base, rem = divmod(total, n)
+    out: list[list] = []
+    idx = 0
+    for i in range(n):
+        take = base + (1 if i < rem else 0)
+        if take <= 0:
+            continue
+        out.append(list(items[idx : idx + take]))
+        idx += take
+    return out or [list(items)]
 
 
 def _sif_pdf_cache_key(student_id: int, latest_updated_iso: str) -> str:
@@ -316,44 +345,84 @@ def build_sif_full_pdf_bytes(
         starting_block_index=len(portrait_prefix),
     )
 
-    tail_ctx = {
+    tail_base = {
         'student': student,
         'faculty': faculty,
         'dept': dept,
-        'pdf_sections': pdf_sections,
         'generated_at': timezone.now(),
         'pdf_include_cover': False,
     }
-    html_tail = render_to_string('core/faculty/sif_full_pdf.html', tail_ctx)
 
-    # Run both pisa.CreatePDF calls concurrently. xhtml2pdf is mostly CPU-bound
-    # but releases the GIL during reportlab's font/layout work, so threads give
-    # a real (~10–15 s) speed-up here. We must instantiate pisa under the GIL
-    # in each thread, which the helpers already do.
+    landscape_chunks = _split_into_chunks(pdf_sections, _landscape_chunk_workers())
+
     def _render_first_five() -> tuple[bytes | None, int]:
         return admission_views.student_sif_admission_first_five_pdf_bytes(
             student, dept, payload_by_key, keys=portrait_prefix
         )
 
-    def _render_tail() -> tuple[bytes | None, int]:
-        return sif_html_to_pdf_bytes(html_tail)
+    def _render_landscape_chunk(chunk_sections: list) -> tuple[bytes | None, int]:
+        ctx = dict(tail_base)
+        ctx['pdf_sections'] = chunk_sections
+        html = render_to_string('core/faculty/sif_full_pdf.html', ctx)
+        return sif_html_to_pdf_bytes(html)
+
+    # Portrait + every landscape chunk in one pool. xhtml2pdf releases the GIL
+    # during ReportLab layout, so threads cut wall-clock substantially.
+    workers = max(2, 1 + len(landscape_chunks))
+    pdf_first: bytes | None = None
+    err_first = 1
+    chunk_results: list[tuple[bytes | None, int]] = [(None, 1)] * len(landscape_chunks)
 
     try:
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
             f_first = pool.submit(_render_first_five)
-            f_tail = pool.submit(_render_tail)
+            f_chunks = {
+                pool.submit(_render_landscape_chunk, ch): i
+                for i, ch in enumerate(landscape_chunks)
+            }
             pdf_first, err_first = f_first.result()
-            pdf_tail, err_tail = f_tail.result()
+            for fut in as_completed(f_chunks):
+                idx = f_chunks[fut]
+                chunk_results[idx] = fut.result()
     except RuntimeError:
-        # Happens during interpreter/server shutdown ("cannot schedule new futures
-        # after interpreter shutdown"). Fall back to sequential render so request
-        # path stays safe during reload/stop windows.
+        # Interpreter/server shutdown — fall back to sequential.
         pdf_first, err_first = _render_first_five()
-        pdf_tail, err_tail = _render_tail()
+        chunk_results = [_render_landscape_chunk(ch) for ch in landscape_chunks]
+
+    pdf_tail_parts: list[bytes] = []
+    err_tail = 0
+    for data, err in chunk_results:
+        if data and not err:
+            pdf_tail_parts.append(data)
+        else:
+            err_tail = max(err_tail, int(err or 1))
+
+    pdf_tail: bytes | None = None
+    warning_partial = False
+    if pdf_tail_parts and not err_tail:
+        pdf_tail = (
+            pdf_tail_parts[0]
+            if len(pdf_tail_parts) == 1
+            else admission_views.merge_pdf_documents(pdf_tail_parts)
+        )
+    elif pdf_tail_parts:
+        # Partial landscape success — still use what we have.
+        pdf_tail = (
+            pdf_tail_parts[0]
+            if len(pdf_tail_parts) == 1
+            else admission_views.merge_pdf_documents(pdf_tail_parts)
+        )
+        err_tail = 0
+        warning_partial = True
 
     warning: str | None = None
     if pdf_first and pdf_tail and not err_first and not err_tail:
         pdf_bytes = admission_views.merge_pdf_documents([pdf_first, pdf_tail])
+        if warning_partial:
+            warning = (
+                'Some landscape sections could not be generated; exporting the '
+                'remaining pages.'
+            )
     elif pdf_tail and not err_tail:
         pdf_bytes = pdf_tail
         if err_first:

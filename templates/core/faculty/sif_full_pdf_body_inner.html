@@ -162,7 +162,32 @@
                             <img src="{{ cell.friend_photo }}" alt="" style="max-width:64px;max-height:80px;object-fit:cover;object-position:center top;border:1px solid #94a3b8;border-radius:4px;">
                         </div>
                         {% endif %}
+                        {% if form_preset == 'home_visit_form' and cell.c == 8 and not row.row_kind %}
+                        <div style="display:flex;flex-direction:column;gap:4px;align-items:stretch;width:100%;">
+                            <div style="text-align:center;">
+                                <div style="font-size:7pt;font-weight:700;color:#334155;margin-bottom:1px;">Father</div>
+                                {% if cell.father_sign_pdf or cell.father_sign %}
+                                <img src="{% firstof cell.father_sign_pdf cell.father_sign %}" alt="" style="max-width:100%;max-height:36px;object-fit:contain;object-position:center bottom;">
+                                {% else %}
+                                <div style="height:28px;border-bottom:1px solid #94a3b8;"></div>
+                                {% endif %}
+                            </div>
+                            <div style="text-align:center;">
+                                <div style="font-size:7pt;font-weight:700;color:#334155;margin-bottom:1px;">Mother</div>
+                                {% if cell.mother_sign_pdf or cell.mother_sign %}
+                                <img src="{% firstof cell.mother_sign_pdf cell.mother_sign %}" alt="" style="max-width:100%;max-height:36px;object-fit:contain;object-position:center bottom;">
+                                {% else %}
+                                <div style="height:28px;border-bottom:1px solid #94a3b8;"></div>
+                                {% endif %}
+                            </div>
+                            {% if cell.value and cell.value != '-' %}
+                            <div style="font-size:7pt;text-align:center;">{{ cell.value }}</div>
+                            {% endif %}
+                        </div>
+                        {% if not row.row_kind %}{{ hv_fill|safe }}{% endif %}
+                        {% else %}
                         <span class="sif-pdf-chip{% if form_preset == 'phone_call_form' and not row.row_kind %} sif-pdf-chip--phone-justify{% endif %}"{% if form_preset == 'phone_call_form' and not row.row_kind %} style="display:block;width:100%;max-width:100%;box-sizing:border-box;text-align:center;word-wrap:break-word;overflow-wrap:anywhere;line-height:1.35;"{% endif %}>{% if form_preset == 'phone_call_form' and not row.row_kind %}<p style="margin:0;padding:0;width:100%;text-align:center;font-size:inherit;font-weight:700;line-height:1.35;">{% endif %}{% if form_preset == 'mooc_family' and block.key and 'mooc' in block.key and cell.c == 9 %}{% with href=cell.value|sif_external_http_url %}{% if href %}<a href="{{ href }}" style="color:#1d4ed8;text-decoration:underline;font-weight:700;">link</a>{% elif cell.value %}{{ cell.value }}{% else %}&#160;{% endif %}{% endwith %}{% else %}{% if cell.value %}{{ cell.value }}{% else %}&#160;{% endif %}{% endif %}{% if form_preset == 'home_visit_form' or form_preset == 'phone_call_form' or form_fit or form_preset == 'sem_option' %}{% if not row.row_kind %}{{ hv_fill|safe }}{% endif %}{% endif %}{% if form_preset == 'phone_call_form' and not row.row_kind %}</p>{% endif %}</span>
+                        {% endif %}
                     </td>
                     {% elif cell.has_border or cell.text %}
                     <td colspan="{{ cell.colspan|default:1 }}" rowspan="{{ cell.rowspan|default:1 }}" class="{% if cell.text %}label-cell{% else %}plain-cell{% endif %} sif-excel-col-{{ cell.c }}{% if cell.c == 1 %} sif-pdf-col-a{% endif %}{% if form_preset == 'mooc_family' and block.key and 'mooc' in block.key and cell.c == 9 %} sif-pdf-mooc-cert-cell{% endif %}"{% if form_preset == 'phone_call_form' and not row.row_kind %} align="center" style="text-align: center !important; vertical-align: middle; word-wrap: break-word;"{% endif %}>{% if form_preset == 'phone_call_form' and not row.row_kind %}<p style="margin:0;padding:0;width:100%;text-align:center;font-weight:700;line-height:1.35;">{% endif %}{% if cell.text %}{{ cell.text }}{% else %}&#160;{% endif %}{% if form_preset == 'home_visit_form' or form_preset == 'phone_call_form' or form_fit %}{% if not row.row_kind %}{{ hv_fill|safe }}{% endif %}{% endif %}{% if form_preset == 'phone_call_form' and not row.row_kind %}</p>{% endif %}</td>

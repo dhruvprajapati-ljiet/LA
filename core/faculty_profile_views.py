@@ -324,6 +324,7 @@ FACULTY_PROFILE_SAVE_FIELDS = (
     'email',
     'mobile_no',
     'date_of_joining',
+    'date_of_birth',
     'designation',
     'qualification',
     'pan_no',
@@ -551,6 +552,16 @@ def _parse_profile_post(request, faculty: Faculty) -> dict:
     else:
         date_of_joining = None
 
+    raw_dob = (request.POST.get('date_of_birth') or '').strip()
+    date_of_birth = faculty.date_of_birth
+    if raw_dob:
+        try:
+            date_of_birth = datetime.strptime(raw_dob, '%Y-%m-%d').date()
+        except ValueError:
+            date_of_birth = None
+    else:
+        date_of_birth = None
+
     short_name = faculty.short_name
     if user_can_admin(request) and not user_can_faculty(request):
         sn = (request.POST.get('short_name') or '').strip()
@@ -590,6 +601,7 @@ def _parse_profile_post(request, faculty: Faculty) -> dict:
         'email': email,
         'mobile_no': mobile_no,
         'date_of_joining': date_of_joining,
+        'date_of_birth': date_of_birth,
         'designation': designation,
         'qualification': qualification,
         'pan_no': clip('pan_no'),

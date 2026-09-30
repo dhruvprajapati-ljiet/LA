@@ -1,0 +1,152 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Wishes - LJIET_Attendance{% endblock %}
+{% block content %}
+<style>
+.wish-page-hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #134e4a 100%);
+    border-radius: 16px;
+    padding: 1.35rem 1.5rem;
+    color: #fff;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 10px 36px rgba(15, 23, 42, 0.22);
+}
+.wish-page-hero h1 {
+    font-size: 1.35rem;
+    font-weight: 800;
+    margin: 0 0 0.3rem;
+    color: #fff;
+}
+.wish-page-hero p {
+    margin: 0;
+    color: #94a3b8;
+    font-size: 0.92rem;
+}
+.wish-page-hero .wish-dob {
+    font-size: 0.8rem;
+    color: #5eead4;
+    font-weight: 600;
+}
+.wish-feed {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.wish-item {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    overflow: hidden;
+}
+.wish-item.is-new {
+    border-color: #99f6e4;
+    box-shadow: 0 0 0 1px rgba(13, 148, 136, 0.12);
+}
+.wish-item .card-body {
+    padding: 1rem 1.15rem;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.85rem;
+}
+.wish-sender-av {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: #f1f5f9;
+    color: #0f766e;
+    font-weight: 800;
+    font-size: 0.8rem;
+    display: grid;
+    place-items: center;
+}
+.wish-kind {
+    display: inline-block;
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 0.12rem 0.4rem;
+    border-radius: 5px;
+    margin-bottom: 0.25rem;
+}
+.wish-kind--birthday { background: #ccfbf1; color: #0f766e; }
+.wish-kind--anniversary { background: #ffedd5; color: #9a3412; }
+.wish-meta {
+    font-size: 0.75rem;
+    color: #64748b;
+}
+.wish-from {
+    font-weight: 700;
+    color: #0f172a;
+    font-size: 0.95rem;
+}
+.wish-msg {
+    white-space: pre-wrap;
+    color: #334155;
+    margin: 0.4rem 0 0;
+    font-size: 0.92rem;
+    line-height: 1.45;
+}
+.wish-empty {
+    border: 1px dashed #cbd5e1;
+    border-radius: 14px;
+    background: #f8fafc;
+    text-align: center;
+    padding: 2.5rem 1.25rem;
+    color: #64748b;
+}
+</style>
+
+<div class="wish-page-hero d-flex flex-wrap align-items-center justify-content-between gap-3">
+    <div>
+        <h1>Wishes</h1>
+        <p>
+            Birthday and work-anniversary messages sent to you
+            {% if today_is_birthday %} · Happy Birthday, {{ faculty.full_name }}{% endif %}
+            {% if today_is_anniversary %} · {{ anniversary_headline }}{% endif %}
+        </p>
+    </div>
+    <div class="text-end">
+        {% if faculty.date_of_birth %}
+        <div class="wish-dob">DOB {{ faculty.date_of_birth|date:"d M Y" }}</div>
+        {% endif %}
+        {% if faculty.date_of_joining %}
+        <div class="wish-dob">DOJ {{ faculty.date_of_joining|date:"d M Y" }}</div>
+        {% endif %}
+        {% if not faculty.date_of_birth or not faculty.date_of_joining %}
+        <a href="{% url 'core:faculty_profile' %}" class="btn btn-sm btn-outline-light mt-1">Update profile dates</a>
+        {% endif %}
+    </div>
+</div>
+
+{% if wishes %}
+<div class="wish-feed">
+{% for w in wishes %}
+<div class="wish-item{% if not w.is_read %} is-new{% endif %}">
+    <div class="card-body">
+        <div class="wish-sender-av" aria-hidden="true">{{ w.sender_name|default:"C"|slice:":2"|upper }}</div>
+        <div>
+            <span class="wish-kind wish-kind--{{ w.wish_kind|default:'birthday' }}">
+                {% if w.wish_kind == 'anniversary' %}Work anniversary{% else %}Birthday{% endif %}
+            </span>
+            <div class="d-flex flex-wrap justify-content-between gap-2">
+                <div class="wish-from">{{ w.sender_name|default:"Colleague" }}</div>
+                <div class="wish-meta">{{ w.created_at|date:"d M Y, h:i A" }}</div>
+            </div>
+            <p class="wish-msg">{{ w.message }}</p>
+        </div>
+    </div>
+</div>
+{% endfor %}
+</div>
+{% else %}
+<div class="wish-empty">
+    <p class="fw-semibold mb-1 text-dark">No wishes yet</p>
+    <p class="small mb-0">When HOD or colleagues send you a birthday or anniversary wish, it will appear here.</p>
+    {% if not faculty.date_of_birth or not faculty.date_of_joining %}
+    <p class="small mt-3 mb-0">Set <a href="{% url 'core:faculty_profile' %}">date of birth</a> and <strong>date of joining</strong> on your profile.</p>
+    {% endif %}
+</div>
+{% endif %}
+{% endblock %}
