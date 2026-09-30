@@ -1,266 +1,528 @@
 {% comment %}
 Expects: wish_cards_today (list of cards), birthday_wish_next (url name).
-Optional: my_birthday_today, my_anniversary_today, my_anniversary_headline.
+Optional: my_birthday_today, my_anniversary_today, my_anniversary_headline, faculty.
 {% endcomment %}
 {% if my_birthday_today or my_anniversary_today or wish_cards_today %}
 <style>
-.bday-strip {
-    --bday-ink: #0f172a;
-    --bday-muted: #64748b;
-    --bday-line: #e2e8f0;
-    --bday-accent: #0d9488;
-    --bday-accent-deep: #0f766e;
-    border: 1px solid var(--bday-line);
-    border-radius: 14px;
-    overflow: hidden;
-    background: #fff;
-    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
-    margin-bottom: 1.25rem;
-}
-.bday-strip__grid {
-    display: grid;
-    grid-template-columns: minmax(160px, 200px) 1fr;
-    min-height: 0;
-}
-@media (max-width: 767.98px) {
-    .bday-strip__grid { grid-template-columns: 1fr; }
-}
-.bday-strip__aside {
-    background: linear-gradient(165deg, #0f172a 0%, #1e293b 55%, #134e4a 100%);
-    color: #fff;
-    padding: 1.15rem 1.2rem;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.35rem;
+.wishes-wrap { margin-bottom: 1.4rem; }
+
+/* ——— Self celebration heroes ——— */
+.wishes-hero {
     position: relative;
+    border-radius: 20px;
+    overflow: hidden;
+    padding: 1.5rem 1.5rem 1.35rem;
+    color: #fff;
+    margin-bottom: 1rem;
+    box-shadow: 0 14px 40px rgba(15, 23, 42, 0.22);
 }
-.bday-strip__aside::after {
-    content: "";
-    position: absolute;
-    right: -18px; top: 20%; bottom: 20%;
-    width: 36px;
-    background: radial-gradient(circle at left, rgba(13, 148, 136, 0.35), transparent 70%);
-    pointer-events: none;
+.wishes-hero--bday {
+    background:
+        radial-gradient(circle at 85% 20%, rgba(253, 224, 71, 0.55), transparent 42%),
+        radial-gradient(circle at 10% 90%, rgba(244, 114, 182, 0.5), transparent 45%),
+        radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.35), transparent 40%),
+        linear-gradient(125deg, #be185d 0%, #db2777 28%, #0891b2 68%, #059669 100%);
 }
-.bday-strip__kicker {
-    font-size: 0.7rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    font-weight: 700;
-    color: #5eead4;
-    margin: 0;
+.wishes-hero--anniv {
+    background:
+        radial-gradient(circle at 90% 15%, rgba(254, 240, 138, 0.55), transparent 40%),
+        radial-gradient(circle at 8% 85%, rgba(251, 146, 60, 0.45), transparent 45%),
+        linear-gradient(125deg, #9a3412 0%, #ea580c 40%, #ca8a04 100%);
 }
-.bday-strip__title {
-    font-size: 1.2rem;
-    font-weight: 800;
-    margin: 0;
-    line-height: 1.25;
+.wishes-hero__confetti {
+    position: absolute; inset: 0; pointer-events: none; opacity: 0.55;
+    background-image:
+        radial-gradient(circle at 8% 18%, #fde047 0 4px, transparent 5px),
+        radial-gradient(circle at 18% 70%, #fb7185 0 3px, transparent 4px),
+        radial-gradient(circle at 32% 12%, #fff 0 2.5px, transparent 3.5px),
+        radial-gradient(circle at 48% 88%, #38bdf8 0 4px, transparent 5px),
+        radial-gradient(circle at 62% 22%, #f472b6 0 3px, transparent 4px),
+        radial-gradient(circle at 78% 65%, #facc15 0 3.5px, transparent 4.5px),
+        radial-gradient(circle at 92% 40%, #a3e635 0 3px, transparent 4px),
+        radial-gradient(circle at 70% 8%, #fda4af 0 2px, transparent 3px);
+    animation: wishesSparkle 4s ease-in-out infinite;
+}
+@keyframes wishesSparkle {
+    0%, 100% { opacity: 0.45; transform: translateY(0); }
+    50% { opacity: 0.7; transform: translateY(-3px); }
+}
+.wishes-hero__inner {
+    position: relative; z-index: 1;
+    display: flex; flex-wrap: wrap; align-items: center;
+    gap: 1rem 1.5rem; justify-content: space-between;
+}
+.wishes-hero__icon {
+    width: 72px; height: 72px; border-radius: 22px;
+    display: grid; place-items: center; font-size: 2rem;
+    background: rgba(255,255,255,0.22);
+    border: 2px solid rgba(255,255,255,0.4);
+    flex-shrink: 0;
+    animation: wishesFloat 2.6s ease-in-out infinite;
+}
+@keyframes wishesFloat {
+    0%, 100% { transform: translateY(0) rotate(-2deg); }
+    50% { transform: translateY(-7px) rotate(2deg); }
+}
+.wishes-hero__kicker {
+    font-size: 0.75rem; letter-spacing: 0.14em; text-transform: uppercase;
+    font-weight: 800; margin: 0 0 0.3rem; color: #fef08a;
+}
+.wishes-hero__title {
+    font-size: clamp(1.35rem, 2.5vw, 1.75rem); font-weight: 900;
+    margin: 0 0 0.4rem; line-height: 1.15; color: #fff;
+    text-shadow: 0 2px 12px rgba(0,0,0,0.2);
+}
+.wishes-hero__sub {
+    margin: 0; font-size: 0.95rem; color: rgba(255,255,255,0.92); max-width: 38rem;
+}
+.wishes-hero__cta {
+    display: inline-flex; align-items: center; gap: 0.45rem;
+    padding: 0.75rem 1.35rem; border-radius: 999px;
+    font-weight: 900; font-size: 0.95rem;
+    text-decoration: none !important;
+    color: #9d174d !important; background: linear-gradient(180deg, #fff 0%, #fce7f3 100%);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.wishes-hero--anniv .wishes-hero__cta { color: #9a3412 !important; background: linear-gradient(180deg, #fff 0%, #ffedd5 100%); }
+.wishes-hero__cta:hover {
+    transform: translateY(-3px) scale(1.02);
+    box-shadow: 0 12px 28px rgba(0,0,0,0.28);
+    color: #831843 !important;
+}
+
+/* ——— Panel for colleague cards ——— */
+.wishes-panel {
+    border-radius: 20px;
+    overflow: hidden;
+    border: 2px solid transparent;
+    background:
+        linear-gradient(#fff, #fff) padding-box,
+        linear-gradient(120deg, #f472b6, #fbbf24, #34d399, #38bdf8, #c084fc) border-box;
+    box-shadow: 0 12px 36px rgba(15, 23, 42, 0.1);
+}
+.wishes-panel__head {
+    display: flex; flex-wrap: wrap; align-items: center;
+    justify-content: space-between; gap: 0.55rem 1rem;
+    padding: 1.05rem 1.25rem;
+    background:
+        radial-gradient(ellipse 50% 120% at 100% 50%, rgba(251, 191, 36, 0.35), transparent 55%),
+        radial-gradient(ellipse 40% 100% at 0% 50%, rgba(244, 114, 182, 0.3), transparent 50%),
+        linear-gradient(100deg, #831843 0%, #9d174d 25%, #0e7490 70%, #047857 100%);
     color: #fff;
 }
-.bday-strip__date {
-    font-size: 0.82rem;
-    color: #94a3b8;
-    margin: 0.15rem 0 0;
+.wishes-panel__head-title {
+    margin: 0; font-size: 1.15rem; font-weight: 900;
+    display: flex; align-items: center; gap: 0.55rem;
+    letter-spacing: 0.01em;
 }
-.bday-strip__main {
-    padding: 1rem 1.15rem 1.1rem;
+.wishes-panel__head-title span {
+    display: inline-grid; place-items: center;
+    width: 38px; height: 38px; border-radius: 12px;
+    background: linear-gradient(145deg, #f472b6, #fbbf24);
+    color: #fff; font-size: 1rem;
+    box-shadow: 0 4px 12px rgba(244, 114, 182, 0.45);
+}
+.wishes-panel__head-date {
+    margin: 0; font-size: 0.82rem; font-weight: 700;
+    padding: 0.35rem 0.75rem; border-radius: 999px;
+    background: rgba(255,255,255,0.18);
+    color: #ecfdf5;
+}
+.wishes-panel__body {
+    padding: 1.15rem 1.15rem 1.2rem;
+    background:
+        radial-gradient(ellipse 45% 40% at 100% 0%, rgba(251, 113, 133, 0.12), transparent 55%),
+        radial-gradient(ellipse 40% 35% at 0% 100%, rgba(56, 189, 248, 0.12), transparent 50%),
+        radial-gradient(ellipse 35% 30% at 50% 50%, rgba(250, 204, 21, 0.08), transparent 60%),
+        linear-gradient(180deg, #fffbeb 0%, #f0fdfa 40%, #fdf2f8 100%);
+}
+.wishes-grid {
     display: flex;
     flex-direction: column;
-    gap: 0.85rem;
+    gap: 1rem;
 }
-.bday-self-banner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem 0.65rem;
-    padding: 0.7rem 0.85rem;
-    border-radius: 10px;
-    background: #f0fdfa;
-    border: 1px solid #99f6e4;
-    color: #115e59;
-    font-size: 0.9rem;
-    font-weight: 600;
-}
-.bday-self-banner a {
-    color: var(--bday-accent-deep);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-}
-.bday-self-banner--anniv {
-    background: #fff7ed;
-    border-color: #fed7aa;
-    color: #9a3412;
-}
-.bday-person {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.85rem 1rem;
-    align-items: start;
-    padding: 0.9rem 0;
-    border-top: 1px solid var(--bday-line);
-}
-.bday-person:first-of-type { border-top: none; padding-top: 0; }
-.bday-avatar {
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
-    background: linear-gradient(145deg, #14b8a6, #0f766e);
-    color: #fff;
-    font-weight: 800;
-    font-size: 0.95rem;
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-    letter-spacing: 0.02em;
-}
-.bday-person--anniversary .bday-avatar {
-    background: linear-gradient(145deg, #f59e0b, #b45309);
-}
-.bday-person-body { min-width: 0; }
-.bday-kind-badge {
-    display: inline-block;
-    font-size: 0.68rem;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    padding: 0.15rem 0.45rem;
-    border-radius: 6px;
-    margin-bottom: 0.35rem;
-}
-.bday-person--birthday .bday-kind-badge {
-    background: #ccfbf1;
-    color: #0f766e;
-}
-.bday-person--anniversary .bday-kind-badge {
-    background: #ffedd5;
-    color: #9a3412;
-}
-.bday-person-name {
-    font-weight: 750;
-    font-size: 1.05rem;
-    color: var(--bday-ink);
-    margin: 0 0 0.15rem;
-    line-height: 1.3;
-}
-.bday-person-headline {
-    font-size: 0.88rem;
-    font-weight: 650;
-    color: #0f766e;
-    margin: 0 0 0.25rem;
-}
-.bday-person--anniversary .bday-person-headline {
-    color: #b45309;
-}
-.bday-person-meta {
-    font-size: 0.8rem;
-    color: var(--bday-muted);
-    margin: 0 0 0.65rem;
-}
-.bday-wish-form {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 0.5rem;
-    align-items: stretch;
-}
-@media (max-width: 575.98px) {
-    .bday-wish-form { grid-template-columns: 1fr; }
-    .bday-person { grid-template-columns: 1fr; }
-}
-.bday-wish-form input[type="text"] {
+.wish-card {
+    position: relative;
     width: 100%;
-    border: 1px solid #cbd5e1;
-    border-radius: 10px;
-    padding: 0.55rem 0.8rem;
-    font-size: 0.9rem;
-    color: var(--bday-ink);
-    background: #f8fafc;
+    border-radius: 18px;
+    padding: 1.15rem 1.35rem 1.2rem;
+    overflow: hidden;
+    transition: transform 0.22s ease, box-shadow 0.22s ease;
 }
-.bday-wish-form input[type="text"]:focus {
-    outline: none;
-    border-color: #2dd4bf;
-    background: #fff;
-    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.15);
+.wish-card::before {
+    content: "";
+    position: absolute; inset: 0; pointer-events: none; opacity: 0.5;
 }
-.bday-wish-form .btn-wish {
-    border: none;
-    border-radius: 10px;
-    padding: 0.55rem 1rem;
-    font-weight: 700;
-    font-size: 0.88rem;
-    white-space: nowrap;
-    color: #fff;
-    background: linear-gradient(135deg, #14b8a6 0%, #0f766e 100%);
+.wish-card:hover {
+    transform: translateY(-3px);
 }
-.bday-person--anniversary .btn-wish {
-    background: linear-gradient(135deg, #f59e0b 0%, #b45309 100%);
+.wish-card--birthday {
+    background: linear-gradient(105deg, #ecfeff 0%, #fdf2f8 45%, #fefce8 100%);
+    border: 2px solid #f9a8d4;
+    box-shadow: 0 8px 24px rgba(236, 72, 153, 0.18);
 }
-.bday-wish-form .btn-wish:hover {
-    filter: brightness(1.06);
-    color: #fff;
+.wish-card--birthday::before {
+    background-image:
+        radial-gradient(circle at 92% 12%, #fbbf24 0 5px, transparent 6px),
+        radial-gradient(circle at 8% 88%, #22d3ee 0 4px, transparent 5px),
+        radial-gradient(circle at 88% 78%, #f472b6 0 3px, transparent 4px),
+        radial-gradient(circle at 50% 8%, #a78bfa 0 3px, transparent 4px);
 }
-.bday-strip__foot {
-    font-size: 0.75rem;
-    color: var(--bday-muted);
-    margin: 0;
-    padding-top: 0.15rem;
+.wish-card--birthday:hover {
+    box-shadow: 0 16px 36px rgba(236, 72, 153, 0.28);
+    border-color: #ec4899;
+}
+.wish-card--anniversary {
+    background: linear-gradient(105deg, #fff7ed 0%, #fef9c3 50%, #ffedd5 100%);
+    border: 2px solid #fdba74;
+    box-shadow: 0 8px 24px rgba(234, 88, 12, 0.18);
+}
+.wish-card--anniversary::before {
+    background-image:
+        radial-gradient(circle at 90% 14%, #facc15 0 5px, transparent 6px),
+        radial-gradient(circle at 10% 85%, #fb923c 0 4px, transparent 5px),
+        radial-gradient(circle at 85% 80%, #fde047 0 3px, transparent 4px);
+}
+.wish-card--anniversary:hover {
+    box-shadow: 0 16px 36px rgba(234, 88, 12, 0.28);
+    border-color: #f97316;
+}
+.wish-card__ribbon {
+    position: absolute; top: 14px; right: -30px;
+    transform: rotate(35deg);
+    width: 120px; text-align: center;
+    font-size: 0.62rem; font-weight: 900; letter-spacing: 0.06em;
+    text-transform: uppercase; color: #fff; padding: 0.28rem 0;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    z-index: 2;
+}
+.wish-card--birthday .wish-card__ribbon {
+    background: linear-gradient(90deg, #db2777, #ec4899);
+}
+.wish-card--anniversary .wish-card__ribbon {
+    background: linear-gradient(90deg, #ea580c, #f59e0b);
+}
+.wish-card__row {
+    position: relative; z-index: 1;
+    display: flex; flex-wrap: wrap;
+    align-items: center; gap: 1rem 1.25rem;
+}
+.wish-card__person {
+    display: flex; gap: 0.9rem; align-items: center;
+    flex: 1 1 260px; min-width: 0; padding-right: 1.25rem;
+}
+.wish-card__av {
+    width: 64px; height: 64px; border-radius: 18px;
+    display: grid; place-items: center;
+    font-weight: 900; font-size: 1.05rem; color: #fff;
+    flex-shrink: 0;
+}
+.wish-card--birthday .wish-card__av {
+    background: linear-gradient(145deg, #f472b6 0%, #06b6d4 55%, #10b981 100%);
+    box-shadow: 0 8px 18px rgba(6, 182, 212, 0.4);
+}
+.wish-card--anniversary .wish-card__av {
+    background: linear-gradient(145deg, #fbbf24 0%, #f97316 50%, #dc2626 100%);
+    box-shadow: 0 8px 18px rgba(249, 115, 22, 0.4);
+}
+.wish-card__badge {
+    display: inline-flex; align-items: center; gap: 0.25rem;
+    font-size: 0.68rem; font-weight: 900; letter-spacing: 0.05em;
+    text-transform: uppercase; padding: 0.22rem 0.6rem;
+    border-radius: 999px; margin-bottom: 0.3rem;
+}
+.wish-card--birthday .wish-card__badge {
+    background: linear-gradient(90deg, #fce7f3, #cffafe);
+    color: #be185d;
+}
+.wish-card--anniversary .wish-card__badge {
+    background: linear-gradient(90deg, #ffedd5, #fef08a);
+    color: #c2410c;
+}
+.wish-card__name {
+    margin: 0; font-size: 1.15rem; font-weight: 900;
+    color: #0f172a; line-height: 1.25;
+}
+.wish-card__line {
+    margin: 0.25rem 0 0; font-size: 0.95rem; font-weight: 800;
+}
+.wish-card--birthday .wish-card__line {
+    background: linear-gradient(90deg, #db2777, #0891b2);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+}
+.wish-card--anniversary .wish-card__line {
+    background: linear-gradient(90deg, #ea580c, #ca8a04);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+}
+.wish-card__meta {
+    margin: 0.2rem 0 0; font-size: 0.78rem; color: #64748b; font-weight: 600;
+}
+.wish-card__form {
+    position: relative; z-index: 1;
+    display: grid; grid-template-columns: 1fr auto; gap: 0.55rem;
+    flex: 2 1 320px; min-width: 0; align-items: center;
+}
+@media (max-width: 640px) {
+    .wish-card__form { grid-template-columns: 1fr; flex-basis: 100%; }
+    .wish-card__person { padding-right: 0; }
+    .wishes-hero__inner { flex-direction: column; align-items: flex-start; }
+}
+.wish-card__form input[type="text"] {
+    width: 100%; border-radius: 14px;
+    padding: 0.75rem 1rem; font-size: 0.95rem;
+    color: #0f172a; background: rgba(255,255,255,0.95);
+    border: 2px solid #e2e8f0;
+}
+.wish-card--birthday .wish-card__form input {
+    border-color: #f9a8d4;
+}
+.wish-card--anniversary .wish-card__form input {
+    border-color: #fdba74;
+}
+.wish-card--birthday .wish-card__form input:focus {
+    outline: none; border-color: #ec4899;
+    box-shadow: 0 0 0 4px rgba(236, 72, 153, 0.2);
+}
+.wish-card--anniversary .wish-card__form input:focus {
+    outline: none; border-color: #f97316;
+    box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.2);
+}
+.wish-card__btn {
+    position: relative;
+    border: none; border-radius: 999px;
+    padding: 0.75rem 1.35rem; font-weight: 900; font-size: 0.95rem;
+    white-space: nowrap; color: #fff !important;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.18s ease, filter 0.18s ease, box-shadow 0.18s ease;
+}
+.wish-card--birthday .wish-card__btn {
+    background: linear-gradient(135deg, #f472b6 0%, #ec4899 35%, #8b5cf6 70%, #06b6d4 100%);
+    background-size: 200% 200%;
+    animation: wishBtnGlow 3s ease infinite;
+    box-shadow: 0 8px 22px rgba(236, 72, 153, 0.45), 0 0 0 3px rgba(244, 114, 182, 0.25);
+}
+.wish-card--anniversary .wish-card__btn {
+    background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 40%, #ea580c 100%);
+    background-size: 200% 200%;
+    animation: wishBtnGlow 3s ease infinite;
+    box-shadow: 0 8px 22px rgba(234, 88, 12, 0.45), 0 0 0 3px rgba(251, 191, 36, 0.3);
+}
+@keyframes wishBtnGlow {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+}
+.wish-card__btn:hover {
+    filter: brightness(1.1); color: #fff !important;
+    transform: scale(1.05) translateY(-1px);
+}
+.wish-card__btn:active { transform: scale(0.97); }
+.wish-card__btn i { margin-right: 0.35rem; }
+.wish-card__btn.is-celebrating {
+    pointer-events: none;
+    transform: scale(1.08);
+    filter: brightness(1.15);
+}
+.wishes-panel__foot {
+    margin: 1rem 0 0; font-size: 0.78rem; font-weight: 600;
+    color: #64748b; text-align: center;
+}
+#wish-confetti-canvas {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 9999;
 }
 </style>
-<section class="bday-strip" aria-label="Wishes">
-    <div class="bday-strip__grid">
-        <aside class="bday-strip__aside">
-            <p class="bday-strip__kicker"><i class="fas fa-heart me-1"></i> Today</p>
-            <h2 class="bday-strip__title">Wishes</h2>
-            <p class="bday-strip__date">{% now "l, d M Y" %}</p>
-        </aside>
-        <div class="bday-strip__main">
-            {% if my_birthday_today %}
-            <div class="bday-self-banner">
-                <span>It’s your birthday — open</span>
-                <a href="{% url 'core:faculty_birthday_wishes' %}">Wishes</a>
-                <span>to read messages.</span>
-            </div>
-            {% endif %}
-            {% if my_anniversary_today %}
-            <div class="bday-self-banner bday-self-banner--anniv">
-                <span>{{ my_anniversary_headline }} — open</span>
-                <a href="{% url 'core:faculty_birthday_wishes' %}">Wishes</a>
-                <span>to read messages.</span>
-            </div>
-            {% endif %}
-            {% for card in wish_cards_today %}
-            {% with f=card.faculty %}
-            <article class="bday-person bday-person--{{ card.kind }}">
-                <div class="bday-avatar" aria-hidden="true">{% if f.short_name %}{{ f.short_name|slice:":3" }}{% else %}{{ f.full_name|slice:":2" }}{% endif %}</div>
-                <div class="bday-person-body">
-                    <span class="bday-kind-badge">{{ card.badge }}</span>
-                    <h3 class="bday-person-name">{{ card.title }}</h3>
-                    <p class="bday-person-headline">{{ card.subtitle_line }}</p>
-                    <p class="bday-person-meta">
-                        {% if f.short_name %}{{ f.short_name }}{% endif %}
-                        {% if f.designation %}{% if f.short_name %} · {% endif %}{{ f.designation }}{% endif %}
-                        {% if f.department %}{% if f.short_name or f.designation %} · {% endif %}{{ f.department.name }}{% endif %}
-                        {% if card.kind == 'anniversary' and f.date_of_joining %}
-                         · Joined {{ f.date_of_joining|date:"d M Y" }}
-                        {% endif %}
-                    </p>
-                    <form method="post" action="{% url 'core:send_faculty_birthday_wish' %}" class="bday-wish-form">
-                        {% csrf_token %}
-                        <input type="hidden" name="recipient_id" value="{{ f.id }}">
-                        <input type="hidden" name="wish_kind" value="{{ card.kind }}">
-                        <input type="hidden" name="next" value="{% url birthday_wish_next %}">
-                        <input type="text" name="message" maxlength="1000" required
-                               value=""
-                               placeholder="{{ card.placeholder }}"
-                               aria-label="Wish for {{ f.full_name }}">
-                        <button type="submit" class="btn btn-wish"><i class="fas fa-paper-plane me-1"></i> Send wish</button>
-                    </form>
+
+<div class="wishes-wrap">
+    {% if my_birthday_today %}
+    <section class="wishes-hero wishes-hero--bday" aria-label="Your birthday">
+        <div class="wishes-hero__confetti" aria-hidden="true"></div>
+        <div class="wishes-hero__inner">
+            <div class="d-flex align-items-center gap-3 flex-grow-1">
+                <div class="wishes-hero__icon"><i class="fas fa-birthday-cake"></i></div>
+                <div>
+                    <p class="wishes-hero__kicker">Celebration day</p>
+                    <h2 class="wishes-hero__title">Happy Birthday{% if faculty %}, {{ faculty.full_name }}{% endif %}!</h2>
+                    <p class="wishes-hero__sub">Make it special — open your inbox to read wishes from colleagues.</p>
                 </div>
-            </article>
-            {% endwith %}
-            {% endfor %}
-            <p class="bday-strip__foot">Birthdays &amp; work anniversaries for faculty across all active semesters (DOB / DOJ from profile)</p>
+            </div>
+            <a class="wishes-hero__cta" href="{% url 'core:faculty_birthday_wishes' %}">
+                <i class="fas fa-gift"></i> Open Wishes
+            </a>
         </div>
-    </div>
-</section>
+    </section>
+    {% endif %}
+
+    {% if my_anniversary_today %}
+    <section class="wishes-hero wishes-hero--anniv" aria-label="Your work anniversary">
+        <div class="wishes-hero__confetti" aria-hidden="true"></div>
+        <div class="wishes-hero__inner">
+            <div class="d-flex align-items-center gap-3 flex-grow-1">
+                <div class="wishes-hero__icon"><i class="fas fa-award"></i></div>
+                <div>
+                    <p class="wishes-hero__kicker">Work anniversary</p>
+                    <h2 class="wishes-hero__title">{{ my_anniversary_headline }}</h2>
+                    <p class="wishes-hero__sub">Thank you for your journey with L.J University — check messages from colleagues.</p>
+                </div>
+            </div>
+            <a class="wishes-hero__cta" href="{% url 'core:faculty_birthday_wishes' %}">
+                <i class="fas fa-gift"></i> Open Wishes
+            </a>
+        </div>
+    </section>
+    {% endif %}
+
+    {% if wish_cards_today %}
+    <section class="wishes-panel" aria-label="Send wishes">
+        <header class="wishes-panel__head">
+            <h2 class="wishes-panel__head-title">
+                <span><i class="fas fa-heart"></i></span>
+                Today’s wishes
+            </h2>
+            <p class="wishes-panel__head-date"><i class="fas fa-calendar-day me-1"></i>{% now "l, d M Y" %}</p>
+        </header>
+        <div class="wishes-panel__body">
+            <div class="wishes-grid">
+                {% for card in wish_cards_today %}
+                {% with f=card.faculty %}
+                <article class="wish-card wish-card--{{ card.kind }}">
+                    <div class="wish-card__ribbon">{% if card.kind == 'anniversary' %}Anniversary{% else %}Birthday{% endif %}</div>
+                    <div class="wish-card__row">
+                        <div class="wish-card__person">
+                            <div class="wish-card__av" aria-hidden="true">{% if f.short_name %}{{ f.short_name|slice:":3" }}{% else %}{{ f.full_name|slice:":2" }}{% endif %}</div>
+                            <div>
+                                <span class="wish-card__badge">
+                                    {% if card.kind == 'anniversary' %}<i class="fas fa-star"></i>{% else %}<i class="fas fa-cake-candles"></i>{% endif %}
+                                    {{ card.badge }}
+                                </span>
+                                <h3 class="wish-card__name">{{ card.title }}</h3>
+                                <p class="wish-card__line">{{ card.subtitle_line }}</p>
+                                <p class="wish-card__meta">
+                                    {% if f.short_name %}{{ f.short_name }}{% endif %}
+                                    {% if f.designation %}{% if f.short_name %} · {% endif %}{{ f.designation }}{% endif %}
+                                    {% if f.department %}{% if f.short_name or f.designation %} · {% endif %}{{ f.department.name }}{% endif %}
+                                    {% if card.kind == 'anniversary' and f.date_of_joining %}
+                                     · Joined {{ f.date_of_joining|date:"d M Y" }}
+                                    {% endif %}
+                                </p>
+                            </div>
+                        </div>
+                        <form method="post" action="{% url 'core:send_faculty_birthday_wish' %}" class="wish-card__form js-wish-celebrate-form">
+                            {% csrf_token %}
+                            <input type="hidden" name="recipient_id" value="{{ f.id }}">
+                            <input type="hidden" name="wish_kind" value="{{ card.kind }}">
+                            <input type="hidden" name="next" value="{% url birthday_wish_next %}">
+                            <input type="text" name="message" maxlength="1000" required
+                                   value=""
+                                   placeholder="{{ card.placeholder }}"
+                                   aria-label="Wish for {{ f.full_name }}">
+                            <button type="submit" class="wish-card__btn">
+                                <i class="fas fa-champagne-glasses"></i> Celebrate &amp; Send
+                            </button>
+                        </form>
+                    </div>
+                </article>
+                {% endwith %}
+                {% endfor %}
+            </div>
+            <p class="wishes-panel__foot">Across all active semesters · DOB for birthdays · DOJ for work anniversaries</p>
+        </div>
+    </section>
+    <canvas id="wish-confetti-canvas" aria-hidden="true"></canvas>
+    <script>
+    (function () {
+        var canvas = document.getElementById('wish-confetti-canvas');
+        if (!canvas) return;
+        var ctx = canvas.getContext('2d');
+        var pieces = [];
+        var running = false;
+        var colors = ['#ec4899', '#f59e0b', '#06b6d4', '#8b5cf6', '#22c55e', '#f43f5e', '#fbbf24', '#38bdf8'];
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        resize();
+        window.addEventListener('resize', resize);
+
+        function burst(x, y, count) {
+            for (var i = 0; i < count; i++) {
+                var angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+                var speed = 6 + Math.random() * 10;
+                pieces.push({
+                    x: x, y: y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 4,
+                    w: 6 + Math.random() * 6,
+                    h: 8 + Math.random() * 8,
+                    rot: Math.random() * Math.PI,
+                    vr: (Math.random() - 0.5) * 0.4,
+                    color: colors[i % colors.length],
+                    life: 70 + Math.random() * 40,
+                    gravity: 0.22 + Math.random() * 0.1
+                });
+            }
+            if (!running) {
+                running = true;
+                requestAnimationFrame(tick);
+            }
+        }
+
+        function tick() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            pieces = pieces.filter(function (p) {
+                p.vy += p.gravity;
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vx *= 0.99;
+                p.rot += p.vr;
+                p.life -= 1;
+                if (p.life <= 0) return false;
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.rot);
+                ctx.globalAlpha = Math.min(1, p.life / 30);
+                ctx.fillStyle = p.color;
+                ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+                ctx.restore();
+                return true;
+            });
+            if (pieces.length) {
+                requestAnimationFrame(tick);
+            } else {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                running = false;
+            }
+        }
+
+        document.querySelectorAll('.js-wish-celebrate-form').forEach(function (form) {
+            form.addEventListener('submit', function (e) {
+                if (form.dataset.celebrated === '1') return;
+                e.preventDefault();
+                if (!form.checkValidity()) {
+                    form.reportValidity();
+                    return;
+                }
+                var btn = form.querySelector('.wish-card__btn');
+                var rect = btn.getBoundingClientRect();
+                var cx = rect.left + rect.width / 2;
+                var cy = rect.top + rect.height / 2;
+                btn.classList.add('is-celebrating');
+                btn.innerHTML = '<i class="fas fa-gift"></i> Sending…';
+                burst(cx, cy, 55);
+                setTimeout(function () { burst(cx, cy - 20, 40); }, 120);
+                setTimeout(function () { burst(window.innerWidth / 2, window.innerHeight * 0.35, 70); }, 280);
+                form.dataset.celebrated = '1';
+                setTimeout(function () { form.submit(); }, 900);
+            });
+        });
+    })();
+    </script>
+    {% elif my_birthday_today or my_anniversary_today %}
+    <p class="small text-secondary mb-0 px-1">No other faculty birthdays or anniversaries today — your celebration is above.</p>
+    {% endif %}
+</div>
 {% endif %}
