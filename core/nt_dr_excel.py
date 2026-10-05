@@ -202,9 +202,10 @@ def _write_rules_sheet(wb: Workbook):
 # 36 AOA defined desc, 37 AOA defined cr, 38 AOA undef desc, 39 AOA undef hrs, 40 AOA credit,
 # 41–56 Once in semester NT DR (BOS + EOS incl. weekly att. & daily absent report),
 # 57 Leave count, 58 Leave description, 59 Leave credit, 60–72 HOD …,
-# 73 Extra Activity details, 74 Extra Activity credit, 75 Total NT, 76 Initials
+# 73 Extra Activity details, 74 Extra Activity credit,
+# 75 Total NT as a faculty, 76 HOD positive credit, 77 Total NT as Faculty + HOD positive, 78 Initials
 
-NCOLS = 76
+NCOLS = 78
 
 HEADERS_ROW3 = [
     (1, 1, 'Sr', 'fac'),
@@ -220,7 +221,7 @@ HEADERS_ROW3 = [
     (41, 56, 'Once in semester NT DR', 'once_sem'),
     (57, 72, 'HOD section', 'hod'),
     (73, 74, 'Extra Activity NT DR', 'extra_act'),
-    (75, 76, 'Summary', 'total'),
+    (75, 78, 'Summary', 'total'),
 ]
 
 SUB_HEADERS = [
@@ -298,8 +299,10 @@ SUB_HEADERS = [
     (72, 'HOD net credit'),
     (73, 'Extra Activity\n+ remarks'),
     (74, 'Extra Activity\ncredit'),
-    (75, 'Total NT credit'),
-    (76, 'Faculty initials'),
+    (75, 'Total NT credit\nas a faculty'),
+    (76, 'HOD positive\ncredit'),
+    (77, 'Total NT credit as a Faculty\n+ HOD positive'),
+    (78, 'Faculty initials'),
 ]
 
 COL_WIDTHS = {
@@ -316,7 +319,7 @@ COL_WIDTHS = {
     54: 12, 55: 11, 56: 12,
     57: 10, 58: 16, 59: 11, 60: 16, 61: 12, 62: 16, 63: 11, 64: 12,
     65: 16, 66: 12, 67: 16, 68: 12, 69: 12, 70: 12, 71: 12, 72: 12,
-    73: 32, 74: 13, 75: 14, 76: 12,
+    73: 32, 74: 13, 75: 14, 76: 14, 77: 14, 78: 12,
 }
 
 SUB_FILL_BY_COL = {}
@@ -328,7 +331,7 @@ for a, b, _t, key in HEADERS_ROW3:
 
 # Center almost everything for a clean report look (long text still wraps).
 _LEFT_COLS = set()
-_CREDIT_COLS = {8, 16, 22, 27, 32, 35, 40, 43, 47, 49, 51, 53, 54, 56, 72, 74, 75}
+_CREDIT_COLS = {8, 16, 22, 27, 32, 35, 40, 43, 47, 49, 51, 53, 54, 56, 72, 74, 75, 76, 77}
 _DAILY_SUM_COLS = {
     6, 7, 8,
     12, 13, 14, 15, 16,
@@ -340,7 +343,7 @@ _DAILY_SUM_COLS = {
     41, 42, 43,
     44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56,
     59, 61, 63, 64, 66, 68, 70, 71, 72,
-    74, 75,
+    74, 75, 76, 77,
 }
 _SCOPE_OFFSET = 2
 
@@ -616,7 +619,8 @@ def _write_daily_sheet(
         entry = entries_by_fid.get(fac.pk)
         bd = breakdown_from_values(values_from_entry(entry) if entry else {})
         attributed_plus = (attr_map or {}).get(fac.pk, Decimal('0'))
-        total_with_hod = bd['total'] + attributed_plus
+        own_total = bd['total']
+        final_total = own_total + attributed_plus
         fill = FILLS['alt'] if i % 2 == 0 else FILLS['white']
         doj = fac.date_of_joining.strftime('%d-%m-%Y') if fac.date_of_joining else ''
         display_name = (faculty_display_names or {}).get(fac.pk) or fac.full_name
@@ -695,19 +699,23 @@ def _write_daily_sheet(
             72: float(bd['hod_credit']),
             73: lines_summary_text(getattr(entry, 'extra_activity_lines', None) if entry else None),
             74: float(bd.get('extra_activity') or 0),
-            75: float(total_with_hod),
-            76: fac.short_name,
+            75: float(own_total),
+            76: float(attributed_plus),
+            77: float(final_total),
+            78: fac.short_name,
         }
         if with_scope:
             meta = (faculty_scope_meta or {}).get(fac.pk) or ('', '')
             vals = _expand_vals_with_scope(vals, meta[0], meta[1])
+        scope_off = 2 if with_scope else 0
+        final_col = 77 + scope_off
         for c, v in vals.items():
             row_fill = fill
             if with_scope and c in (2, 3):
                 row_fill = SUB_BAND['scope'] if i % 2 else PatternFill('solid', fgColor='FFCFFAFE')
-            # Name / initials / total: bold; credit columns: bold blue
+            # Name / initials / final: bold; credit columns: bold blue
             font = BODY
-            if c in credit_cols or c in (2, 5, 75 + (2 if with_scope else 0)):
+            if c in credit_cols or c in (2, 5, final_col):
                 font = CREDIT_FONT if c in credit_cols else BODY_BOLD
             # Faculty name column is always bold and centered
             name_col = 4 if with_scope else 2
@@ -716,7 +724,7 @@ def _write_daily_sheet(
             cell = _cell(ws, r, c, v, row_fill, font, WRAP)
             if c in credit_cols:
                 cell.number_format = '0.00'
-                if c == (75 + (2 if with_scope else 0)):
+                if c == final_col:
                     cell.fill = FILLS['credit_hi']
                     cell.font = BODY_BOLD
         ws.row_dimensions[r].height = 28
@@ -899,7 +907,9 @@ def _write_compile_sheet(
         week_attr = sum(
             (attr_map_by_date or {}).get((fac.pk, d), Decimal('0')) for d in days
         )
-        total_week = bd['total'] + Decimal(str(week_attr))
+        week_attr = Decimal(str(week_attr))
+        own_total = bd['total']
+        final_week = own_total + week_attr
 
         display_name = (faculty_display_names or {}).get(fac.pk) or fac.full_name
         vals = {
@@ -977,27 +987,30 @@ def _write_compile_sheet(
             72: float(bd['hod_credit']),
             73: lines_summary_text(ea_all),
             74: float(bd.get('extra_activity') or 0),
-            75: float(total_week),
-            76: fac.short_name,
+            75: float(own_total),
+            76: float(week_attr),
+            77: float(final_week),
+            78: fac.short_name,
         }
         if with_scope:
             meta = (faculty_scope_meta or {}).get(fac.pk) or ('', '')
             vals = _expand_vals_with_scope(vals, meta[0], meta[1])
+        scope_off = 2 if with_scope else 0
+        final_col = 77 + scope_off
         for c, v in vals.items():
             row_fill = fill
             if with_scope and c in (2, 3):
                 row_fill = SUB_BAND['scope'] if i % 2 else PatternFill('solid', fgColor='FFCFFAFE')
             font = BODY
-            total_col = 75 + (2 if with_scope else 0)
             name_col = 4 if with_scope else 2
             if c in credit_cols:
                 font = CREDIT_FONT
-            if c in (name_col, 5 + (2 if with_scope else 0), total_col):
+            if c in (name_col, 5 + scope_off, final_col):
                 font = BODY_BOLD
             cell = _cell(ws, r, c, v, row_fill, font, WRAP)
             if c in credit_cols:
                 cell.number_format = '0.00'
-                if c == total_col:
+                if c == final_col:
                     cell.fill = FILLS['credit_hi']
                     cell.font = BODY_BOLD
         ws.row_dimensions[r].height = 30
