@@ -148,12 +148,16 @@
 
     <div class="nt-card sec-follow">
         <div class="nt-head">
-            <span><i class="fas fa-phone me-2"></i>Follow up — less attendance / any other reason</span>
+            <span><i class="fas fa-phone me-2"></i>Less attendance — Follow up / any other reason</span>
             <span class="nt-credit-pill">Credit <span data-cr="followup">{{ bd.followup|creditformat }}</span></span>
         </div>
         <div class="nt-body">
             <p class="nt-rule mb-3">Received calls ÷ 20 · Not received ÷ 100 · SMS ÷ 60.</p>
             <div class="row g-3">
+                <div class="col-md-12">
+                    <label class="form-label nt">Phone call description</label>
+                    <input type="text" name="fu_la_description" class="form-control" value="{{ entry.fu_la_description|default:'' }}" placeholder="Less attendance phone-call notes…">
+                </div>
                 <div class="col-md-3">
                     <label class="form-label nt">Less attendance · received calls</label>
                     <input type="number" min="0" name="fu_la_received" class="form-control nt-in" value="{{ entry.fu_la_received|default:0 }}">
@@ -180,7 +184,7 @@
 
     <div class="nt-card sec-follow">
         <div class="nt-head">
-            <span><i class="fas fa-phone-volume me-2"></i>Follow up — Poor result / any other reason</span>
+            <span><i class="fas fa-phone-volume me-2"></i>Exam related Follow up — Poor result / any other reason</span>
             <span class="nt-credit-pill">Credit <span data-cr="followup_pr">{{ bd.followup_pr|creditformat }}</span></span>
         </div>
         <div class="nt-body">

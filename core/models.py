@@ -2690,6 +2690,11 @@ class NonTeachingDrEntry(models.Model):
         help_text='Personal discussion in institute — enter credit directly.',
     )
 
+    fu_la_description = models.TextField(
+        blank=True,
+        default='',
+        help_text='Phone call description for less-attendance / any other reason follow-up.',
+    )
     fu_la_received = models.PositiveIntegerField(default=0)
     fu_la_not_received = models.PositiveIntegerField(default=0)
     fu_other_received = models.PositiveIntegerField(default=0)

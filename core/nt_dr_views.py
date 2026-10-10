@@ -92,6 +92,7 @@ FACULTY_TEXT_FIELDS = (
     'pi_student_names',
     'pi_contacts',
     'home_visit_details',
+    'fu_la_description',
     'fu_pr_description',
     'ewh_description',
     'aoa_defined_desc',
@@ -736,9 +737,10 @@ def _detail_sections_for_row(
     )
 
     add_section(
-        'Follow up (less attendance / any other / SMS)',
+        'Less attendance — Follow up / any other reason',
         bd.get('followup'),
         [
+            ('Phone call description', get('fu_la_description'), ''),
             ('Less attendance · received calls', get('fu_la_received', 0), ''),
             ('Less attendance · not received / switch-off', get('fu_la_not_received', 0), ''),
             ('Any other reason · received', get('fu_other_received', 0), ''),
@@ -749,7 +751,7 @@ def _detail_sections_for_row(
     )
 
     add_section(
-        'Follow up (Poor result / any other reason)',
+        'Exam related Follow up — Poor result / any other reason',
         bd.get('followup_pr'),
         [
             ('Phone call description (Poor result)', get('fu_pr_description'), ''),
