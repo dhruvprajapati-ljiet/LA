@@ -249,13 +249,26 @@ def _effective_day_set_for_batch(batch, date):
     return {s.day for s in slots if s.day}
 
 
-def get_faculty_subject_for_slot(date, batch, time_slot):
-    """Return (faculty, subject) for this date/batch/slot; ExtraLecture > LectureMerge(guest->host mapping) > LectureAdjustment > ScheduleSlot."""
+def get_faculty_subject_for_slot(date, batch, time_slot, _seen=None):
+    """Return (faculty, subject) for this date/batch/slot; ExtraLecture > LectureMerge(guest->host mapping) > LectureAdjustment > ScheduleSlot.
+
+    ``_seen`` tracks (batch_id, normalized_slot) to break circular LectureMerge chains
+    (A→B→A) that otherwise cause RecursionError and hang faculty attendance.
+    """
     from datetime import date as date_type
+    if not batch:
+        return None, None
     if not isinstance(date, date_type):
         date = date
     weekday = date.strftime('%A')
     ts = (time_slot or '').strip()
+    seen = _seen if _seen is not None else set()
+    key = (batch.pk, ts or (time_slot or '').strip())
+    if key in seen:
+        return None, None
+    if len(seen) > 12:
+        return None, None
+    seen.add(key)
     extra = ExtraLecture.objects.filter(
         date=date, batch=batch, time_slot=time_slot
     ).select_related('faculty', 'subject').first()
@@ -277,7 +290,14 @@ def get_faculty_subject_for_slot(date, batch, time_slot):
             .first()
         )
     if lm:
-        hf, _hs = get_faculty_subject_for_slot(date, lm.host_batch, lm.host_time_slot)
+        host_ts = (lm.host_time_slot or '').strip()
+        host_key = (lm.host_batch_id, host_ts)
+        # Same slot merged into itself, or cycle already visited → stop.
+        if host_key in seen or (
+            lm.host_batch_id == batch.pk and host_ts == key[1]
+        ):
+            return None, None
+        hf, _hs = get_faculty_subject_for_slot(date, lm.host_batch, lm.host_time_slot, seen)
         if hf:
             return hf, _hs
         return None, None
@@ -6145,19 +6165,28 @@ def _dr_pick_attendance_prefetch(pref, batch_id, ts, fac_eq):
     return pref['att_any'].get((batch_id, ts))
 
 
-def _dr_get_faculty_subject_slot_prefetch(date, batch, time_slot, pref, depth=0):
-    """Resolve faculty/subject like get_faculty_subject_for_slot using prefetch maps (ORMD fallback)."""
-    if depth > 12:
-        return get_faculty_subject_for_slot(date, batch, time_slot)
+def _dr_get_faculty_subject_slot_prefetch(date, batch, time_slot, pref, depth=0, _seen=None):
+    """Resolve faculty/subject like get_faculty_subject_for_slot using prefetch maps (ORM fallback)."""
+    if not batch or depth > 12:
+        return None, None
     ts = _dr_norm_slot_ts(time_slot)
     k = (batch.id, ts)
+    seen = _seen if _seen is not None else set()
+    if k in seen:
+        return None, None
+    seen.add(k)
     if k in pref['extra_by_batch_ts']:
         ex = pref['extra_by_batch_ts'][k]
         return ex.faculty, ex.subject
     lm = pref['lm_guest'].get(k)
     if lm:
         host_ts = _dr_norm_slot_ts(lm.host_time_slot)
-        hf, _hs = _dr_get_faculty_subject_slot_prefetch(date, lm.host_batch, host_ts, pref, depth + 1)
+        host_key = (lm.host_batch_id, host_ts)
+        if host_key in seen:
+            return None, None
+        hf, _hs = _dr_get_faculty_subject_slot_prefetch(
+            date, lm.host_batch, host_ts, pref, depth + 1, seen
+        )
         if hf:
             return hf, lm.guest_original_subject
         return None, None
@@ -6167,7 +6196,7 @@ def _dr_get_faculty_subject_slot_prefetch(date, batch, time_slot, pref, depth=0)
     sl = pref['slot_by_batch_ts'].get(k)
     if sl:
         return sl.faculty, sl.subject
-    return get_faculty_subject_for_slot(date, batch, time_slot)
+    return get_faculty_subject_for_slot(date, batch, time_slot, seen)
 
 
 def _dr_collect_rows_for_date(dept, d):
@@ -14117,24 +14146,32 @@ def faculty_attendance_entry(request):
                         break
             else:
                 out.append(d)
-        for lm in LectureMerge.objects.filter(guest_batch__department=dept).select_related('host_batch'):
-            hf, _ = get_faculty_subject_for_slot(lm.date, lm.host_batch, lm.host_time_slot)
-            if not hf:
-                continue
-            if not set(portal_faculty_ids) & set(faculty_ids_equivalent_for_portal(hf)):
-                continue
+        # Only merges inside teaching-period windows (avoids scanning entire history).
+        merge_qs = LectureMerge.objects.filter(guest_batch__department=dept).select_related(
+            'host_batch'
+        )
+        tp_ranges = []
+        for i in range(1, 5):
+            start = getattr(tp, f't{i}_start', None)
+            end = getattr(tp, f't{i}_end', None)
+            if start and end:
+                tp_ranges.append((start, end))
+        if tp_ranges:
+            merge_q = Q()
+            for start, end in tp_ranges:
+                merge_q |= Q(date__gte=start, date__lte=end)
+            merge_qs = merge_qs.filter(merge_q)
+        portal_faculty_id_set = set(portal_faculty_ids)
+        for lm in merge_qs:
             d = lm.date
             if d in holidays:
                 continue
-            if tp:
-                for i in range(1, 5):
-                    start = getattr(tp, f't{i}_start', None)
-                    end = getattr(tp, f't{i}_end', None)
-                    if start and end and start <= d <= end:
-                        out.append(d)
-                        break
-            else:
-                out.append(d)
+            hf, _ = get_faculty_subject_for_slot(lm.date, lm.host_batch, lm.host_time_slot)
+            if not hf:
+                continue
+            if not (portal_faculty_id_set & set(faculty_ids_equivalent_for_portal(hf))):
+                continue
+            out.append(d)
         return sorted(set(out))
 
     available_dates = dates_for_faculty()
