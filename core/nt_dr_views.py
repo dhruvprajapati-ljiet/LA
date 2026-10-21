@@ -589,7 +589,10 @@ def _attribution_source_rows_for_faculty_ids(sources_map: dict[int, list], twin_
 def build_faculty_cumulative_credit_history(fac, dept, period: NonTeachingDrPeriod, today) -> dict:
     """
     Cumulative NT credit from period start through today (inclusive), with per-date breakdown.
-    Only dates with total credit > 0 are included in credit_days.
+
+    Includes every day with faculty work, HOD adjustments (including minus), or HOD-name
+    attributed plus — even when the day net is zero or negative — so HOD deductions
+    always reduce the running total shown on the faculty NT DR page.
     """
     empty = {
         'cumulative_total': Decimal('0'),
@@ -617,20 +620,24 @@ def build_faculty_cumulative_credit_history(fac, dept, period: NonTeachingDrPeri
         ).select_related('attributed_hod')
     }
     attr_by_date = _hod_attribution_for_faculty_by_date(fac, dept, period, start, end)
-    all_dates = set(entries_by_date.keys()) | {d for d, v in attr_by_date.items() if v > 0}
+    all_dates = set(entries_by_date.keys()) | {d for d, v in attr_by_date.items() if v}
 
     credit_days: list[dict] = []
     cum_total = cum_fac = cum_hod = Decimal('0')
+    zero = Decimal('0')
     for d in sorted(all_dates, reverse=True):
         entry = entries_by_date.get(d)
         bd = breakdown_from_values(values_from_entry(entry) if entry else {})
-        plus = attr_by_date.get(d, Decimal('0'))
-        total = bd['total'] + plus
-        if total <= 0:
+        plus = attr_by_date.get(d, zero) or zero
+        fac_part = bd.get('faculty_credit', zero) or zero
+        hod_part = (bd.get('hod_credit', zero) or zero) + plus
+        total = (bd.get('total', zero) or zero) + plus
+        # Skip completely empty days only (no faculty, no HOD net, no attributed plus).
+        if fac_part == zero and hod_part == zero and total == zero:
             continue
         cum_total += total
-        cum_fac += bd.get('faculty_credit', Decimal('0'))
-        cum_hod += bd.get('hod_credit', Decimal('0')) + plus
+        cum_fac += fac_part
+        cum_hod += hod_part
         credit_days.append(
             {
                 'date': d,
@@ -980,6 +987,16 @@ def faculty_nt_dr_entry(request):
 
     bd = breakdown_from_values(values_from_entry(entry) if entry else {})
     cumulative = build_faculty_cumulative_credit_history(fac, dept, period, today)
+    day_hod_plus = Decimal('0')
+    if selected and in_range:
+        day_hod_plus = (
+            _hod_attribution_for_faculty_by_date(fac, dept, period, selected, selected).get(
+                selected, Decimal('0')
+            )
+            or Decimal('0')
+        )
+    day_total = (bd.get('total') or Decimal('0')) + day_hod_plus
+    day_hod_part = (bd.get('hod_credit') or Decimal('0')) + day_hod_plus
     return render(
         request,
         'core/nt_dr/faculty_entry.html',
@@ -994,6 +1011,9 @@ def faculty_nt_dr_entry(request):
             'lock_label': lock_label(period),
             'entry': entry,
             'bd': bd,
+            'day_hod_plus': day_hod_plus,
+            'day_hod_part': day_hod_part,
+            'day_total': day_total,
             'cumulative': cumulative,
             'rules': RULES,
             'extra_activity_catalog': catalog_for_json(),

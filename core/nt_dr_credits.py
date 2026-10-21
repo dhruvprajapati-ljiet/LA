@@ -92,7 +92,13 @@ def eos_daily_absent_report_credit(days) -> Decimal:
 
 
 HOD_MINUS_FIELDS = frozenset(
-    {'hod_error_credit', 'hod_delay_credit', 'hod_comment_credit', 'hod_other_minus'}
+    {
+        'hod_leave_credit',
+        'hod_error_credit',
+        'hod_delay_credit',
+        'hod_comment_credit',
+        'hod_other_minus',
+    }
 )
 HOD_PLUS_FIELDS = frozenset({'hod_extra_credit', 'hod_other_plus'})
 
@@ -104,7 +110,7 @@ def hod_field_credit(name: str, val) -> Decimal:
         return -abs(v) if v != 0 else D('0')
     if name in HOD_PLUS_FIELDS:
         return abs(v) if v != 0 else D('0')
-    return v  # leave — signed as entered
+    return v
 
 
 def normalize_hod_credits_on_entry(entry) -> None:
@@ -302,9 +308,8 @@ def hod_attributed_minus(data: dict[str, Any]) -> Decimal:
 
 
 def hod_attributed_plus(data: dict[str, Any]) -> Decimal:
-    """Sum of plus credits from HOD section (extra / other plus / positive leave)."""
-    plus = _d(data.get('hod_extra_credit')) + _d(data.get('hod_other_plus'))
-    leave = _d(data.get('hod_leave_credit'))
-    if leave > 0:
-        plus += leave
-    return _q(plus)
+    """Sum of plus credits from HOD section (extra / other plus). Leave is always a minus."""
+    return _q(
+        hod_field_credit('hod_extra_credit', data.get('hod_extra_credit'))
+        + hod_field_credit('hod_other_plus', data.get('hod_other_plus'))
+    )

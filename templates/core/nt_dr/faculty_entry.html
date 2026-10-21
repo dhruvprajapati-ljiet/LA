@@ -63,11 +63,12 @@
 <div class="nt-total-banner nt-day-banner">
     <div>
         <div class="small text-uppercase fw-semibold" style="letter-spacing:.08em;opacity:.8;">This date · {{ selected_date|date:"d M Y" }}</div>
-        <div class="val"><span id="totalNt">{{ bd.total|creditformat }}</span> <span style="font-size:1rem;opacity:.85;">cr</span></div>
+        <div class="val"><span id="totalNt">{{ day_total|creditformat }}</span> <span style="font-size:1rem;opacity:.85;">cr</span></div>
     </div>
     <div class="small">
         Faculty part <strong id="facNt">{{ bd.faculty_credit|creditformat }}</strong>
-        · HOD part <strong id="hodNt">{{ bd.hod_credit|creditformat }}</strong>
+        · HOD part <strong id="hodNt">{{ day_hod_part|creditformat }}</strong>
+        {% if day_hod_plus %} · HOD name +<strong>{{ day_hod_plus|creditformat }}</strong>{% endif %}
     </div>
 </div>
 
@@ -292,8 +293,8 @@
             <span class="nt-credit-pill">Net <span data-cr="hod">{{ bd.hod_credit|creditformat }}</span></span>
         </div>
         <div class="nt-body">
-            <p class="small text-muted mb-3" style="font-size:.85rem;">This section is filled by your HOD and is read-only here.</p>
-            {% if not entry or not entry.hod_on_leave and not entry.hod_error_desc and not entry.hod_delay_desc and not entry.hod_comment_desc and not entry.hod_extra_desc and not entry.hod_other_hod_initials %}
+            <p class="small text-muted mb-3" style="font-size:.85rem;">This section is filled by your HOD and is read-only here. Minus credits reduce your day total and cumulative total.</p>
+            {% if not entry or not entry.hod_on_leave and not entry.hod_leave_count and not entry.hod_leave_taken and not entry.hod_leave_credit and not entry.hod_error_desc and not entry.hod_error_credit and not entry.hod_delay_desc and not entry.hod_delay_days and not entry.hod_delay_credit and not entry.hod_comment_desc and not entry.hod_comment_credit and not entry.hod_extra_desc and not entry.hod_extra_credit and not entry.hod_other_hod_initials and not entry.hod_other_minus and not entry.hod_other_plus %}
             <div class="text-muted small py-2"><i class="fas fa-clock me-1"></i>No HOD entries yet for this date.</div>
             {% else %}
             <div class="row g-3">
@@ -401,9 +402,11 @@
     var onceSem=round(bos+eos);
     var extraAct=(window.ntDrExtraActivityTotal ? window.ntDrExtraActivityTotal() : 0);
     var fac=round(load+home+ptm+follow+followPr+sif+ewh+aoa+onceSem+extraAct);
-    var hod={{ bd.hod_credit|default:0 }};
+    var hodNet={{ bd.hod_credit|default:0 }};
+    var hodPlus={{ day_hod_plus|default:0 }};
+    var hod=round(hodNet+hodPlus);
     var total=round(fac+hod);
-    set('load',load); set('parent',round(home+ptm)); set('followup',follow); set('followup_pr',followPr); set('sif',sif); set('ewh',ewh); set('aoa',aoa); set('once_sem',onceSem); set('extra_activity',extraAct); set('hod',hod);
+    set('load',load); set('parent',round(home+ptm)); set('followup',follow); set('followup_pr',followPr); set('sif',sif); set('ewh',ewh); set('aoa',aoa); set('once_sem',onceSem); set('extra_activity',extraAct); set('hod',hodNet);
     var t=document.getElementById('totalNt'); if(t) t.textContent=total.toFixed(4);
     var f=document.getElementById('facNt'); if(f) f.textContent=fac.toFixed(4);
     var h=document.getElementById('hodNt'); if(h) h.textContent=hod.toFixed(4);

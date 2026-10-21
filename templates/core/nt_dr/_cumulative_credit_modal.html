@@ -31,7 +31,7 @@
                 </div>
                 {% if cumulative.credit_days %}
                 <div class="px-3 pb-3">
-                    <p class="small text-muted mb-2">Only dates with earned credit are listed. Tap a date for full details.</p>
+                    <p class="small text-muted mb-2">Dates with faculty credit and/or HOD adjustments (including minus) are listed. Tap a date for full details.</p>
                     {% for day in cumulative.credit_days %}
                     <article class="nt-an-day mb-2">
                         <button type="button" class="nt-an-day-btn nt-cum-day-btn" aria-expanded="false">
@@ -48,7 +48,7 @@
                                 {% if day.bd.aoa %}<span class="nt-chip nt-chip-aoa is-on">Other <b>{{ day.bd.aoa|creditformat }}</b></span>{% endif %}
                                 {% if day.bd.once_sem %}<span class="nt-chip nt-chip-once-sem is-on">Once in sem. <b>{{ day.bd.once_sem|creditformat }}</b></span>{% endif %}
                                 {% if day.bd.extra_activity %}<span class="nt-chip nt-chip-extra-act is-on">Extra act. <b>{{ day.bd.extra_activity|creditformat }}</b></span>{% endif %}
-                                {% if day.bd.hod_credit %}<span class="nt-chip nt-chip-hod is-on">HOD <b>{{ day.bd.hod_credit|creditformat }}</b></span>{% endif %}
+                                {% if day.bd.hod_credit != 0 %}<span class="nt-chip nt-chip-hod is-on">HOD <b>{{ day.bd.hod_credit|creditformat }}</b></span>{% endif %}
                                 {% if day.hod_attributed_plus %}<span class="nt-chip nt-chip-plus is-on">HOD +{{ day.hod_attributed_plus|creditformat }}</span>{% endif %}
                             </span>
                             <span class="nt-fac-total">
