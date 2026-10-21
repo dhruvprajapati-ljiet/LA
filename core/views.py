@@ -249,11 +249,11 @@ def _effective_day_set_for_batch(batch, date):
     return {s.day for s in slots if s.day}
 
 
-def get_faculty_subject_for_slot(date, batch, time_slot, _seen=None):
+def get_faculty_subject_for_slot(date, batch, time_slot, _seen=None, _memo=None):
     """Return (faculty, subject) for this date/batch/slot; ExtraLecture > LectureMerge(guest->host mapping) > LectureAdjustment > ScheduleSlot.
 
-    ``_seen`` tracks (batch_id, normalized_slot) to break circular LectureMerge chains
-    (A→B→A) that otherwise cause RecursionError and hang faculty attendance.
+    ``_seen`` breaks circular LectureMerge chains (A→B→A) that caused RecursionError.
+    ``_memo`` caches results within one request to avoid repeated DB hits.
     """
     from datetime import date as date_type
     if not batch:
@@ -262,66 +262,78 @@ def get_faculty_subject_for_slot(date, batch, time_slot, _seen=None):
         date = date
     weekday = date.strftime('%A')
     ts = (time_slot or '').strip()
+    memo_key = (date, batch.pk, ts)
+    if _memo is not None and memo_key in _memo:
+        return _memo[memo_key]
     seen = _seen if _seen is not None else set()
-    key = (batch.pk, ts or (time_slot or '').strip())
-    if key in seen:
-        return None, None
-    if len(seen) > 12:
+    key = (batch.pk, ts)
+    if key in seen or len(seen) > 12:
         return None, None
     seen.add(key)
-    extra = ExtraLecture.objects.filter(
-        date=date, batch=batch, time_slot=time_slot
-    ).select_related('faculty', 'subject').first()
-    if not extra and ts != (time_slot or ''):
+
+    def _store(result):
+        if _memo is not None:
+            _memo[memo_key] = result
+        return result
+
+    try:
         extra = ExtraLecture.objects.filter(
-            date=date, batch=batch, time_slot=ts
+            date=date, batch=batch, time_slot=time_slot
         ).select_related('faculty', 'subject').first()
-    if extra:
-        return extra.faculty, extra.subject
-    lm = (
-        LectureMerge.objects.filter(date=date, guest_batch=batch, guest_time_slot=ts)
-        .select_related('guest_original_subject', 'host_batch')
-        .first()
-    )
-    if not lm and ts:
+        if not extra and ts != (time_slot or ''):
+            extra = ExtraLecture.objects.filter(
+                date=date, batch=batch, time_slot=ts
+            ).select_related('faculty', 'subject').first()
+        if extra:
+            return _store((extra.faculty, extra.subject))
         lm = (
-            LectureMerge.objects.filter(date=date, guest_batch=batch, guest_time_slot=time_slot)
+            LectureMerge.objects.filter(date=date, guest_batch=batch, guest_time_slot=ts)
             .select_related('guest_original_subject', 'host_batch')
             .first()
         )
-    if lm:
-        host_ts = (lm.host_time_slot or '').strip()
-        host_key = (lm.host_batch_id, host_ts)
-        # Same slot merged into itself, or cycle already visited → stop.
-        if host_key in seen or (
-            lm.host_batch_id == batch.pk and host_ts == key[1]
-        ):
-            return None, None
-        hf, _hs = get_faculty_subject_for_slot(date, lm.host_batch, lm.host_time_slot, seen)
-        if hf:
-            return hf, _hs
-        return None, None
-    adj = LectureAdjustment.objects.filter(
-        date=date, batch=batch, time_slot=time_slot
-    ).select_related('new_faculty', 'new_subject').first()
-    if not adj and ts:
+        if not lm and ts:
+            lm = (
+                LectureMerge.objects.filter(date=date, guest_batch=batch, guest_time_slot=time_slot)
+                .select_related('guest_original_subject', 'host_batch')
+                .first()
+            )
+        if lm:
+            host_ts = (lm.host_time_slot or '').strip()
+            host_key = (lm.host_batch_id, host_ts)
+            # Same slot merged into itself, or cycle already visited → stop.
+            if host_key in seen or (
+                lm.host_batch_id == batch.pk and host_ts == key[1]
+            ):
+                return _store((None, None))
+            hf, _hs = get_faculty_subject_for_slot(
+                date, lm.host_batch, lm.host_time_slot, seen, _memo
+            )
+            if hf:
+                return _store((hf, _hs))
+            return _store((None, None))
         adj = LectureAdjustment.objects.filter(
-            date=date, batch=batch, time_slot=ts
+            date=date, batch=batch, time_slot=time_slot
         ).select_related('new_faculty', 'new_subject').first()
-    if adj:
-        return adj.new_faculty, adj.new_subject
-    slot = ScheduleSlot.objects.filter(
-        batch=batch, day=weekday, time_slot=time_slot,
-        effective_from__lte=date
-    ).select_related('faculty', 'subject').order_by('-effective_from').first()
-    if not slot and ts:
+        if not adj and ts:
+            adj = LectureAdjustment.objects.filter(
+                date=date, batch=batch, time_slot=ts
+            ).select_related('new_faculty', 'new_subject').first()
+        if adj:
+            return _store((adj.new_faculty, adj.new_subject))
         slot = ScheduleSlot.objects.filter(
-            batch=batch, day=weekday, time_slot=ts,
+            batch=batch, day=weekday, time_slot=time_slot,
             effective_from__lte=date
         ).select_related('faculty', 'subject').order_by('-effective_from').first()
-    if slot:
-        return slot.faculty, slot.subject
-    return None, None
+        if not slot and ts:
+            slot = ScheduleSlot.objects.filter(
+                batch=batch, day=weekday, time_slot=ts,
+                effective_from__lte=date
+            ).select_related('faculty', 'subject').order_by('-effective_from').first()
+        if slot:
+            return _store((slot.faculty, slot.subject))
+        return _store((None, None))
+    except RecursionError:
+        return _store((None, None))
 
 
 def _is_extra_lecture_slot(dept, d, batch, time_slot):
@@ -14162,16 +14174,26 @@ def faculty_attendance_entry(request):
                 merge_q |= Q(date__gte=start, date__lte=end)
             merge_qs = merge_qs.filter(merge_q)
         portal_faculty_id_set = set(portal_faculty_ids)
-        for lm in merge_qs:
+        # Resolve each unique host slot once (many guests often share one host).
+        resolve_memo = {}
+        host_faculty_ok = {}
+        for lm in merge_qs.iterator(chunk_size=250):
             d = lm.date
             if d in holidays:
                 continue
-            hf, _ = get_faculty_subject_for_slot(lm.date, lm.host_batch, lm.host_time_slot)
-            if not hf:
-                continue
-            if not (portal_faculty_id_set & set(faculty_ids_equivalent_for_portal(hf))):
-                continue
-            out.append(d)
+            host_key = (d, lm.host_batch_id, (lm.host_time_slot or '').strip())
+            if host_key not in host_faculty_ok:
+                hf, _ = get_faculty_subject_for_slot(
+                    lm.date, lm.host_batch, lm.host_time_slot, _memo=resolve_memo
+                )
+                if not hf:
+                    host_faculty_ok[host_key] = False
+                else:
+                    host_faculty_ok[host_key] = bool(
+                        portal_faculty_id_set & set(faculty_ids_equivalent_for_portal(hf))
+                    )
+            if host_faculty_ok[host_key]:
+                out.append(d)
         return sorted(set(out))
 
     available_dates = dates_for_faculty()
