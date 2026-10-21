@@ -35,15 +35,19 @@ def _views():
 
 def _sif_row_has_call_data(payload: dict, row_num: int) -> bool:
     """True if the row has real call/attendance data (Sem alone does not count as filled)."""
+    from core.sif_template import sif_cell_value_is_blank
+
     for c in (3, 4, 5, 6, 7, 8, 9, 10):
-        if str(payload.get(f'R{row_num}C{c}') or '').strip():
+        if not sif_cell_value_is_blank(payload.get(f'R{row_num}C{c}')):
             return True
     return False
 
 
 def _sif_row_week_num(payload: dict, row_num: int) -> int | None:
+    from core.sif_template import sif_cell_value_is_blank
+
     raw = str(payload.get(f'R{row_num}C6') or '').strip()
-    if not raw:
+    if sif_cell_value_is_blank(raw):
         return None
     try:
         return int(float(raw))

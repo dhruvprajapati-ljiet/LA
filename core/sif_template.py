@@ -87,6 +87,19 @@ def _template_cell_treats_as_empty_for_editable(txt: str) -> bool:
     return t in ('-', '–', '—', '―')
 
 
+def sif_cell_value_is_blank(value) -> bool:
+    """True for empty / dash placeholders (not real user data)."""
+    return _template_cell_treats_as_empty_for_editable('' if value is None else str(value))
+
+
+def sif_normalize_posted_field_raw(raw: str) -> str:
+    """Strip POST values; treat dash-only placeholders as empty so they are not saved."""
+    s = (raw or '').strip()
+    if sif_cell_value_is_blank(s):
+        return ''
+    return s
+
+
 def format_sif_payload_value_for_display(value) -> str:
     """
     Format JSON-stored field strings for HTML/PDF view: ISO datetimes, Excel bool strings,
@@ -99,7 +112,7 @@ def format_sif_payload_value_for_display(value) -> str:
     if not isinstance(value, str):
         value = str(value)
     s = value.strip()
-    if not s:
+    if not s or sif_cell_value_is_blank(s):
         return ''
     low = s.lower()
     if low in ('true', 'false'):
@@ -1619,7 +1632,7 @@ def _sif_phone_data_row_has_values(row: dict) -> bool:
     for c in row.get('cells') or []:
         if c.get('skip'):
             continue
-        if c.get('editable') and (c.get('value') or '').strip():
+        if c.get('editable') and not sif_cell_value_is_blank(c.get('value')):
             return True
     return False
 

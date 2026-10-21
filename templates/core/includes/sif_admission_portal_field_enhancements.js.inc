@@ -702,6 +702,17 @@
     });
     var fillEmptyOptionalFieldsWithDash = function (f) {
         if (!f) { return; }
+        // Phone-call sheets (less attendance / poor result / other): leave blank rows empty.
+        // Auto "-" made every row look filled and blocked Risk → SIF phone-log sync.
+        var sectionKeyEl = f.querySelector('input[name="section_key"]');
+        var sectionKey = sectionKeyEl ? String(sectionKeyEl.value || '') : '';
+        if (
+            sectionKey.indexOf('_sif_merge_phone_') === 0 ||
+            sectionKey.indexOf('phone_call') !== -1 ||
+            document.querySelector('.sif-phone-less-page, .sif-phone-poor-page, .sif-phone-other-page')
+        ) {
+            return;
+        }
         var reqSet = {};
         var rkEl = document.getElementById('admission-sif-required-keys');
         if (rkEl && rkEl.textContent) {

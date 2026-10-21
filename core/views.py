@@ -23204,9 +23204,13 @@ def _sif_student_detail_workspace(
                 sec = sec_by_key[sk]
                 editable = sec.get('editable_keys') or []
                 label_map_grp = sif_template.sif_section_editable_label_map(sec)
+                # Only persist cells the user actually filled — leave other rows blank
+                # (do not write "-" placeholders; those block phone-log sync free slots).
                 out = {}
                 for ek in editable:
-                    raw = (request.POST.get(f'field_{sk}|{ek}') or '').strip()
+                    raw = sif_template.sif_normalize_posted_field_raw(
+                        request.POST.get(f'field_{sk}|{ek}') or ''
+                    )
                     if raw:
                         out[ek] = sif_template.sif_normalize_field_value_for_save(
                             label_map_grp.get(ek, ''), raw
@@ -23330,19 +23334,22 @@ def _sif_student_detail_workspace(
             )
         out = {}
         for key in selected_section.get('editable_keys', []):
-            raw = (request.POST.get(f'field_{key}') or '').strip()
+            raw = sif_template.sif_normalize_posted_field_raw(
+                request.POST.get(f'field_{key}') or ''
+            )
             if raw:
                 out[key] = sif_template.sif_normalize_field_value_for_save(
                     label_map_save.get(key, ''), raw
                 )
             elif key not in required_keys_save:
-                out[key] = '-'
+                # Keep unused cells blank (not "-") so phone/call sheets stay free for sync.
+                out[key] = ''
         field_error_map_save: dict[str, str] = {}
         val_errs = sif_template.sif_validate_payload_for_section(selected_section, out)
         rules = sif_template.sif_section_validation_rules(selected_section)
         for key, rule in rules.items():
             raw_val = (out.get(key) or '').strip()
-            if not raw_val or raw_val == '-':
+            if sif_template.sif_cell_value_is_blank(raw_val):
                 continue
             if rule.get('type') == 'digits':
                 need = int(rule.get('count') or 0)
@@ -23539,7 +23546,11 @@ def _sif_student_detail_workspace(
                 if not c.get('skip') and c.get('editable')
             }
             total_editable_keys = len(vis_keys)
-            filled_key_count = sum(1 for k in vis_keys if (payload.get(k) or '').strip())
+            filled_key_count = sum(
+                1
+                for k in vis_keys
+                if not sif_template.sif_cell_value_is_blank(payload.get(k))
+            )
         sif_layout_preset = sif_template.sif_section_field_layout_preset(selected_key)
         # Sheets 28–46 + 50: Project Seminar / Internship / Placement / MOOC /
         # Apology / Assurance / Hostel / Higher-Edu — print as full-page
