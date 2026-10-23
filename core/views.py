@@ -13673,7 +13673,27 @@ def particular_days_attendance_excel(request):
         messages.error(request, 'End date must be on or after the start date.')
         return redirect('core:particular_days_attendance')
 
-    dates = _particular_days_date_range(start_date, end_date)
+    # Only count lectures on term-phase teaching days (T1–T4), not every calendar day
+    # in the selected range (weekends / non-phase days inflated "Lectures Held").
+    calendar_dates = _particular_days_date_range(start_date, end_date)
+    tp = TermPhase.objects.filter(department=dept).first()
+    phase_dates = set(_valid_dates(dept, tp)) if tp else set()
+    if not phase_dates:
+        messages.error(
+            request,
+            'No term-phase teaching dates are configured for this department. '
+            'Set T1–T4 dates under Term Phases first.',
+        )
+        return redirect('core:particular_days_attendance')
+    dates = [d for d in calendar_dates if d in phase_dates]
+    if not dates:
+        messages.error(
+            request,
+            'No term-phase teaching days fall inside the selected date range. '
+            'Adjust the range or check Term Phases / holidays.',
+        )
+        return redirect('core:particular_days_attendance')
+
     batches = list(Batch.objects.filter(department=dept).order_by('name'))
     if not batches:
         messages.error(request, 'No batches in this department.')
@@ -13717,7 +13737,8 @@ def particular_days_attendance_excel(request):
     dept_label = dept.name or 'Dept'
     range_label = (
         f'Particular days attendance · {start_date.strftime("%d-%m-%Y")} to '
-        f'{end_date.strftime("%d-%m-%Y")}'
+        f'{end_date.strftime("%d-%m-%Y")} · term-phase teaching days only '
+        f'({len(dates)} day(s))'
     )
 
     wb = Workbook()

@@ -7,6 +7,8 @@
         <p class="page-subtitle mb-0">
             Choose a <strong>start date</strong> and <strong>end date</strong>, then download Excel with
             lectures held, attended, and attendance % for that range.
+            <strong>Lectures Held</strong> counts only scheduled lectures on
+            <strong>term-phase teaching days</strong> (T1–T4, excluding holidays) inside the range.
             One sheet per batch, plus a final <strong>Combined</strong> sheet. Students with
             <strong>100%</strong> are highlighted in green.
         </p>
@@ -39,7 +41,8 @@
 </div>
 <p class="text-secondary small" style="max-width: 560px;">
     Excel columns: Roll No, Name, Batch, Enrollment, Mentor, Lectures Held, Lectures Attended, Attendance %.
-    Held = scheduled lectures in the date range; Attended = marked present for those lectures.
+    Held = scheduled lectures on term-phase teaching days in the date range (not weekends / non-phase days);
+    Attended = marked present for those lectures.
 </p>
 <script>
 (function () {
