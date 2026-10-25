@@ -167,15 +167,18 @@ def get_all_holiday_dates(dept):
     )
 
 
-def get_cancelled_lectures_set(dept):
-    """Return set of (date, batch_id, time_slot) for cancelled lectures in this department."""
+def get_cancelled_lectures_set(dept, date=None):
+    """Return set of (date, batch_id, time_slot) for cancelled lectures in this department.
+
+    Pass ``date`` to load only that day (faculty Mark Attendance) instead of all history.
+    """
     if not dept:
         return set()
     try:
-        return set(
-            LectureCancellation.objects.filter(batch__department=dept)
-            .values_list('date', 'batch_id', 'time_slot')
-        )
+        qs = LectureCancellation.objects.filter(batch__department=dept)
+        if date is not None:
+            qs = qs.filter(date=date)
+        return set(qs.values_list('date', 'batch_id', 'time_slot'))
     except OperationalError:
         return set()  # Table may not exist if migrations not run yet
 
@@ -433,6 +436,7 @@ def _hydrate_attendance_slots_students(
     attendance_updated_at,
     *,
     admin_flat_reasons=False,
+    resolve_memo=None,
 ):
     """Populate batch_students_sorted, per-slot student rows, and counts (supports multi-batch extra slots)."""
     batch_ids_for_students = set()
@@ -445,18 +449,21 @@ def _hydrate_attendance_slots_students(
     id_to_name = dict(
         Batch.objects.filter(department=dept, pk__in=batch_ids_for_students).values_list('id', 'name')
     )
+    # One query for all students in these batches (avoids N student_set.all() hits).
+    students_by_bid = defaultdict(list)
+    if batch_ids_for_students:
+        for s in Student.objects.filter(batch_id__in=batch_ids_for_students).only(
+            'id', 'roll_no', 'name', 'batch_id', 'enrollment_no'
+        ):
+            students_by_bid[s.batch_id].append(s)
     batch_students_sorted = {}
     for bid in batch_ids_for_students:
-        bobj = next((b for b in slots_by_batch.keys() if b.id == bid), None)
-        if not bobj:
-            bobj = Batch.objects.filter(pk=bid, department=dept).first()
-        if not bobj:
-            continue
-        sorted_students = sorted(bobj.student_set.all(), key=_roll_sort_key)
-        batch_students_sorted[bid] = sorted_students
+        batch_students_sorted[bid] = sorted(students_by_bid.get(bid, []), key=_roll_sort_key)
     for batch in slots_by_batch:
         if batch.id in batch_students_sorted:
             batch.students_sorted = batch_students_sorted[batch.id]
+    if resolve_memo is None:
+        resolve_memo = {}
     for batch, slots in slots_by_batch.items():
         for slot in slots:
             linked = getattr(slot, 'extra_linked_batch_ids', None) or []
@@ -494,7 +501,9 @@ def _hydrate_attendance_slots_students(
             else:
                 slot.last_updated = attendance_updated_at.get((batch.id, slot.time_slot))
             if selected_date:
-                fac, subj = get_faculty_subject_for_slot(selected_date, batch, slot.time_slot)
+                fac, subj = get_faculty_subject_for_slot(
+                    selected_date, batch, slot.time_slot, _memo=resolve_memo
+                )
                 subj_name = ''
                 if subj is not None:
                     subj_name = subj.name or ''
@@ -14125,6 +14134,8 @@ def faculty_attendance_entry(request):
         return blocked
     tp = TermPhase.objects.filter(department=dept).first()
     portal_faculty_ids = list(faculty_ids_equivalent_for_portal(faculty))
+    portal_faculty_id_set = set(portal_faculty_ids)
+    slot_resolve_memo = {}
 
     def dates_for_faculty():
         if not tp:
@@ -14140,16 +14151,25 @@ def faculty_attendance_entry(request):
             day_set = {e.day for e in entries if e.day}
         day_set = {d.lower() for d in day_set if d}
         out = []
+        tp_ranges = []
         for i in range(1, 5):
             start = getattr(tp, f't{i}_start', None)
             end = getattr(tp, f't{i}_end', None)
             if not start or not end:
                 continue
+            tp_ranges.append((start, end))
             cur = start
             while cur <= end:
                 if cur not in holidays and cur.strftime('%A').lower() in day_set:
                     out.append(cur)
                 cur += timedelta(days=1)
+
+        def _in_term_phases(d):
+            for start, end in tp_ranges:
+                if start <= d <= end:
+                    return True
+            return False
+
         # Include dates where this faculty is substitute (LectureAdjustment.new_faculty), but not holidays
         adj_dates = LectureAdjustment.objects.filter(
             new_faculty_id__in=portal_faculty_ids
@@ -14157,12 +14177,8 @@ def faculty_attendance_entry(request):
         for d in adj_dates:
             if d in holidays:
                 continue
-            for i in range(1, 5):
-                start = getattr(tp, f't{i}_start', None)
-                end = getattr(tp, f't{i}_end', None)
-                if start and end and start <= d <= end:
-                    out.append(d)
-                    break
+            if _in_term_phases(d):
+                out.append(d)
         # Include dates where this faculty has extra lectures
         extra_dates = ExtraLecture.objects.filter(
             faculty_id__in=portal_faculty_ids
@@ -14170,34 +14186,35 @@ def faculty_attendance_entry(request):
         for d in extra_dates:
             if d in holidays:
                 continue
-            if tp:
-                for i in range(1, 5):
-                    start = getattr(tp, f't{i}_start', None)
-                    end = getattr(tp, f't{i}_end', None)
-                    if start and end and start <= d <= end:
-                        out.append(d)
-                        break
+            if tp_ranges:
+                if _in_term_phases(d):
+                    out.append(d)
             else:
                 out.append(d)
         # Only merges inside teaching-period windows (avoids scanning entire history).
         merge_qs = LectureMerge.objects.filter(guest_batch__department=dept).select_related(
             'host_batch'
         )
-        tp_ranges = []
-        for i in range(1, 5):
-            start = getattr(tp, f't{i}_start', None)
-            end = getattr(tp, f't{i}_end', None)
-            if start and end:
-                tp_ranges.append((start, end))
         if tp_ranges:
             merge_q = Q()
             for start, end in tp_ranges:
                 merge_q |= Q(date__gte=start, date__lte=end)
             merge_qs = merge_qs.filter(merge_q)
-        portal_faculty_id_set = set(portal_faculty_ids)
-        # Resolve each unique host slot once (many guests often share one host).
-        resolve_memo = {}
+        # Resolve each unique host slot once; memoize host-faculty equivalence by pk.
         host_faculty_ok = {}
+        host_equiv_ok = {}
+
+        def _host_is_portal_faculty(hf):
+            if hf.pk in host_equiv_ok:
+                return host_equiv_ok[hf.pk]
+            if hf.pk in portal_faculty_id_set:
+                host_equiv_ok[hf.pk] = True
+            else:
+                host_equiv_ok[hf.pk] = bool(
+                    portal_faculty_id_set & faculty_ids_equivalent_for_portal(hf)
+                )
+            return host_equiv_ok[hf.pk]
+
         for lm in merge_qs.iterator(chunk_size=250):
             d = lm.date
             if d in holidays:
@@ -14205,19 +14222,31 @@ def faculty_attendance_entry(request):
             host_key = (d, lm.host_batch_id, (lm.host_time_slot or '').strip())
             if host_key not in host_faculty_ok:
                 hf, _ = get_faculty_subject_for_slot(
-                    lm.date, lm.host_batch, lm.host_time_slot, _memo=resolve_memo
+                    lm.date, lm.host_batch, lm.host_time_slot, _memo=slot_resolve_memo
                 )
-                if not hf:
-                    host_faculty_ok[host_key] = False
-                else:
-                    host_faculty_ok[host_key] = bool(
-                        portal_faculty_id_set & set(faculty_ids_equivalent_for_portal(hf))
-                    )
+                host_faculty_ok[host_key] = bool(hf and _host_is_portal_faculty(hf))
             if host_faculty_ok[host_key]:
                 out.append(d)
         return sorted(set(out))
 
-    available_dates = dates_for_faculty()
+    # Cache date list ~5 min — rebuilding merges/slots every page load was the main lag.
+    _dates_cache_key = (
+        f'fac_att_dates:v2:{dept.pk}:'
+        + ','.join(str(i) for i in sorted(portal_faculty_ids))
+    )
+    _cached_dates = cache.get(_dates_cache_key)
+    if _cached_dates is not None:
+        available_dates = [
+            datetime.strptime(d, '%Y-%m-%d').date() if isinstance(d, str) else d
+            for d in _cached_dates
+        ]
+    else:
+        available_dates = dates_for_faculty()
+        cache.set(
+            _dates_cache_key,
+            [d.isoformat() for d in available_dates],
+            timeout=300,
+        )
     date_str = request.GET.get('date')
     selected_date = None
     if date_str:
@@ -14237,7 +14266,7 @@ def faculty_attendance_entry(request):
 
     slots_by_batch = defaultdict(list)
     if selected_date:
-        cancelled_set = get_cancelled_lectures_set(dept)
+        cancelled_set = get_cancelled_lectures_set(dept, date=selected_date)
         weekday = selected_date.strftime('%A')
         # Exclude slots where this faculty was original but lecture was adjusted to another faculty
         excluded_by_adj = set(
@@ -14283,10 +14312,14 @@ def faculty_attendance_entry(request):
         for lm in LectureMerge.objects.filter(
             date=selected_date, guest_batch__department=dept
         ).select_related('guest_batch', 'guest_original_subject', 'host_batch'):
-            hf, _ = get_faculty_subject_for_slot(selected_date, lm.host_batch, lm.host_time_slot)
+            hf, _ = get_faculty_subject_for_slot(
+                selected_date, lm.host_batch, lm.host_time_slot, _memo=slot_resolve_memo
+            )
             if not hf:
                 continue
-            if not set(portal_faculty_ids) & set(faculty_ids_equivalent_for_portal(hf)):
+            if hf.pk not in portal_faculty_id_set and not (
+                portal_faculty_id_set & faculty_ids_equivalent_for_portal(hf)
+            ):
                 continue
             gts = (lm.guest_time_slot or '').strip()
             if (selected_date, lm.guest_batch_id, gts) in cancelled_set:
@@ -14303,11 +14336,20 @@ def faculty_attendance_entry(request):
         # Keep slots ordered by time_slot per batch
         for b in slots_by_batch:
             slots_by_batch[b].sort(key=lambda s: s.time_slot or '')
+        # One ExtraLecture query for the day instead of EXISTS per slot.
+        extra_slot_pairs = {
+            (bid, (ts or '').strip())
+            for bid, ts in ExtraLecture.objects.filter(
+                date=selected_date,
+                batch_id__in=[b.id for b in slots_by_batch.keys()],
+            ).values_list('batch_id', 'time_slot')
+        }
         for batch, slots in slots_by_batch.items():
             for slot in slots:
-                slot.is_extra_lecture = _is_extra_lecture_slot(
-                    dept, selected_date, batch, (slot.time_slot or '').strip()
-                )
+                slot.is_extra_lecture = (
+                    batch.id,
+                    (slot.time_slot or '').strip(),
+                ) in extra_slot_pairs
 
     attendance_prefill = defaultdict(lambda: defaultdict(list))
     attendance_reasons = defaultdict(lambda: defaultdict(dict))  # batch_id -> lecture_slot -> {roll_no: reason}
@@ -14316,13 +14358,24 @@ def faculty_attendance_entry(request):
         for a in (
             FacultyAttendance.objects.filter(
                 faculty_id__in=portal_faculty_ids, date=selected_date
-            ).order_by('updated_at', 'pk')
+            )
+            .only(
+                'batch_id',
+                'lecture_slot',
+                'absent_roll_numbers',
+                'absent_reasons',
+                'updated_at',
+            )
+            .order_by('updated_at', 'pk')
         ):
-            attendance_prefill[a.batch.id][a.lecture_slot] = [x.strip() for x in (a.absent_roll_numbers or '').split(',') if x.strip()]
-            attendance_updated_at[(a.batch.id, a.lecture_slot)] = a.updated_at
+            bid = a.batch_id
+            attendance_prefill[bid][a.lecture_slot] = [
+                x.strip() for x in (a.absent_roll_numbers or '').split(',') if x.strip()
+            ]
+            attendance_updated_at[(bid, a.lecture_slot)] = a.updated_at
             try:
                 reasons = json.loads(a.absent_reasons or '{}')
-                attendance_reasons[a.batch.id][a.lecture_slot] = {k: v for k, v in reasons.items() if v}
+                attendance_reasons[bid][a.lecture_slot] = {k: v for k, v in reasons.items() if v}
             except Exception:
                 pass
 
@@ -14334,6 +14387,7 @@ def faculty_attendance_entry(request):
         attendance_reasons,
         attendance_updated_at,
         admin_flat_reasons=False,
+        resolve_memo=slot_resolve_memo,
     )
 
     attendance_locked = selected_date and _is_attendance_locked_for_date(selected_date, dept)

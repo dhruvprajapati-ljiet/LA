@@ -58,23 +58,30 @@ def paper_solution_completion_in_faculty_exam_history(req, faculty: Faculty | No
 
 def faculty_has_exam_portal_history_rows(faculty: Faculty | None) -> bool:
     """True if faculty has any exam row tied to a closed (faculty-portal-off) academic semester (sidebar History link)."""
+    from django.core.cache import cache
     from django.db.models import Q
 
     from core.models import PaperCheckingDuty, PaperSettingDuty, PaperSolutionDuty, SupervisionDuty
 
     if not faculty:
         return False
+    cache_key = f'fac_exam_hist_nav:v1:{faculty.pk}'
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return bool(cached)
     closed = Q(phase__institute_semester__faculty_portal_active=False)
+    result = False
     if SupervisionDuty.objects.filter(faculty=faculty).filter(closed).exists():
-        return True
-    if (
+        result = True
+    elif (
         PaperCheckingDuty.objects.filter(Q(faculty=faculty) | Q(adjusted_shares__faculty=faculty))
         .filter(closed)
         .exists()
     ):
-        return True
-    if PaperSettingDuty.objects.filter(faculty=faculty).filter(closed).exists():
-        return True
-    if PaperSolutionDuty.objects.filter(faculty=faculty).filter(closed).exists():
-        return True
-    return False
+        result = True
+    elif PaperSettingDuty.objects.filter(faculty=faculty).filter(closed).exists():
+        result = True
+    elif PaperSolutionDuty.objects.filter(faculty=faculty).filter(closed).exists():
+        result = True
+    cache.set(cache_key, result, timeout=600)
+    return result

@@ -154,11 +154,19 @@ def faculty_ids_equivalent_for_portal(portal_faculty) -> set[int]:
     """
     PKs for the same real person: explicit ``portal_canonical`` links, plus automatic
     merge when same institute semester + short name and exactly one login exists.
+
+    Cached briefly per process — this runs on nearly every faculty page / slot resolve.
     """
+    from django.core.cache import cache
+
     from core.models import Faculty
 
     if not portal_faculty:
         return set()
+    cache_key = f'fac_equiv_ids:v1:{portal_faculty.pk}'
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return set(cached)
     root = portal_faculty_root(portal_faculty)
     ids = {root.pk}
     ids.update(
@@ -167,6 +175,7 @@ def faculty_ids_equivalent_for_portal(portal_faculty) -> set[int]:
     auto = _auto_merged_faculty_pks(portal_faculty) or _auto_merged_faculty_pks(root)
     if auto:
         ids |= auto
+    cache.set(cache_key, list(ids), timeout=600)
     return ids
 
 

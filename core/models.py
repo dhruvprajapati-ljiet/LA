@@ -1131,6 +1131,9 @@ class LectureCancellation(models.Model):
     class Meta:
         ordering = ['-date', 'batch', 'time_slot']
         unique_together = ('date', 'batch', 'time_slot')
+        indexes = [
+            models.Index(fields=['date', 'batch']),
+        ]
         verbose_name = 'Lecture cancellation'
         verbose_name_plural = 'Lecture cancellations'
 
@@ -1152,6 +1155,10 @@ class LectureAdjustment(models.Model):
     class Meta:
         ordering = ['-date', 'batch', 'time_slot']
         unique_together = ('date', 'batch', 'time_slot')
+        indexes = [
+            models.Index(fields=['date', 'new_faculty']),
+            models.Index(fields=['date', 'original_faculty']),
+        ]
 
     def __str__(self):
         return f"{self.date} {self.batch.name} {self.time_slot} → {self.new_subject.name} ({self.new_faculty.short_name})"
@@ -1176,6 +1183,11 @@ class LectureMerge(models.Model):
     class Meta:
         ordering = ['-date', 'host_batch', 'host_time_slot']
         unique_together = [('date', 'guest_batch', 'guest_time_slot')]
+        indexes = [
+            models.Index(fields=['date', 'guest_batch']),
+            models.Index(fields=['date', 'host_batch']),
+            models.Index(fields=['date', 'guest_original_faculty']),
+        ]
         verbose_name = 'Lecture merge'
         verbose_name_plural = 'Lecture merges'
 
@@ -1202,6 +1214,10 @@ class ExtraLecture(models.Model):
     class Meta:
         ordering = ['-date', 'batch', 'time_slot']
         unique_together = ('date', 'batch', 'time_slot')
+        indexes = [
+            models.Index(fields=['date', 'faculty']),
+            models.Index(fields=['date', 'batch']),
+        ]
         verbose_name = 'Extra lecture'
         verbose_name_plural = 'Extra lectures'
 

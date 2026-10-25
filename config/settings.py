@@ -114,6 +114,17 @@ from config.database import build_databases  # noqa: E402
 
 DATABASES = build_databases(BASE_DIR)
 
+# LocMem is per-worker (fine on PythonAnywhere). Speeds faculty Mark Attendance date lists,
+# faculty-id equivalence lookups, and sidebar exam-history checks without Redis.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'ljiet-attendance',
+        'TIMEOUT': 300,
+        'OPTIONS': {'MAX_ENTRIES': 2000},
+    }
+}
+
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
