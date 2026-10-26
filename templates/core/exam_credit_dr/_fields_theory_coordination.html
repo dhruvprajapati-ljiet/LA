@@ -1,0 +1,24 @@
+<p class="ec-rule">Blocks T1–T3/Rem × 0.25 · Blocks T4 × 0.4 · Paper showing / verification (enter credit)</p>
+<div class="row g-3">
+    <div class="col-12">
+        <label class="form-label ec">Description / remarks</label>
+        <textarea name="coordination_description" class="form-control" rows="3" placeholder="Write anything — coordinator notes, subjects, blocks, remarks…">{{ entry.coordination_description|default:'' }}</textarea>
+        <div class="small text-muted mt-1">Optional free text — saved with this section.</div>
+    </div>
+    <div class="col-md-3">
+        <label class="form-label ec">Coord blocks T1–T3 / Rem</label>
+        <input type="number" step="any" min="0" name="coord_blocks_t1_t3_rem" class="form-control" value="{{ entry.coord_blocks_t1_t3_rem|default:0 }}">
+    </div>
+    <div class="col-md-3">
+        <label class="form-label ec">Coord blocks T4</label>
+        <input type="number" step="any" min="0" name="coord_blocks_t4" class="form-control" value="{{ entry.coord_blocks_t4|default:0 }}">
+    </div>
+    <div class="col-md-3">
+        <label class="form-label ec">Paper showing coord credit</label>
+        <input type="number" step="any" min="0" name="paper_showing_coord_credit" class="form-control" value="{{ entry.paper_showing_coord_credit|default:0 }}">
+    </div>
+    <div class="col-md-3">
+        <label class="form-label ec">Paper verification coord credit</label>
+        <input type="number" step="any" min="0" name="paper_verification_coord_credit" class="form-control" value="{{ entry.paper_verification_coord_credit|default:0 }}">
+    </div>
+</div>

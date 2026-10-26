@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+{% load credit_tags %}
+{% block title %}Edit faculty Exam Credit DR — {{ faculty.short_name }}{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/exam_credit_dr/_styles.html' %}
+{% endblock %}
+{% block content %}
+<div class="ec-hero">
+    <div>
+        <h1>Edit faculty Exam Credit DR</h1>
+        <p>{{ faculty.full_name }} ({{ faculty.short_name }}) · {{ selected_date|date:"l, d M Y" }} · {{ department.name }}</p>
+    </div>
+    <a href="{% url 'core:hod_exam_credit_dr_details' %}?date={{ selected_date|date:'Y-m-d' }}{% if scope_qs %}&{{ scope_qs|cut:'?' }}{% endif %}" class="btn btn-outline-light btn-sm rounded-pill">Back</a>
+</div>
+
+<div class="ec-total-banner">
+    <div>
+        <div class="small text-uppercase fw-semibold" style="opacity:.8;">Total Exam Credit</div>
+        <div class="val">{{ bd.total|creditformat }} cr</div>
+    </div>
+    <div class="small">Faculty {{ bd.faculty_credit|creditformat }} · HOD {{ bd.hod_credit|creditformat }}</div>
+</div>
+
+<form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="report_date" value="{{ selected_date|date:'Y-m-d' }}">
+    <input type="hidden" name="faculty_id" value="{{ faculty.pk }}">
+    {% include 'core/exam_credit_dr/_fields_all_faculty.html' %}
+    <div class="ec-save-bar mb-4">
+        <button type="submit" class="btn btn-success fw-semibold"><i class="fas fa-save me-2"></i>Save faculty entry</button>
+    </div>
+</form>
+{% endblock %}

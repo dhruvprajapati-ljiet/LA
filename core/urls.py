@@ -30,6 +30,7 @@ from .exam_child_reports import (
 from .exam_hub_analytics import dept_exam_hub_analytics, dept_exam_hub_analytics_excel
 from . import paper_duty_views
 from . import paper_solution_views
+from . import exam_credit_dr_views
 from . import nt_dr_views
 from . import section_credit_views
 from . import faculty_feedback_views
@@ -1170,6 +1171,7 @@ urlpatterns = [
     path('faculty/nt-dr/', nt_dr_views.faculty_nt_dr_entry, name='faculty_nt_dr_entry'),
     path('faculty/nt-dr/department/', nt_dr_views.faculty_nt_dr_department, name='faculty_nt_dr_department'),
     path('faculty/nt-dr/analytics/', nt_dr_views.faculty_nt_dr_analytics, name='faculty_nt_dr_analytics'),
+    path('faculty/nt-dr/excel/', nt_dr_views.faculty_nt_dr_excel, name='faculty_nt_dr_excel'),
     path('admin/nt-dr/', nt_dr_views.hod_nt_dr_hub, name='hod_nt_dr_hub'),
     path('admin/nt-dr/management/', nt_dr_views.hod_nt_dr_management, name='hod_nt_dr_management'),
     path('admin/nt-dr/details/', nt_dr_views.hod_nt_dr_details, name='hod_nt_dr_details'),
@@ -1182,4 +1184,18 @@ urlpatterns = [
     path('admin/nt-dr/excel/', nt_dr_views.hod_nt_dr_excel, name='hod_nt_dr_excel'),
     path('admin/nt-dr/multi-week-excel/', nt_dr_views.hod_nt_dr_multi_week_excel, name='hod_nt_dr_multi_week_excel'),
     path('admin/nt-dr/compiled-excel/', nt_dr_views.hod_nt_dr_compiled_excel, name='hod_nt_dr_compiled_excel'),
+    path('admin/nt-dr/leaderboard/', nt_dr_views.hod_nt_dr_leaderboard, name='hod_nt_dr_leaderboard'),
+    path('faculty/exam-credit-dr/', exam_credit_dr_views.faculty_exam_credit_dr_entry, name='faculty_exam_credit_dr_entry'),
+    path('faculty/exam-credit-dr/department/', exam_credit_dr_views.faculty_exam_credit_dr_department, name='faculty_exam_credit_dr_department'),
+    path('admin/exam-credit-dr/', exam_credit_dr_views.hod_exam_credit_dr_hub, name='hod_exam_credit_dr_hub'),
+    path('admin/exam-credit-dr/management/', exam_credit_dr_views.hod_exam_credit_dr_management, name='hod_exam_credit_dr_management'),
+    path('admin/exam-credit-dr/details/', exam_credit_dr_views.hod_exam_credit_dr_details, name='hod_exam_credit_dr_details'),
+    path('admin/exam-credit-dr/hod-section/', exam_credit_dr_views.hod_exam_credit_dr_hod_section, name='hod_exam_credit_dr_hod_section'),
+    path('admin/exam-credit-dr/edit-faculty/', exam_credit_dr_views.hod_exam_credit_dr_edit_faculty, name='hod_exam_credit_dr_edit_faculty'),
+    path('admin/exam-credit-dr/delete-entry/', exam_credit_dr_views.hod_exam_credit_dr_delete_entry, name='hod_exam_credit_dr_delete_entry'),
+    path('admin/exam-credit-dr/reports/', exam_credit_dr_views.hod_exam_credit_dr_reports, name='hod_exam_credit_dr_reports'),
+    path('admin/exam-credit-dr/compile/', exam_credit_dr_views.hod_exam_credit_dr_compile, name='hod_exam_credit_dr_compile'),
+    path('admin/exam-credit-dr/excel/', exam_credit_dr_views.hod_exam_credit_dr_excel, name='hod_exam_credit_dr_excel'),
+    path('admin/exam-credit-dr/multi-week-excel/', exam_credit_dr_views.hod_exam_credit_dr_multi_week_excel, name='hod_exam_credit_dr_multi_week_excel'),
+    path('admin/exam-credit-dr/leaderboard/', exam_credit_dr_views.hod_exam_credit_dr_leaderboard, name='hod_exam_credit_dr_leaderboard'),
 ]

@@ -1376,7 +1376,18 @@ def build_nt_dr_compiled_range_workbook(
     return wb
 
 
-def build_nt_dr_workbook(dept, faculties, entries, days: list[date], week: dict | None = None) -> Workbook:
+def build_nt_dr_workbook(
+    dept,
+    faculties,
+    entries,
+    days: list[date],
+    week: dict | None = None,
+    *,
+    attr_map_by_date: dict | None = None,
+    compile_sheet_title: str | None = None,
+    compile_banner_title: str | None = None,
+    compile_banner_subtitle: str | None = None,
+) -> Workbook:
     inst = ''
     if getattr(dept, 'institute_semester', None):
         inst = dept.institute_semester.label
@@ -1399,24 +1410,25 @@ def build_nt_dr_workbook(dept, faculties, entries, days: list[date], week: dict 
         entries_by_date.setdefault(e.report_date, []).append(e)
 
     # Per-date attribution maps: faculty_id → attributed plus (incl. cross-dept)
-    attr_map_by_date: dict[tuple, Decimal] = {}
-    if build_hod_attribution_for_date:
-        for d in days:
-            day_map, _ = build_hod_attribution_for_date(dept, d, period)
-            for fac_id, plus in day_map.items():
-                attr_map_by_date[(fac_id, d)] = plus
-    else:
-        default_hod_id = None
-        try:
-            from core.nt_dr_hod import default_hod_faculty_id
+    if attr_map_by_date is None:
+        attr_map_by_date = {}
+        if build_hod_attribution_for_date:
+            for d in days:
+                day_map, _ = build_hod_attribution_for_date(dept, d, period)
+                for fac_id, plus in day_map.items():
+                    attr_map_by_date[(fac_id, d)] = plus
+        else:
+            default_hod_id = None
+            try:
+                from core.nt_dr_hod import default_hod_faculty_id
 
-            default_hod_id = default_hod_faculty_id(dept, period)
-        except Exception:
-            pass
-        for d, day_entries in entries_by_date.items():
-            day_map = _build_attribution_map(day_entries, default_hod_id)
-            for fac_id, plus in day_map.items():
-                attr_map_by_date[(fac_id, d)] = plus
+                default_hod_id = default_hod_faculty_id(dept, period)
+            except Exception:
+                pass
+            for d, day_entries in entries_by_date.items():
+                day_map = _build_attribution_map(day_entries, default_hod_id)
+                for fac_id, plus in day_map.items():
+                    attr_map_by_date[(fac_id, d)] = plus
 
     wb = Workbook()
     _write_rules_sheet(wb)
@@ -1424,7 +1436,278 @@ def build_nt_dr_workbook(dept, faculties, entries, days: list[date], week: dict 
         day_attr = {fac_id: plus for (fac_id, day), plus in attr_map_by_date.items() if day == d}
         _write_daily_sheet(wb, dept, d, faculties, entries_by_date_fid.get(d, {}), inst, attr_map=day_attr)
     if week is not None:
-        _write_compile_sheet(wb, dept, week, faculties, entries_map, inst, attr_map_by_date=attr_map_by_date)
+        _write_compile_sheet(
+            wb,
+            dept,
+            week,
+            faculties,
+            entries_map,
+            inst,
+            attr_map_by_date=attr_map_by_date,
+            sheet_title=compile_sheet_title,
+            banner_title=compile_banner_title,
+            banner_subtitle=compile_banner_subtitle,
+        )
+    return wb
+
+
+def build_nt_dr_faculty_own_workbook(
+    dept,
+    faculty,
+    entries,
+    days: list[date],
+    *,
+    attr_by_date: dict | None = None,
+) -> Workbook:
+    """
+    Faculty self-download: IMP RULES → one sheet per date that has an entry / HOD minus /
+    attributed HOD plus → final COMPILE tab (same layout as HOD Excel).
+    """
+    days = list(days or [])
+    if not days:
+        wb = Workbook()
+        ws = wb.active
+        ws.title = 'COMPILE'
+        ws.cell(1, 1, 'No Non-teaching DR dates with entries yet.')
+        return wb
+
+    attr_by_date = attr_by_date or {}
+    attr_map_by_date = {
+        (faculty.pk, d): plus
+        for d, plus in attr_by_date.items()
+        if plus
+    }
+    week = {
+        'year': days[0].year,
+        'week': 0,
+        'monday': days[0],
+        'saturday': days[-1],
+        'days': list(days),
+    }
+    sn = (getattr(faculty, 'short_name', None) or 'FAC').strip() or 'FAC'
+    return build_nt_dr_workbook(
+        dept,
+        [faculty],
+        entries,
+        days,
+        week=week,
+        attr_map_by_date=attr_map_by_date,
+        compile_sheet_title='COMPILE',
+        compile_banner_title=(
+            f'NON-TEACHING DR COMPILE  ·  {dept.name}  ·  {sn}  ·  '
+            f'{days[0].strftime("%d %b %Y")} – {days[-1].strftime("%d %b %Y")}'
+        ),
+        compile_banner_subtitle=(
+            f'L.J. Institute of Engineering and Technology  ·  Own NT DR  ·  '
+            f'{len(days)} date sheet(s) with entries'
+        ),
+    )
+
+
+def build_nt_dr_multi_week_combined_workbook(
+    departments,
+    faculty_groups: list[dict],
+    entries,
+    weeks: list[dict],
+) -> Workbook:
+    """
+    Multi-week Compile across multiple departments/semesters:
+      IMP RULES → each selected week's date sheets → WK summary → final COMPILE.
+    Same short_name appears once; credits from every selected department are merged.
+    """
+    raw_weeks = [w for w in (weeks or []) if w.get('days')]
+    weeks = []
+    seen_wk: set[tuple] = set()
+    for w in raw_weeks:
+        key = (w.get('year'), w.get('week'))
+        if key in seen_wk:
+            continue
+        seen_wk.add(key)
+        weeks.append(w)
+    if not weeks:
+        wb = Workbook()
+        ws = wb.active
+        ws.title = 'COMPILE'
+        ws.cell(1, 1, 'No weeks selected.')
+        return wb
+
+    all_days: list[date] = []
+    seen_days: set[date] = set()
+    for w in weeks:
+        for d in w['days']:
+            if d not in seen_days:
+                seen_days.add(d)
+                all_days.append(d)
+    all_days.sort()
+
+    labels = []
+    for d in departments or []:
+        sem = getattr(d, 'institute_semester', None)
+        if sem and sem.label and sem.label not in labels:
+            labels.append(sem.label)
+    inst = ' + '.join(labels) if labels else ''
+    dept_title = _DeptTitle(
+        'ALL SELECTED DEPARTMENTS — COMBINED',
+        getattr(departments[0], 'institute_semester', None) if departments else None,
+    )
+
+    entries_list = list(entries)
+    entries_by_key_date: dict[tuple[str, date], list[tuple]] = {}
+    for e in entries_list:
+        fac = getattr(e, 'faculty', None)
+        if not fac:
+            continue
+        key = faculty_merge_key(fac)
+        dept_name = e.department.name if getattr(e, 'department', None) else ''
+        entries_by_key_date.setdefault((key, e.report_date), []).append((e, dept_name))
+
+    display_names: dict[int, str] = {}
+    faculty_scope_meta: dict[int, tuple[str, str]] = {}
+    rep_faculties = []
+    for g in faculty_groups:
+        rep = g['rep']
+        rep_faculties.append(rep)
+        if len(g.get('dept_names') or []) > 1:
+            display_names[rep.pk] = f"{rep.full_name}\n({', '.join(g['dept_names'])})"
+        else:
+            display_names[rep.pk] = rep.full_name
+        faculty_scope_meta[rep.pk] = (
+            ', '.join(g.get('semester_labels') or []),
+            ', '.join(g.get('dept_names') or []),
+        )
+
+    attr_map_by_date: dict[tuple[int, date], Decimal] = {}
+    try:
+        from core.models import NonTeachingDrPeriod
+        from core.nt_dr_hod import default_hod_faculty_id
+
+        for dept in departments or []:
+            period = NonTeachingDrPeriod.objects.filter(department=dept).first()
+            default_hod_id = default_hod_faculty_id(dept, period)
+            for d in all_days:
+                day_entries = [
+                    e for e in entries_list if e.department_id == dept.pk and e.report_date == d
+                ]
+                day_map = _build_attribution_map(day_entries, default_hod_id)
+                for fac_id, plus in day_map.items():
+                    fac_obj = next(
+                        (f for g in faculty_groups for f in g['faculties'] if f.pk == fac_id),
+                        None,
+                    )
+                    if not fac_obj:
+                        from core.models import Faculty as FacModel
+
+                        fac_obj = FacModel.objects.filter(pk=fac_id).only('pk', 'short_name').first()
+                        if not fac_obj:
+                            continue
+                    key = faculty_merge_key(fac_obj)
+                    rep = next((g['rep'] for g in faculty_groups if g['key'] == key), None)
+                    if not rep:
+                        continue
+                    attr_map_by_date[(rep.pk, d)] = (
+                        attr_map_by_date.get((rep.pk, d), Decimal('0')) + plus
+                    )
+    except Exception:
+        pass
+
+    entries_map: dict[tuple, object] = {}
+    for g in faculty_groups:
+        rep = g['rep']
+        for d in all_days:
+            tagged = entries_by_key_date.get((g['key'], d), [])
+            tagged = [(e, dn) for e, dn in tagged if e.faculty_id in g['faculty_ids']]
+            merged = merge_nt_dr_entries(tagged)
+            if merged:
+                entries_map[(rep.pk, d)] = merged
+
+    wb = Workbook()
+    _write_rules_sheet(wb)
+    used_week_sheet_names: set[str] = {'IMP RULES', 'COMPILE'}
+    n_dept = len(departments or [])
+    for w in weeks:
+        week_no = w.get('week') or 0
+        mon = w['monday'].strftime('%d%b')
+        sat = w['saturday'].strftime('%d%b')
+        for d in w['days']:
+            entries_by_fid = {}
+            for g in faculty_groups:
+                tagged = entries_by_key_date.get((g['key'], d), [])
+                tagged = [(e, dn) for e, dn in tagged if e.faculty_id in g['faculty_ids']]
+                merged = merge_nt_dr_entries(tagged)
+                if merged:
+                    entries_by_fid[g['rep'].pk] = merged
+            day_attr = {
+                rep_pk: plus for (rep_pk, day), plus in attr_map_by_date.items() if day == d
+            }
+            _write_daily_sheet(
+                wb,
+                dept_title,
+                d,
+                rep_faculties,
+                entries_by_fid,
+                inst,
+                attr_map=day_attr,
+                faculty_display_names=display_names,
+                faculty_scope_meta=faculty_scope_meta,
+            )
+
+        wk_sheet = f'WK{week_no} {mon}-{sat}'[:31]
+        n = 2
+        while wk_sheet.upper() in {s.upper() for s in used_week_sheet_names} or wk_sheet in wb.sheetnames:
+            wk_sheet = f'WK{week_no}_{n}'[:31]
+            n += 1
+        used_week_sheet_names.add(wk_sheet)
+        _write_compile_sheet(
+            wb,
+            dept_title,
+            w,
+            rep_faculties,
+            entries_map,
+            inst,
+            attr_map_by_date=attr_map_by_date,
+            faculty_display_names=display_names,
+            faculty_scope_meta=faculty_scope_meta,
+            sheet_title=wk_sheet,
+            banner_title=(
+                f'NON-TEACHING DR  ·  WEEK {week_no}  ·  {n_dept} dept(s) combined  ·  {inst}  ·  '
+                f'{_week_range_label(w)}'
+            ),
+            banner_subtitle=(
+                f'All dates in Week {week_no}: '
+                f'{", ".join(d.strftime("%d %b %a") for d in w["days"])}  ·  '
+                f'Faculty in multiple departments appear once (credits combined)'
+            ),
+        )
+
+    grand = {
+        'year': all_days[0].year,
+        'week': 0,
+        'monday': all_days[0],
+        'saturday': all_days[-1],
+        'days': all_days,
+    }
+    week_labels = ', '.join(f'W{w.get("week")}' for w in weeks)
+    _write_compile_sheet(
+        wb,
+        dept_title,
+        grand,
+        rep_faculties,
+        entries_map,
+        inst,
+        attr_map_by_date=attr_map_by_date,
+        faculty_display_names=display_names,
+        faculty_scope_meta=faculty_scope_meta,
+        sheet_title='COMPILE',
+        banner_title=(
+            f'NON-TEACHING DR COMPILE  ·  {n_dept} dept(s) combined  ·  {inst}  ·  '
+            f'{len(weeks)} week(s): {week_labels}'
+        ),
+        banner_subtitle=(
+            f'Combined totals for all selected weeks & departments  ·  {len(all_days)} day(s)  ·  '
+            f'{all_days[0].strftime("%d %b %Y")} – {all_days[-1].strftime("%d %b %Y")}  ·  '
+            f'Same faculty once across departments'
+        ),
+    )
     return wb
 
 

@@ -27,9 +27,10 @@ class InstituteSemesterAdmin(admin.ModelAdmin):
         'sort_order',
         'faculty_portal_active',
         'faculty_sif_enabled',
+        'faculty_exam_credit_dr_enabled',
         'created_at',
     )
-    list_filter = ('faculty_portal_active', 'faculty_sif_enabled')
+    list_filter = ('faculty_portal_active', 'faculty_sif_enabled', 'faculty_exam_credit_dr_enabled')
 
 
 @admin.register(AdmissionYear)

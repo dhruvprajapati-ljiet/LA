@@ -1,0 +1,106 @@
+{% load credit_tags %}
+{% if not dates %}
+<div class="alert alert-warning">HOD has not set the Exam Credit DR period yet.</div>
+{% else %}
+<form method="get" class="ec-card">
+    <div class="ec-head">
+        <span><i class="fas fa-calendar-day me-2"></i>Select date</span>
+        <span class="sub">{% if is_hod %}HOD: lock time does not apply to you{% else %}Lock {{ lock_label }}{% endif %}</span>
+    </div>
+    <div class="ec-body">
+        {% if scope %}{% include 'core/exam_credit_dr/_scope_bar.html' %}{% endif %}
+        <div class="row g-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label ec">Date</label>
+                <select name="date" class="form-select" onchange="this.form.submit()">
+                    {% for d in dates %}
+                    <option value="{{ d|date:'Y-m-d' }}" {% if selected_date == d %}selected{% endif %}>{{ d|date:"l, d M Y" }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% if assigned_hod %}
+            <div class="col-md-8">
+                <div class="alert alert-info mb-0 py-2">
+                    <i class="fas fa-user-tie me-1"></i>Department HOD: <strong>{{ assigned_hod.short_name }}</strong> — {{ assigned_hod.full_name }} — minus credits are attributed to this name.
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</form>
+
+<div class="ec-list-head">
+    <div>
+        <h2>Faculty Exam Credit DR</h2>
+        <p>{{ selected_date|date:"l, d M Y" }} · {{ rows|length }} faculty · tap a row to open full details</p>
+    </div>
+</div>
+
+{% for row in rows %}
+<article class="ec-fac-card" id="ec-fac-{{ forloop.counter }}">
+    <button type="button" class="ec-fac-summary ec-toggle-btn" data-detail-id="ec-detail-{{ forloop.counter }}" aria-expanded="false">
+        <span class="ec-fac-sr">{{ forloop.counter }}</span>
+        <span class="ec-fac-who">
+            <span class="ec-fac-name"><span class="ec-ini">{{ row.faculty.short_name }}</span> — {{ row.faculty.full_name }}</span>
+            <span class="ec-fac-meta">
+                {% if row.hod_attributed_plus and row.hod_attributed_plus > 0 %}
+                <span class="ec-chip ec-chip-plus">HOD +{{ row.hod_attributed_plus|creditformat }}</span>
+                {% endif %}
+            </span>
+        </span>
+        <span class="ec-credit-grid">
+            <span class="ec-chip ec-chip-theory{% if row.bd.theory %} is-on{% endif %}">Theory <b>{{ row.bd.theory|default:0|creditformat }}</b></span>
+            <span class="ec-chip ec-chip-practical{% if row.bd.practical %} is-on{% endif %}">Practical <b>{{ row.bd.practical|default:0|creditformat }}</b></span>
+            <span class="ec-chip ec-chip-hod{% if row.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ row.bd.hod_credit|default:0|creditformat }}</b></span>
+        </span>
+        <span class="ec-fac-total">
+            <span class="ec-fac-total-lbl">Total Exam</span>
+            <span class="ec-fac-total-val">{{ row.total_with_hod|creditformat }}</span>
+        </span>
+        <span class="ec-fac-arrow"><i class="fas fa-chevron-down"></i></span>
+    </button>
+    {% if is_hod %}
+    <div class="ec-fac-actions">
+        <a class="btn btn-primary" href="{% url 'core:hod_exam_credit_dr_hod_section' %}?faculty_id={{ row.faculty.pk }}&date={{ selected_date|date:'Y-m-d' }}{% if scope and scope.selected_department_id and scope.selected_department_id != 'all' %}&department_id={{ scope.selected_department_id }}{% endif %}">HOD</a>
+        <a class="btn btn-outline-primary" href="{% url 'core:hod_exam_credit_dr_edit_faculty' %}?faculty_id={{ row.faculty.pk }}&date={{ selected_date|date:'Y-m-d' }}{% if scope and scope.selected_department_id and scope.selected_department_id != 'all' %}&department_id={{ scope.selected_department_id }}{% endif %}">Edit</a>
+        {% if row.entry %}
+        <form method="post" action="{% url 'core:hod_exam_credit_dr_delete_entry' %}" class="d-inline" onsubmit="return confirm('Delete this faculty Exam Credit DR row?');">
+            {% csrf_token %}
+            <input type="hidden" name="faculty_id" value="{{ row.faculty.pk }}">
+            <input type="hidden" name="report_date" value="{{ selected_date|date:'Y-m-d' }}">
+            {% if scope and scope.selected_department_id and scope.selected_department_id != 'all' %}
+            <input type="hidden" name="department_id" value="{{ scope.selected_department_id }}">
+            {% endif %}
+            <button type="submit" class="btn btn-outline-danger">Delete</button>
+        </form>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% include 'core/exam_credit_dr/_row_expand.html' %}
+</article>
+{% empty %}
+<div class="ec-empty">No faculty found for this department.</div>
+{% endfor %}
+
+<script>
+(function () {
+    document.querySelectorAll('.ec-fac-card > .ec-toggle-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var card = btn.closest('.ec-fac-card');
+            var detailId = btn.getAttribute('data-detail-id');
+            var detail = document.getElementById(detailId);
+            if (!detail) return;
+            var opening = detail.classList.contains('d-none');
+            detail.classList.toggle('d-none', !opening);
+            btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+            card.classList.toggle('is-open', opening);
+            var icon = btn.querySelector('.ec-fac-arrow i');
+            if (icon) {
+                icon.classList.toggle('fa-chevron-down', !opening);
+                icon.classList.toggle('fa-chevron-up', opening);
+            }
+        });
+    });
+})();
+</script>
+{% endif %}

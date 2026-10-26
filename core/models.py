@@ -28,6 +28,10 @@ class InstituteSemester(models.Model):
         default=True,
         help_text='When off, faculty cannot see or use SIF (Student Information Form) for departments in this academic semester. Super admin changes this on Academic semesters (semester super admin: their period only).',
     )
+    faculty_exam_credit_dr_enabled = models.BooleanField(
+        default=False,
+        help_text='When on, Exam Credit DR appears for faculty and HOD for departments in this academic semester. Super admin turns this on/off on Academic semesters (semester super admin: their period only).',
+    )
     sif_page_1_locked = models.BooleanField(
         default=False,
         help_text='When on, SIF page 1 is read-only unless unlocked by password for the current browser session.',
@@ -324,6 +328,10 @@ class Department(models.Model):
     faculty_show_nt_dr = models.BooleanField(
         default=True,
         help_text='If off, faculty sidebar hides Non-teaching DR and faculty cannot open entry, department table, or analytics.',
+    )
+    faculty_show_exam_credit_dr = models.BooleanField(
+        default=True,
+        help_text='If off, faculty sidebar hides Exam Credit DR and faculty cannot open entry or department table.',
     )
     faculty_show_mark_analytics = models.BooleanField(
         default=True,
@@ -2861,3 +2869,183 @@ class NonTeachingDrEntry(models.Model):
 
     def __str__(self):
         return f'{self.faculty.short_name} {self.report_date} NT {self.total_nt_credit}'
+
+
+class ExamCreditDrPeriod(models.Model):
+    """HOD-managed date window + daily lock time for Exam Credit Daily Report."""
+
+    department = models.OneToOneField(
+        Department,
+        on_delete=models.CASCADE,
+        related_name='exam_credit_dr_period',
+    )
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    lock_hour = models.PositiveSmallIntegerField(default=14)
+    lock_minute = models.PositiveSmallIntegerField(default=45)
+    lock_enabled = models.BooleanField(default=True)
+    assigned_hod = models.ForeignKey(
+        'Faculty',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='exam_credit_dr_hod_periods',
+        help_text='Department HOD — minus credits from faculty HOD sections are attributed to this name.',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+
+    class Meta:
+        verbose_name = 'Exam Credit DR period'
+        verbose_name_plural = 'Exam Credit DR periods'
+
+    def __str__(self):
+        return f'{self.department.name}: {self.start_date} → {self.end_date}'
+
+
+class ExamCreditDrEntry(models.Model):
+    """One faculty Exam Credit DR row per department per date."""
+
+    faculty = models.ForeignKey(Faculty, on_delete=models.CASCADE, related_name='exam_credit_dr_entries')
+    department = models.ForeignKey(Department, on_delete=models.CASCADE, related_name='exam_credit_dr_entries')
+    report_date = models.DateField()
+
+    # Theory — Supervision (multiple blocks in supervision_lines; scalars are aggregates)
+    supervision_lines = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='List of supervision blocks: session/duty/room/counts per duty.',
+    )
+    supervision_description = models.TextField(
+        blank=True, default='', help_text='Free-text remarks for supervision (write anything).'
+    )
+    assigned_supervision_count = models.PositiveIntegerField(default=0)
+    session = models.CharField(max_length=80, blank=True, default='')
+    block_no = models.CharField(max_length=40, blank=True, default='')
+    room_no = models.CharField(max_length=40, blank=True, default='')
+    duty_type = models.CharField(max_length=80, blank=True, default='')
+    proxy_swap_faculty = models.CharField(max_length=120, blank=True, default='')
+    supervision_t1_t3_count = models.PositiveIntegerField(default=0)
+    supervision_t4_count = models.PositiveIntegerField(default=0)
+    supervision_rem_count = models.PositiveIntegerField(default=0)
+
+    # Theory — Coordination
+    coordination_description = models.TextField(
+        blank=True, default='', help_text='Free-text remarks for coordination (write anything).'
+    )
+    coord_blocks_t1_t3_rem = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    coord_blocks_t4 = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    paper_showing_coord_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    paper_verification_coord_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+
+    # Theory — QP Setting / Solution / Eval / Showing / Verified
+    qp_setting_description = models.TextField(blank=True, default='')
+    qp_setting_t1_t3_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    qp_setting_t4_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    qp_setting_rem_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    qp_solution_description = models.TextField(blank=True, default='')
+    qp_solution_t1_t3_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    qp_solution_t4_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    qp_solution_rem_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    evaluation_description = models.TextField(blank=True, default='')
+    eval_t1_t3_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    eval_t4_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    eval_rem_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    answerbook_showing_description = models.TextField(blank=True, default='')
+    answerbook_showing_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    verified_description = models.TextField(blank=True, default='')
+    verified_t1_t3_count = models.PositiveIntegerField(default=0)
+    verified_t4_count = models.PositiveIntegerField(default=0)
+
+    # Practical
+    practical_description = models.TextField(
+        blank=True, default='', help_text='Free-text remarks for practical exam (write anything).'
+    )
+    ipe_eval_description = models.TextField(blank=True, default='')
+    ipe_eval_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    ipe_coord_description = models.TextField(blank=True, default='')
+    ipe_coord_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+
+    # Parents Interaction
+    phone_call_description = models.TextField(blank=True, default='')
+    calls_received_count = models.PositiveIntegerField(default=0)
+    calls_not_received_count = models.PositiveIntegerField(default=0)
+    sms_count = models.PositiveIntegerField(default=0)
+    scanned_answerbooks_count = models.PositiveIntegerField(default=0)
+
+    # Extra Working Hours
+    ewh_description = models.TextField(blank=True, default='')
+    ewh_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+
+    # Any Other Activity
+    aoa_defined_desc = models.TextField(blank=True, default='')
+    aoa_defined_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    aoa_undefined_desc = models.TextField(blank=True, default='')
+    aoa_undefined_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+
+    # HOD section
+    hod_on_leave = models.BooleanField(default=False)
+    hod_leave_count = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        default=0,
+        help_text='No. of leave days (supports fractions e.g. 0.25 / 0.5 / 0.75).',
+    )
+    hod_leave_taken = models.TextField(blank=True, default='', help_text='Description of leave.')
+    hod_leave_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_error_desc = models.TextField(blank=True, default='')
+    hod_error_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_delay_desc = models.TextField(blank=True, default='')
+    hod_delay_days = models.PositiveIntegerField(default=0)
+    hod_delay_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_comment_desc = models.TextField(blank=True, default='')
+    hod_comment_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_extra_desc = models.TextField(blank=True, default='')
+    hod_extra_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_refusal_desc = models.TextField(blank=True, default='')
+    hod_refusal_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_argument_credit = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_other_hod_initials = models.CharField(max_length=40, blank=True, default='')
+    hod_other_minus = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    hod_other_plus = models.DecimalField(max_digits=8, decimal_places=3, default=0)
+    attributed_hod = models.ForeignKey(
+        'Faculty',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='exam_credit_dr_attributed_entries',
+        help_text='HOD name credited with minus adjustments for this faculty row.',
+    )
+    hod_updated_at = models.DateTimeField(null=True, blank=True)
+    hod_updated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+
+    faculty_credit = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+    hod_credit = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+    total_exam_credit = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ('faculty', 'department', 'report_date')
+        ordering = ['report_date', 'faculty__full_name']
+        indexes = [
+            models.Index(fields=['department', 'report_date']),
+        ]
+        verbose_name = 'Exam Credit DR entry'
+        verbose_name_plural = 'Exam Credit DR entries'
+
+    def __str__(self):
+        return f'{self.faculty.short_name} {self.report_date} Exam {self.total_exam_credit}'

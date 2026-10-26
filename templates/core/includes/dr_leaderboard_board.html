@@ -1,0 +1,197 @@
+{% load credit_tags %}
+{# Shared colorful DR leaderboard board. Expects: ranking, faculty_count, entry_count, grand_*, scope_label, semesters, filter_departments, selected_*, hub_url, leaderboard_url, product_title, total_label #}
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&display=swap');
+.drlb { font-family: Outfit, system-ui, sans-serif; --drlb-ink:#0f172a; --drlb-muted:#64748b; }
+.drlb-hero {
+  position: relative; overflow: hidden; border-radius: 22px; padding: 1.5rem 1.6rem; margin-bottom: 1.15rem; color: #fff;
+  background: {{ hero_gradient|default:"linear-gradient(125deg,#0b1220 0%,#312e81 45%,#7c3aed 100%)" }};
+  box-shadow: 0 18px 40px rgba(15,23,42,.28);
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem;
+}
+.drlb-hero h1 { font-size:1.55rem; font-weight:800; margin:0 0 .35rem; letter-spacing:-.02em; }
+.drlb-hero p { margin:0; opacity:.9; font-size:.95rem; }
+.drlb-filters {
+  background:#fff; border:1px solid #e2e8f0; border-radius:18px; padding:1rem 1.15rem; margin-bottom:1rem;
+  box-shadow: 0 8px 24px rgba(15,23,42,.06);
+}
+.drlb-filters .form-label { font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:#64748b; }
+.drlb-filters .form-select { border-radius:12px; border-color:#cbd5e1; font-weight:600; }
+.drlb-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(138px,1fr)); gap:.75rem; margin-bottom:1.1rem; }
+.drlb-stat {
+  border-radius:16px; padding:.9rem 1rem; color:#fff; position:relative; overflow:hidden;
+  box-shadow: 0 10px 22px rgba(15,23,42,.12);
+}
+.drlb-stat::after {
+  content:''; position:absolute; width:80px; height:80px; border-radius:50%; right:-18px; top:-22px;
+  background:rgba(255,255,255,.15);
+}
+.drlb-stat .lbl { font-size:.7rem; text-transform:uppercase; letter-spacing:.05em; opacity:.88; font-weight:700; }
+.drlb-stat .val { font-size:1.3rem; font-weight:800; margin-top:.2rem; position:relative; z-index:1; }
+.drlb-stat.s1 { background:linear-gradient(135deg,#2563eb,#1d4ed8); }
+.drlb-stat.s2 { background:linear-gradient(135deg,#0d9488,#0f766e); }
+.drlb-stat.s3 { background:linear-gradient(135deg,#16a34a,#15803d); }
+.drlb-stat.s4 { background:linear-gradient(135deg,#ea580c,#c2410c); }
+.drlb-stat.s5 { background:linear-gradient(135deg,#db2777,#be185d); }
+.drlb-stat.s6 { background:linear-gradient(135deg,#7c3aed,#5b21b6); }
+.drlb-list { display:flex; flex-direction:column; gap:.75rem; }
+.drlb-card {
+  background:#fff; border:1px solid #e2e8f0; border-radius:18px; overflow:hidden;
+  box-shadow: 0 8px 22px rgba(15,23,42,.06); transition: transform .15s ease, box-shadow .15s ease;
+}
+.drlb-card.is-open { box-shadow: 0 14px 34px rgba(79,70,229,.18); border-color:#c4b5fd; }
+.drlb-card-btn {
+  width:100%; border:0; background:transparent; text-align:left; padding:1rem 1.1rem;
+  display:flex; gap:.9rem; align-items:center; cursor:pointer;
+}
+.drlb-card-btn:hover { background:#f8fafc; }
+.drlb-rank {
+  width:2.55rem; height:2.55rem; border-radius:999px; display:inline-flex; align-items:center; justify-content:center;
+  font-weight:800; flex-shrink:0; background:#e2e8f0; color:#0f172a;
+}
+.drlb-rank.gold { background:linear-gradient(135deg,#fbbf24,#f59e0b); color:#fff; }
+.drlb-rank.silver { background:linear-gradient(135deg,#cbd5e1,#64748b); color:#fff; }
+.drlb-rank.bronze { background:linear-gradient(135deg,#fdba74,#ea580c); color:#fff; }
+.drlb-name { font-weight:800; color:#0f172a; font-size:1.02rem; }
+.drlb-meta { font-size:.8rem; color:#64748b; margin-top:.15rem; }
+.drlb-total-wrap { margin-left:auto; text-align:right; min-width:110px; }
+.drlb-total-lbl { font-size:.68rem; text-transform:uppercase; letter-spacing:.04em; color:#64748b; font-weight:700; }
+.drlb-total-val { font-size:1.2rem; font-weight:800; color:#5b21b6; }
+.drlb-track { height:7px; background:#e2e8f0; border-radius:99px; overflow:hidden; margin-top:.4rem; }
+.drlb-track > i { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,#06b6d4,#7c3aed); }
+.drlb-chev { color:#94a3b8; margin-left:.35rem; transition: transform .2s ease; }
+.drlb-card.is-open .drlb-chev { transform: rotate(180deg); color:#7c3aed; }
+.drlb-panel {
+  display:none; border-top:1px solid #e2e8f0; padding:1rem 1.1rem 1.15rem;
+  background: linear-gradient(180deg, #f8fafc 0%, #fff 100%);
+}
+.drlb-card.is-open .drlb-panel { display:block; }
+.drlb-panel-title { font-size:.75rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#64748b; margin-bottom:.7rem; }
+.drlb-secs { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.65rem; }
+.drlb-sec {
+  border-radius:14px; padding:.75rem .85rem; border:1px solid transparent; color:#0f172a;
+}
+.drlb-sec .s-lbl { font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em; opacity:.8; }
+.drlb-sec .s-val { font-size:1.05rem; font-weight:800; margin-top:.2rem; }
+.drlb-sec.theme-theory { background:#dcfce7; border-color:#86efac; }
+.drlb-sec.theme-practical { background:#cffafe; border-color:#67e8f9; }
+.drlb-sec.theme-ewh { background:#ffedd5; border-color:#fdba74; }
+.drlb-sec.theme-aoa { background:#fce7f3; border-color:#f9a8d4; }
+.drlb-sec.theme-fac, .drlb-sec.theme-load { background:#dbeafe; border-color:#93c5fd; }
+.drlb-sec.theme-parent { background:#e0f2fe; border-color:#7dd3fc; }
+.drlb-sec.theme-follow { background:#d1fae5; border-color:#6ee7b7; }
+.drlb-sec.theme-sif { background:#fef9c3; border-color:#fde047; }
+.drlb-sec.theme-once-sem { background:#ede9fe; border-color:#c4b5fd; }
+.drlb-sec.theme-extra-act { background:#ccfbf1; border-color:#5eead4; }
+.drlb-sec.theme-hod { background:#fef3c7; border-color:#fcd34d; }
+.drlb-sec.theme-plus { background:#ecfdf5; border-color:#6ee7b7; color:#047857; }
+.drlb-sec.theme-total { background:linear-gradient(135deg,#5b21b6,#7c3aed); color:#fff; border:0; grid-column: 1 / -1; }
+.drlb-sec.theme-total .s-lbl { color:rgba(255,255,255,.85); }
+.drlb-empty { background:#fff; border:1px dashed #cbd5e1; border-radius:16px; padding:2rem; text-align:center; color:#64748b; }
+</style>
+
+<div class="drlb">
+  <div class="drlb-hero">
+    <div>
+      <h1><i class="fas fa-ranking-star me-2"></i>{{ product_title }}</h1>
+      <p>{{ scope_label }} · cumulative · one person once · tap a card for section totals</p>
+    </div>
+    <a href="{{ hub_url }}" class="btn btn-outline-light btn-sm rounded-pill">Hub</a>
+  </div>
+
+  <form method="get" class="drlb-filters">
+    <div class="row g-3 align-items-end">
+      <div class="col-md-5">
+        <label class="form-label">Academic semester</label>
+        <select name="institute_semester_id" class="form-select" onchange="this.form.submit()">
+          <option value="" {% if not selected_semester_id %}selected{% endif %}>All active semesters</option>
+          {% for s in semesters %}
+          <option value="{{ s.pk }}" {% if selected_semester_id == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-5">
+        <label class="form-label">Department</label>
+        <select name="department_id" class="form-select" onchange="this.form.submit()">
+          <option value="" {% if not selected_department_id %}selected{% endif %}>All departments</option>
+          {% for d in filter_departments %}
+          <option value="{{ d.pk }}" {% if selected_department_id == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}{% if d.institute_semester %} — {{ d.institute_semester.label }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <a class="btn btn-outline-secondary w-100 rounded-pill" href="{{ leaderboard_url }}">Reset</a>
+      </div>
+    </div>
+  </form>
+
+  <div class="drlb-stats">
+    <div class="drlb-stat s1"><div class="lbl">Faculty</div><div class="val">{{ faculty_count }}</div></div>
+    <div class="drlb-stat s2"><div class="lbl">Saved rows</div><div class="val">{{ entry_count }}</div></div>
+    <div class="drlb-stat s3"><div class="lbl">Faculty credit</div><div class="val">{{ grand_faculty|creditformat }}</div></div>
+    <div class="drlb-stat s4"><div class="lbl">HOD net</div><div class="val">{{ grand_hod|creditformat }}</div></div>
+    <div class="drlb-stat s5"><div class="lbl">HOD positive</div><div class="val">{{ grand_attr|creditformat }}</div></div>
+    <div class="drlb-stat s6"><div class="lbl">{{ total_label }}</div><div class="val">{{ grand_total|creditformat }}</div></div>
+  </div>
+
+  {% if ranking %}
+  <div class="drlb-list" id="drlbList">
+    {% for r in ranking %}
+    <article class="drlb-card" data-drlb-card>
+      <button type="button" class="drlb-card-btn" data-drlb-toggle aria-expanded="false">
+        <span class="drlb-rank {% if forloop.counter == 1 %}gold{% elif forloop.counter == 2 %}silver{% elif forloop.counter == 3 %}bronze{% endif %}">{{ forloop.counter }}</span>
+        <div>
+          <div class="drlb-name">{{ r.faculty.full_name }} <span style="opacity:.55;font-weight:700;">{{ r.faculty.short_name }}</span></div>
+          <div class="drlb-meta">
+            {% if r.semester_labels %}{{ r.semester_labels }} · {% endif %}{{ r.department_names|default:"—" }}
+            · {{ r.days }} day{{ r.days|pluralize }}
+          </div>
+        </div>
+        <div class="drlb-total-wrap">
+          <div class="drlb-total-lbl">{{ total_label }}</div>
+          <div class="drlb-total-val">{{ r.total|creditformat }}</div>
+          <div class="drlb-track"><i style="width:{{ r.pct }}%;"></i></div>
+        </div>
+        <i class="fas fa-chevron-down drlb-chev"></i>
+      </button>
+      <div class="drlb-panel">
+        <div class="drlb-panel-title"><i class="fas fa-layer-group me-1"></i> Section-wise total credit</div>
+        <div class="drlb-secs">
+          {% for sec in r.sections %}
+          <div class="drlb-sec theme-{{ sec.theme }}">
+            <div class="s-lbl">{{ sec.label }}</div>
+            <div class="s-val">{{ sec.value|creditformat }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="drlb-empty">No faculty found for this filter. Check active semesters / departments.</div>
+  {% endif %}
+</div>
+
+<script>
+(function(){
+  var list = document.getElementById('drlbList');
+  if (!list) return;
+  list.querySelectorAll('[data-drlb-toggle]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var card = btn.closest('[data-drlb-card]');
+      if (!card) return;
+      var open = card.classList.contains('is-open');
+      list.querySelectorAll('[data-drlb-card].is-open').forEach(function(c){
+        c.classList.remove('is-open');
+        var b = c.querySelector('[data-drlb-toggle]');
+        if (b) b.setAttribute('aria-expanded', 'false');
+      });
+      if (!open) {
+        card.classList.add('is-open');
+        btn.setAttribute('aria-expanded', 'true');
+      }
+    });
+  });
+})();
+</script>

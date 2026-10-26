@@ -1,0 +1,24 @@
+<p class="ec-rule">Calls received ÷ 20 · Not received ÷ 100 · SMS ÷ 60 · Scanned answerbooks ÷ 60</p>
+<div class="row g-3">
+    <div class="col-md-12">
+        <label class="form-label ec">Description / remarks</label>
+        <textarea name="phone_call_description" class="form-control" rows="3" placeholder="Write anything — call notes, student/parent names, remarks…">{{ entry.phone_call_description|default:'' }}</textarea>
+        <div class="small text-muted mt-1">Optional free text — saved with this section.</div>
+    </div>
+    <div class="col-md-3">
+        <label class="form-label ec">Calls received</label>
+        <input type="number" min="0" name="calls_received_count" class="form-control" value="{{ entry.calls_received_count|default:0 }}">
+    </div>
+    <div class="col-md-3">
+        <label class="form-label ec">Calls not received</label>
+        <input type="number" min="0" name="calls_not_received_count" class="form-control" value="{{ entry.calls_not_received_count|default:0 }}">
+    </div>
+    <div class="col-md-3">
+        <label class="form-label ec">SMS count</label>
+        <input type="number" min="0" name="sms_count" class="form-control" value="{{ entry.sms_count|default:0 }}">
+    </div>
+    <div class="col-md-3">
+        <label class="form-label ec">Scanned answerbooks</label>
+        <input type="number" min="0" name="scanned_answerbooks_count" class="form-control" value="{{ entry.scanned_answerbooks_count|default:0 }}">
+    </div>
+</div>

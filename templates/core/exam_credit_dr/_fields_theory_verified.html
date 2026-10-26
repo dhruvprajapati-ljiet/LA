@@ -1,0 +1,16 @@
+<p class="ec-rule">Verified paper T1–T3 ÷ 100 · Verified paper T4 × 1.5 ÷ 100</p>
+<div class="row g-3">
+    <div class="col-12">
+        <label class="form-label ec">Description / remarks</label>
+        <textarea name="verified_description" class="form-control" rows="3" placeholder="Write anything — subject, verifier notes, remarks…">{{ entry.verified_description|default:'' }}</textarea>
+        <div class="small text-muted mt-1">Optional free text — saved with this section.</div>
+    </div>
+    <div class="col-md-4">
+        <label class="form-label ec">Verified paper T1–T3 count</label>
+        <input type="number" min="0" name="verified_t1_t3_count" class="form-control" value="{{ entry.verified_t1_t3_count|default:0 }}">
+    </div>
+    <div class="col-md-4">
+        <label class="form-label ec">Verified paper T4 count</label>
+        <input type="number" min="0" name="verified_t4_count" class="form-control" value="{{ entry.verified_t4_count|default:0 }}">
+    </div>
+</div>

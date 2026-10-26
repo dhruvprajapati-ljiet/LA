@@ -1,0 +1,246 @@
+{% extends 'base.html' %}
+{% load credit_tags %}
+{% block title %}Exam Credit DR{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/exam_credit_dr/_styles.html' %}
+{% endblock %}
+{% block content %}
+<div class="ec-page">
+<div class="ec-hero">
+    <div>
+        <h1>Exam Credit DR</h1>
+        <p>{{ faculty.full_name }} ({{ faculty.short_name }}) · {{ department.name }}{% if period.start_date %} · Period {{ period.start_date|date:"d M Y" }} – {{ period.end_date|date:"d M Y" }}{% endif %}</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'core:faculty_exam_credit_dr_department' %}" class="btn btn-outline-light btn-sm rounded-pill">Department table</a>
+    </div>
+</div>
+
+{% if not dates %}
+<div class="alert alert-warning">HOD has not set the Exam Credit DR start and end date yet. You cannot enter data until the period is opened.</div>
+{% else %}
+
+<button type="button" class="ec-cumulative-banner" data-bs-toggle="modal" data-bs-target="#ecCumulativeModal" aria-label="View cumulative Exam credit breakdown">
+    <div>
+        <div class="small text-uppercase fw-semibold" style="letter-spacing:.1em;opacity:.85;">Cumulative Exam credit · through {{ cumulative.through_date|date:"d M Y" }}</div>
+        <div class="ec-cum-val">{{ cumulative.cumulative_total|creditformat }} <span class="ec-cum-unit">cr</span></div>
+        <div class="small mt-2" style="opacity:.8;"><i class="fas fa-hand-pointer me-1"></i>Tap for date-wise breakdown{% if cumulative.day_count %} · {{ cumulative.day_count }} day{{ cumulative.day_count|pluralize }}{% endif %}</div>
+    </div>
+    <div class="ec-cumulative-side small">
+        <div>Faculty <strong>{{ cumulative.cumulative_faculty|creditformat }}</strong></div>
+        <div>HOD <strong>{{ cumulative.cumulative_hod|creditformat }}</strong></div>
+    </div>
+</button>
+
+<form method="get" class="ec-card mb-3">
+    <div class="ec-head">
+        <span><i class="fas fa-calendar-day me-2"></i>Select date</span>
+        <span class="sub">Lock {{ lock_label }} · past dates lock after that time</span>
+    </div>
+    <div class="ec-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label ec">Date</label>
+                <select name="date" class="form-select" onchange="this.form.submit()">
+                    {% for d in dates %}
+                    <option value="{{ d|date:'Y-m-d' }}" {% if selected_date == d %}selected{% endif %}>{{ d|date:"l, d M Y" }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% if section %}<input type="hidden" name="section" value="{{ section }}">{% endif %}
+            {% if sub %}<input type="hidden" name="sub" value="{{ sub }}">{% endif %}
+            <div class="col-md-8">
+                {% if locked %}
+                <div class="alert alert-danger mb-0 py-2">This date is <strong>locked</strong>. You can view HOD entries but cannot edit.</div>
+                {% else %}
+                <div class="alert alert-success mb-0 py-2">Open until <strong>{{ lock_label }}</strong> today (IST).</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</form>
+
+{% if selected_date %}
+<div class="ec-total-banner">
+    <div>
+        <div class="small text-uppercase fw-semibold" style="letter-spacing:.08em;opacity:.8;">This date · {{ selected_date|date:"d M Y" }}</div>
+        <div class="val">{{ day_total|creditformat }} <span style="font-size:1rem;opacity:.85;">cr</span></div>
+    </div>
+    <div class="small">
+        Faculty <strong>{{ bd.faculty_credit|creditformat }}</strong>
+        · HOD <strong>{{ day_hod_part|creditformat }}</strong>
+        {% if day_hod_plus %} · HOD name +<strong>{{ day_hod_plus|creditformat }}</strong>{% endif %}
+    </div>
+</div>
+
+{% if view_mode == 'landing' %}
+<p class="ec-section-kicker">Choose a section to enter credits</p>
+<div class="ec-section-grid">
+    <a class="ec-opt-card ec-opt-theory" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory">
+        <span class="ec-opt-pill">{{ bd.theory|creditformat }} cr</span>
+        <p class="ec-opt-title"><i class="fas fa-book-open me-2"></i>Theory Exam</p>
+        <p class="ec-opt-sub">College exam duties: supervision, exam coordination, question paper setting &amp; solution, answerbook evaluation, showing and verification.</p>
+    </a>
+    <a class="ec-opt-card ec-opt-practical" href="?date={{ selected_date|date:'Y-m-d' }}&section=practical">
+        <span class="ec-opt-pill">{{ bd.practical|creditformat }} cr</span>
+        <p class="ec-opt-title"><i class="fas fa-flask me-2"></i>Practical Exam</p>
+        <p class="ec-opt-sub">IPE / GP / DEMO / Project / Viva — enter evaluation credit and coordination credit (internal or external).</p>
+    </a>
+</div>
+
+<div class="ec-card sec-hod ec-hod-ro">
+    <div class="ec-head">
+        <span><i class="fas fa-user-tie me-2"></i>HOD section (read-only)</span>
+        <span class="ec-credit-pill">{{ bd.hod_credit|creditformat }} cr</span>
+    </div>
+    <div class="ec-body">
+        <p class="ec-rule mb-3">Filled by your HOD / admin only — same as Non-teaching DR. You can view adjustments here.</p>
+        <div class="ec-hod-grid">
+            <div class="ec-hod-stat"><span>Leave</span><strong>{{ entry.hod_leave_credit|default:0|creditformat }}</strong></div>
+            <div class="ec-hod-stat"><span>Error</span><strong>{{ entry.hod_error_credit|default:0|creditformat }}</strong></div>
+            <div class="ec-hod-stat"><span>Delay</span><strong>{{ entry.hod_delay_credit|default:0|creditformat }}</strong></div>
+            <div class="ec-hod-stat"><span>Comment</span><strong>{{ entry.hod_comment_credit|default:0|creditformat }}</strong></div>
+            <div class="ec-hod-stat"><span>Extra (+)</span><strong>{{ entry.hod_extra_credit|default:0|creditformat }}</strong></div>
+            <div class="ec-hod-stat"><span>Refusal</span><strong>{{ entry.hod_refusal_credit|default:0|creditformat }}</strong></div>
+            <div class="ec-hod-stat"><span>Argument</span><strong>{{ entry.hod_argument_credit|default:0|creditformat }}</strong></div>
+            <div class="ec-hod-stat"><span>Other −</span><strong>{{ entry.hod_other_minus|default:0|creditformat }}</strong></div>
+            <div class="ec-hod-stat"><span>Other +</span><strong>{{ entry.hod_other_plus|default:0|creditformat }}</strong></div>
+        </div>
+    </div>
+</div>
+
+{% elif view_mode == 'theory_subs' %}
+<p class="mb-3"><a class="ec-back" href="?date={{ selected_date|date:'Y-m-d' }}"><i class="fas fa-arrow-left"></i> Back to sections</a></p>
+<p class="ec-section-kicker">Theory Exam · choose a subsection</p>
+<div class="ec-section-grid">
+    <a class="ec-opt-card ec-opt-sub-card" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=supervision">
+        <span class="ec-opt-pill">{{ bd.supervision|creditformat }}</span>
+        <p class="ec-opt-title">Supervision</p>
+        <p class="ec-opt-sub">Duty during college exam (session, block, room, proxy/swap). Credit: T1–T3 × 1 · T4 SEE × 1.5 · Remedial × 2 per supervision taken.</p>
+    </a>
+    <a class="ec-opt-card ec-opt-sub-card ec-sub-coord" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=coordination">
+        <span class="ec-opt-pill">{{ bd.coordination|creditformat }}</span>
+        <p class="ec-opt-title">Coordination</p>
+        <p class="ec-opt-sub">Exam coordinator blocks: T1–T3/Rem × 0.25 · T4 × 0.40. Also enter Paper Showing and Paper Verification coordination credits.</p>
+    </a>
+    <a class="ec-opt-card ec-opt-sub-card ec-sub-qp" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=qp_setting">
+        <span class="ec-opt-pill">{{ bd.qp_setting|creditformat }}</span>
+        <p class="ec-opt-title">QP Setting</p>
+        <p class="ec-opt-sub">Question paper setting credit for T1–T3, T4 SEE and Remedial (enter calculated credit as per LJU paper-setting table).</p>
+    </a>
+    <a class="ec-opt-card ec-opt-sub-card ec-sub-qp" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=qp_solution">
+        <span class="ec-opt-pill">{{ bd.qp_solution|creditformat }}</span>
+        <p class="ec-opt-title">QP Solution</p>
+        <p class="ec-opt-sub">Question paper solution credit: typically 1 per solution (T1–T3), 1.5 (T4 SEE), 3 (Remedial) — enter the final credit.</p>
+    </a>
+    <a class="ec-opt-card ec-opt-sub-card ec-sub-eval" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=evaluation">
+        <span class="ec-opt-pill">{{ bd.evaluation|creditformat }}</span>
+        <p class="ec-opt-title">Evaluation</p>
+        <p class="ec-opt-sub">Answerbook evaluation credit for T1–T3, T4 SEE and Remedial (use Test Eval Credit sheet / marks-band rates, then enter credit).</p>
+    </a>
+    <a class="ec-opt-card ec-opt-sub-card ec-sub-show" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=showing">
+        <span class="ec-opt-pill">{{ bd.showing|creditformat }}</span>
+        <p class="ec-opt-title">Paper showing</p>
+        <p class="ec-opt-sub">Showing answerbooks to students. Typical rule: 0.75 credit per subject per batch (or 0.375 per test per division A+B).</p>
+    </a>
+    <a class="ec-opt-card ec-opt-sub-card ec-sub-ver" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=verified">
+        <span class="ec-opt-pill">{{ bd.verified|creditformat }}</span>
+        <p class="ec-opt-title">Verified paper</p>
+        <p class="ec-opt-sub">No. of papers verified. Credit = T1–T3 count ÷ 100 · T4 count × 1.5 ÷ 100.</p>
+    </a>
+</div>
+
+{% elif view_mode == 'form' %}
+{% if section == 'theory' %}
+<p class="mb-3"><a class="ec-back" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory"><i class="fas fa-arrow-left"></i> Back to Theory</a></p>
+{% else %}
+<p class="mb-3"><a class="ec-back" href="?date={{ selected_date|date:'Y-m-d' }}"><i class="fas fa-arrow-left"></i> Back to sections</a></p>
+{% endif %}
+
+<form method="post" class="{% if locked %}ec-locked{% endif %}">
+    {% csrf_token %}
+    <input type="hidden" name="report_date" value="{{ selected_date|date:'Y-m-d' }}">
+    <input type="hidden" name="section" value="{{ section }}">
+    {% if sub %}<input type="hidden" name="sub" value="{{ sub }}">{% endif %}
+
+    <div class="ec-card {% if section == 'theory' %}sec-theory{% else %}sec-practical{% endif %}">
+        <div class="ec-head">
+            <span>
+                {% if section == 'theory' and sub == 'supervision' %}<i class="fas fa-chalkboard-teacher me-2"></i>Supervision
+                {% elif section == 'theory' and sub == 'coordination' %}<i class="fas fa-sitemap me-2"></i>Coordination
+                {% elif section == 'theory' and sub == 'qp_setting' %}<i class="fas fa-file-alt me-2"></i>QP Setting
+                {% elif section == 'theory' and sub == 'qp_solution' %}<i class="fas fa-lightbulb me-2"></i>QP Solution
+                {% elif section == 'theory' and sub == 'evaluation' %}<i class="fas fa-check-double me-2"></i>Evaluation
+                {% elif section == 'theory' and sub == 'showing' %}<i class="fas fa-eye me-2"></i>Paper showing
+                {% elif section == 'theory' and sub == 'verified' %}<i class="fas fa-clipboard-check me-2"></i>Verified paper
+                {% elif section == 'practical' %}<i class="fas fa-flask me-2"></i>Practical Exam
+                {% endif %}
+            </span>
+            <span class="ec-credit-pill">
+                {% if sub == 'supervision' %}{{ bd.supervision|creditformat }}
+                {% elif sub == 'coordination' %}{{ bd.coordination|creditformat }}
+                {% elif sub == 'qp_setting' %}{{ bd.qp_setting|creditformat }}
+                {% elif sub == 'qp_solution' %}{{ bd.qp_solution|creditformat }}
+                {% elif sub == 'evaluation' %}{{ bd.evaluation|creditformat }}
+                {% elif sub == 'showing' %}{{ bd.showing|creditformat }}
+                {% elif sub == 'verified' %}{{ bd.verified|creditformat }}
+                {% elif section == 'practical' %}{{ bd.practical|creditformat }}
+                {% endif %} cr
+            </span>
+        </div>
+        <div class="ec-body">
+            {% if section == 'theory' and sub == 'supervision' %}{% include 'core/exam_credit_dr/_fields_theory_supervision.html' %}
+            {% elif section == 'theory' and sub == 'coordination' %}{% include 'core/exam_credit_dr/_fields_theory_coordination.html' %}
+            {% elif section == 'theory' and sub == 'qp_setting' %}{% include 'core/exam_credit_dr/_fields_theory_qp_setting.html' %}
+            {% elif section == 'theory' and sub == 'qp_solution' %}{% include 'core/exam_credit_dr/_fields_theory_qp_solution.html' %}
+            {% elif section == 'theory' and sub == 'evaluation' %}{% include 'core/exam_credit_dr/_fields_theory_evaluation.html' %}
+            {% elif section == 'theory' and sub == 'showing' %}{% include 'core/exam_credit_dr/_fields_theory_showing.html' %}
+            {% elif section == 'theory' and sub == 'verified' %}{% include 'core/exam_credit_dr/_fields_theory_verified.html' %}
+            {% elif section == 'practical' %}{% include 'core/exam_credit_dr/_fields_practical.html' %}
+            {% endif %}
+            {% if not locked %}
+            <div class="ec-save-bar">
+                <button type="submit" class="btn btn-success"><i class="fas fa-save me-2"></i>Save this section</button>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</form>
+{% endif %}
+
+{% endif %}{# selected_date #}
+{% endif %}{# dates #}
+
+<div class="modal fade" id="ecCumulativeModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content" style="border-radius:16px;overflow:hidden;font-family:var(--ec-font);">
+            <div class="modal-header" style="background:linear-gradient(135deg,#0f172a,#312e81);color:#fff;">
+                <h5 class="modal-title fw-bold">Cumulative Exam Credit</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-3 fw-semibold">Faculty {{ cumulative.cumulative_faculty|creditformat }} · HOD {{ cumulative.cumulative_hod|creditformat }} · Total <strong>{{ cumulative.cumulative_total|creditformat }}</strong></p>
+                <div class="table-responsive">
+                    <table class="table table-sm ec-table mb-0">
+                        <thead><tr><th>Date</th><th>Faculty</th><th>HOD</th><th>Total</th></tr></thead>
+                        <tbody>
+                        {% for day in cumulative.credit_days %}
+                        <tr>
+                            <td>{{ day.date|date:"d M Y" }}</td>
+                            <td>{{ day.bd.faculty_credit|creditformat }}</td>
+                            <td>{{ day.bd.hod_credit|creditformat }}{% if day.hod_attributed_plus %} (+{{ day.hod_attributed_plus|creditformat }}){% endif %}</td>
+                            <td><strong>{{ day.total_with_hod|creditformat }}</strong></td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="4" class="text-muted">No credit days yet.</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+{% endblock %}

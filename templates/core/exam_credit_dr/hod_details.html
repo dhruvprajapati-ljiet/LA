@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}Exam Credit DR details{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/exam_credit_dr/_styles.html' %}
+{% endblock %}
+{% block content %}
+<div class="ec-page">
+<div class="ec-hero">
+    <div>
+        <h1>Exam Credit DR details</h1>
+        <p>{% if semester_wide %}{{ scope_label }} · all departments · faculty once each{% else %}{{ department.name }} · all faculty{% endif %} · tap a row for full section breakdown</p>
+    </div>
+    <a href="{% url 'core:hod_exam_credit_dr_hub' %}{{ scope_qs }}" class="btn btn-outline-light btn-sm rounded-pill">Hub</a>
+</div>
+{% include 'core/exam_credit_dr/_details_table.html' %}
+</div>
+{% endblock %}

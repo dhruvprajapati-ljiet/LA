@@ -1,0 +1,13 @@
+<p class="ec-rule">1 credit = 5 hours.</p>
+<div class="row g-3">
+    <div class="col-md-8">
+        <label class="form-label ec">Description / remarks</label>
+        <textarea name="ewh_description" class="form-control" rows="3" placeholder="Write anything — stayback / holiday / VL / activity details…">{{ entry.ewh_description|default:'' }}</textarea>
+        <div class="small text-muted mt-1">Optional free text — saved with this section.</div>
+    </div>
+    <div class="col-md-4">
+        <label class="form-label ec">Hours</label>
+        <input type="number" step="any" min="0" name="ewh_hours" class="form-control" value="{{ entry.ewh_hours|default:0 }}">
+        <div class="small text-muted mt-1">Credit = hours ÷ 5</div>
+    </div>
+</div>

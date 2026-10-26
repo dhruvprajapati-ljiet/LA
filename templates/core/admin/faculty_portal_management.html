@@ -154,6 +154,19 @@
                             <td class="text-muted small">Faculty entry, department table, and analytics. HOD / admin NT DR is unchanged.</td>
                         </tr>
                         <tr>
+                            <td>Exam Credit DR</td>
+                            <td class="text-center">
+                                <span class="badge {% if department.institute_semester and department.institute_semester.faculty_exam_credit_dr_enabled %}bg-success{% else %}bg-secondary{% endif %}">
+                                    {% if department.institute_semester %}{{ department.institute_semester.faculty_exam_credit_dr_enabled|yesno:"On,Off" }}{% else %}Off{% endif %}
+                                </span>
+                            </td>
+                            <td class="text-muted small">
+                                Controlled by super admin on
+                                <a href="{% url 'core:admin_semester_list' %}">Academic semesters</a>
+                                (per semester). Not changed here.
+                            </td>
+                        </tr>
+                        <tr>
                             <td>Mentorship Students</td>
                             <td class="text-center">
                                 <div class="form-check form-switch d-inline-block mb-0">

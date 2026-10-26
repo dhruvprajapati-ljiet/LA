@@ -1,0 +1,82 @@
+{% extends 'base.html' %}
+{% block title %}Exam Credit DR management{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/exam_credit_dr/_styles.html' %}
+{% endblock %}
+{% block content %}
+<div class="ec-hero">
+    <div>
+        <h1>Exam Credit DR management</h1>
+        <p>{{ department.name }} · period window and daily lock time</p>
+    </div>
+    <a href="{% url 'core:hod_exam_credit_dr_hub' %}{{ scope_qs }}" class="btn btn-outline-light btn-sm rounded-pill">Hub</a>
+</div>
+{% include 'core/exam_credit_dr/_scope_bar.html' %}
+
+<form method="post" class="ec-card">
+    {% csrf_token %}
+    {% if scope.selected_semester_id %}<input type="hidden" name="institute_semester_id" value="{{ scope.selected_semester_id }}">{% endif %}
+    {% if scope.selected_department_id and scope.selected_department_id != 'all' %}<input type="hidden" name="department_id" value="{{ scope.selected_department_id }}">{% endif %}
+    <div class="ec-head"><span><i class="fas fa-calendar-week me-2"></i>Date period &amp; lock</span></div>
+    <div class="ec-body">
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label ec">Start date</label>
+                <input type="date" name="start_date" class="form-control" value="{% if period.start_date %}{{ period.start_date|date:'Y-m-d' }}{% endif %}">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label ec">End date</label>
+                <input type="date" name="end_date" class="form-control" value="{% if period.end_date %}{{ period.end_date|date:'Y-m-d' }}{% endif %}">
+            </div>
+            <div class="col-md-4 d-flex align-items-end">
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="lock_enabled" id="lockOn" {% if period.lock_enabled %}checked{% endif %}>
+                    <label class="form-check-label fw-semibold" for="lockOn">Enable daily lock</label>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label ec">Lock hour (IST)</label>
+                <select name="lock_hour" class="form-select">
+                    {% for h in hour_options %}
+                    <option value="{{ h }}" {% if period.lock_hour == h %}selected{% endif %}>{{ h|stringformat:"02d" }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label ec">Lock minute</label>
+                <select name="lock_minute" class="form-select">
+                    {% for m in minute_options %}
+                    <option value="{{ m }}" {% if period.lock_minute == m %}selected{% endif %}>{{ m|stringformat:"02d" }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label ec">Department HOD</label>
+                <select name="assigned_hod_id" class="form-select">
+                    <option value="">— Select HOD —</option>
+                    {% for h in hod_choices %}
+                    <option value="{{ h.pk }}" {% if period.assigned_hod_id == h.pk %}selected{% endif %}>{{ h.short_name }} — {{ h.full_name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+        <div class="mt-3">
+            <button type="submit" class="btn btn-success fw-semibold px-4"><i class="fas fa-save me-2"></i>Save</button>
+        </div>
+    </div>
+</form>
+
+{% if weeks %}
+<div class="ec-card">
+    <div class="ec-head"><span>Calendar weeks in this period</span></div>
+    <div class="ec-body">
+        <div class="d-flex flex-wrap gap-2">
+            {% for w in weeks %}
+            <span class="badge rounded-pill text-bg-dark">ISO Wk {{ w.week }} · {{ w.monday|date:"d M" }}–{{ w.saturday|date:"d M" }}</span>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

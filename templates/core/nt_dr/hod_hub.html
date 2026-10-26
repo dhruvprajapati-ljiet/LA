@@ -60,5 +60,16 @@
             </div>
         </a>
     </div>
+    {% if show_leaderboard %}
+    <div class="col-md-6 col-xl-4">
+        <a class="nt-card d-block text-decoration-none text-reset h-100" href="{% url 'core:hod_nt_dr_leaderboard' %}">
+            <div class="nt-head" style="background:linear-gradient(135deg,#0d9488,#0f766e);"><span><i class="fas fa-ranking-star me-2"></i>Leaderboard</span></div>
+            <div class="nt-body">
+                <p class="mb-1 fw-semibold text-dark">All active semesters · cumulative credit</p>
+                <p class="small text-muted mb-0">Highest first. Tap a faculty for section-wise totals. Filter by semester or department.</p>
+            </div>
+        </a>
+    </div>
+    {% endif %}
 </div>
 {% endblock %}

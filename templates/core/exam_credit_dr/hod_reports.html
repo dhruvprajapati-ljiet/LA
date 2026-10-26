@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% block title %}Exam Credit DR reports{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/exam_credit_dr/_styles.html' %}
+{% endblock %}
+{% block content %}
+<div class="ec-hero">
+    <div>
+        <h1>Exam Credit DR reports</h1>
+        <p>{% if semester_wide %}{{ scope_label }} · all departments{% else %}{{ department.name }}{% endif %} · day / week Excel</p>
+    </div>
+    <a href="{% url 'core:hod_exam_credit_dr_hub' %}{{ scope_qs }}" class="btn btn-outline-light btn-sm rounded-pill">Hub</a>
+</div>
+{% include 'core/exam_credit_dr/_scope_bar.html' %}
+
+{% if not weeks %}
+<div class="alert alert-warning">Set start and end date in <a href="{% url 'core:hod_exam_credit_dr_management' %}{{ scope_qs }}">management</a> first.</div>
+{% else %}
+<form method="get" class="ec-card">
+    <div class="ec-head"><span><i class="fas fa-calendar-week me-2"></i>Select week</span></div>
+    <div class="ec-body">
+        {% if scope.show_semester_dropdown %}
+        <input type="hidden" name="institute_semester_id" value="{{ scope.selected_semester_id }}">
+        {% endif %}
+        {% if scope.selected_department_id %}
+        <input type="hidden" name="department_id" value="{{ scope.selected_department_id }}">
+        {% endif %}
+        <div class="row g-3 align-items-end">
+            <div class="col-md-6">
+                <label class="form-label ec">Calendar week</label>
+                <select name="week" class="form-select" onchange="this.form.submit()">
+                    {% for w in weeks %}
+                    <option value="{{ w.year }}-{{ w.week }}" {% if sel_week and sel_week.year == w.year and sel_week.week == w.week %}selected{% endif %}>{{ w.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+    </div>
+</form>
+
+{% if sel_week %}
+<div class="ec-card">
+    <div class="ec-head">
+        <span>ISO Week {{ sel_week.week }}</span>
+        <span class="sub">{{ sel_week.monday|date:"d M Y" }} – {{ sel_week.saturday|date:"d M Y" }}</span>
+    </div>
+    <div class="ec-body">
+        <a class="btn btn-success fw-semibold me-2 mb-2" href="{% url 'core:hod_exam_credit_dr_excel' %}?week={{ sel_week.year }}-{{ sel_week.week }}&scope=week{% if scope.selected_department_id %}&department_id={{ scope.selected_department_id }}{% endif %}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">
+            <i class="fas fa-file-excel me-2"></i>Download full week + compile
+        </a>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            {% for d in sel_week.days %}
+            <a class="btn btn-outline-success btn-sm" href="{% url 'core:hod_exam_credit_dr_excel' %}?week={{ sel_week.year }}-{{ sel_week.week }}&scope=date&date={{ d|date:'Y-m-d' }}{% if scope.selected_department_id %}&department_id={{ scope.selected_department_id }}{% endif %}{% if scope.selected_semester_id %}&institute_semester_id={{ scope.selected_semester_id }}{% endif %}">
+                {{ d|date:"D, d M" }}
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -923,6 +923,13 @@ def faculty_portal_feature_allowed(request, url_name):
         'faculty_nt_dr_entry': getattr(d, 'faculty_show_nt_dr', True),
         'faculty_nt_dr_department': getattr(d, 'faculty_show_nt_dr', True),
         'faculty_nt_dr_analytics': getattr(d, 'faculty_show_nt_dr', True),
+        'faculty_nt_dr_excel': getattr(d, 'faculty_show_nt_dr', True),
+        'faculty_exam_credit_dr_entry': bool(
+            getattr(getattr(d, 'institute_semester', None), 'faculty_exam_credit_dr_enabled', False)
+        ),
+        'faculty_exam_credit_dr_department': bool(
+            getattr(getattr(d, 'institute_semester', None), 'faculty_exam_credit_dr_enabled', False)
+        ),
         'faculty_mark_analytics': d.faculty_show_mark_analytics,
         'faculty_mark_analytics_risk_excel': d.faculty_show_mark_analytics,
         'faculty_mark_analytics_risk_all_excel': d.faculty_show_mark_analytics,
@@ -2641,6 +2648,29 @@ def admin_institute_semester_list(request):
                 messages.success(
                     request,
                     f'SIF for faculty on "{sem.label}" is now {"on" if sem.faculty_sif_enabled else "off"}.',
+                )
+            return redirect('core:admin_semester_list')
+        if request.POST.get('toggle_faculty_exam_credit_dr'):
+            sid = request.POST.get('semester_id')
+            try:
+                sem = InstituteSemester.objects.filter(pk=int(sid)).first()
+            except (TypeError, ValueError):
+                sem = None
+            if sem:
+                if managed and sem.pk != managed.pk:
+                    messages.error(
+                        request,
+                        'You can only change Exam Credit DR for your assigned academic semester.',
+                    )
+                    return redirect('core:admin_semester_list')
+                sem.faculty_exam_credit_dr_enabled = (
+                    request.POST.get('faculty_exam_credit_dr_enabled') == 'on'
+                )
+                sem.save(update_fields=['faculty_exam_credit_dr_enabled'])
+                messages.success(
+                    request,
+                    f'Exam Credit DR for "{sem.label}" is now '
+                    f'{"on" if sem.faculty_exam_credit_dr_enabled else "off"}.',
                 )
             return redirect('core:admin_semester_list')
 

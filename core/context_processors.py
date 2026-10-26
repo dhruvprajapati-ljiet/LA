@@ -449,6 +449,29 @@ def sidebar_links(request):
                     ),
                 )
             )
+        from core.exam_credit_dr_views import can_access_exam_credit_dr_admin
+
+        if can_access_exam_credit_dr_admin(request):
+            links.append(
+                _make_link(
+                    request,
+                    'Exam Credit DR',
+                    'core:hod_exam_credit_dr_hub',
+                    'fa-graduation-cap',
+                    'hod_exam_credit_dr_hub',
+                    active_name_extra=(
+                        'hod_exam_credit_dr_management',
+                        'hod_exam_credit_dr_details',
+                        'hod_exam_credit_dr_hod_section',
+                        'hod_exam_credit_dr_edit_faculty',
+                        'hod_exam_credit_dr_delete_entry',
+                        'hod_exam_credit_dr_reports',
+                        'hod_exam_credit_dr_compile',
+                        'hod_exam_credit_dr_excel',
+                        'hod_exam_credit_dr_multi_week_excel',
+                    ),
+                )
+            )
         try:
             ci = next(i for i, l in enumerate(links) if l.get('active_name') == 'compile_attendance')
         except StopIteration:
@@ -591,6 +614,31 @@ def sidebar_links(request):
                         'hod_nt_dr_excel',
                         'hod_nt_dr_multi_week_excel',
                         'hod_nt_dr_analytics',
+                    ),
+                )
+            )
+        from core.exam_credit_dr_views import can_access_exam_credit_dr_admin
+
+        if can_access_exam_credit_dr_admin(request) and not any(
+            lk.get('active_name') == 'hod_exam_credit_dr_hub' for lk in links
+        ):
+            links.append(
+                _make_link(
+                    request,
+                    'Exam Credit DR',
+                    'core:hod_exam_credit_dr_hub',
+                    'fa-graduation-cap',
+                    'hod_exam_credit_dr_hub',
+                    active_name_extra=(
+                        'hod_exam_credit_dr_management',
+                        'hod_exam_credit_dr_details',
+                        'hod_exam_credit_dr_hod_section',
+                        'hod_exam_credit_dr_edit_faculty',
+                        'hod_exam_credit_dr_delete_entry',
+                        'hod_exam_credit_dr_reports',
+                        'hod_exam_credit_dr_compile',
+                        'hod_exam_credit_dr_excel',
+                        'hod_exam_credit_dr_multi_week_excel',
                     ),
                 )
             )
@@ -1207,6 +1255,11 @@ def sidebar_links(request):
             'show_project': getattr(nav_dept, 'faculty_show_project_solving', False) if nav_dept else False,
             'show_dr_load': getattr(nav_dept, 'faculty_show_dr_weekly_load', True) if nav_dept else True,
             'show_nt_dr': getattr(nav_dept, 'faculty_show_nt_dr', True) if nav_dept else True,
+            'show_exam_credit_dr': bool(
+                getattr(getattr(nav_dept, 'institute_semester', None), 'faculty_exam_credit_dr_enabled', False)
+            )
+            if nav_dept
+            else False,
             'show_mark_analytics': getattr(nav_dept, 'faculty_show_mark_analytics', True) if nav_dept else True,
             'show_marks_report': getattr(nav_dept, 'faculty_show_marks_report', True) if nav_dept else True,
             'show_student_marksheet': getattr(nav_dept, 'faculty_show_student_marksheet', True) if nav_dept else True,
@@ -1281,6 +1334,17 @@ def sidebar_links(request):
                     'fa-clipboard-list',
                     'faculty_nt_dr_entry',
                     active_name_extra=('faculty_nt_dr_department', 'faculty_nt_dr_analytics'),
+                )
+            )
+        if flags['show_exam_credit_dr']:
+            links.append(
+                _make_link(
+                    request,
+                    'Exam Credit DR',
+                    'core:faculty_exam_credit_dr_entry',
+                    'fa-graduation-cap',
+                    'faculty_exam_credit_dr_entry',
+                    active_name_extra=('faculty_exam_credit_dr_department',),
                 )
             )
         if flags['show_mentorship']:

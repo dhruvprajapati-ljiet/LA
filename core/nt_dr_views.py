@@ -30,6 +30,8 @@ from core.nt_dr_extra_activity import catalog_for_json
 from core.nt_dr_excel import (
     build_nt_dr_combined_workbook,
     build_nt_dr_compiled_range_workbook,
+    build_nt_dr_faculty_own_workbook,
+    build_nt_dr_multi_week_combined_workbook,
     build_nt_dr_multi_week_workbook,
     build_nt_dr_workbook,
     iso_weeks_in_range,
@@ -1023,6 +1025,82 @@ def faculty_nt_dr_entry(request):
 
 
 @login_required
+def faculty_nt_dr_excel(request):
+    """Faculty downloads own NT DR Excel: only dates with entries, last tab COMPILE."""
+    from core.views import _faculty_portal_guard_redirect, user_can_faculty
+
+    if not user_can_faculty(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+    blocked = _faculty_portal_guard_redirect(request, 'faculty_nt_dr_excel')
+    if blocked:
+        return blocked
+    fac = _faculty_user(request)
+    if not fac:
+        return redirect('accounts:role_redirect')
+    dept = _faculty_dept(request, fac)
+    if not dept:
+        messages.error(request, 'No working division selected.')
+        return redirect('core:faculty_dashboard')
+    period = get_or_create_period(dept)
+    if not period.start_date:
+        messages.error(request, 'HOD has not set the Non-teaching DR period yet.')
+        return redirect('core:faculty_nt_dr_entry')
+
+    today = timezone.now().astimezone(IST).date()
+    end = min(today, period.end_date or today)
+    start = period.start_date
+    if end < start:
+        messages.error(request, 'No dates available in the Non-teaching DR period yet.')
+        return redirect('core:faculty_nt_dr_entry')
+
+    entries = list(
+        NonTeachingDrEntry.objects.filter(
+            faculty=fac,
+            department=dept,
+            report_date__gte=start,
+            report_date__lte=end,
+        )
+        .select_related('faculty', 'attributed_hod')
+        .order_by('report_date')
+    )
+    entries_by_date = {e.report_date: e for e in entries}
+    attr_by_date = _hod_attribution_for_faculty_by_date(fac, dept, period, start, end)
+    all_dates = set(entries_by_date.keys()) | {d for d, v in attr_by_date.items() if v}
+
+    zero = Decimal('0')
+    days: list = []
+    for d in sorted(all_dates):
+        entry = entries_by_date.get(d)
+        bd = breakdown_from_values(values_from_entry(entry) if entry else {})
+        plus = attr_by_date.get(d, zero) or zero
+        fac_part = bd.get('faculty_credit', zero) or zero
+        hod_part = (bd.get('hod_credit', zero) or zero) + plus
+        total = (bd.get('total', zero) or zero) + plus
+        if fac_part == zero and hod_part == zero and total == zero:
+            continue
+        days.append(d)
+
+    if not days:
+        messages.warning(request, 'No Non-teaching DR dates with entries to download yet.')
+        return redirect('core:faculty_nt_dr_entry')
+
+    wb = build_nt_dr_faculty_own_workbook(
+        dept,
+        fac,
+        entries,
+        days,
+        attr_by_date=attr_by_date,
+    )
+    sn = (fac.short_name or 'FAC').strip().replace(' ', '_')
+    fname = (
+        f'NT_DR_{sn}_{dept.name}_{days[0].strftime("%d-%m-%Y")}_to_'
+        f'{days[-1].strftime("%d-%m-%Y")}.xlsx'
+    ).replace(' ', '_')
+    return workbook_response(wb, fname)
+
+
+@login_required
 def faculty_nt_dr_department(request):
     from core.views import _faculty_portal_guard_redirect, user_can_faculty
 
@@ -1047,8 +1125,11 @@ def hod_nt_dr_hub(request):
     if not _admin_ok(request):
         messages.error(request, 'Access denied.')
         return redirect('accounts:role_redirect')
+    from core.nt_dr_leaderboard import can_access_nt_dr_leaderboard
+
     scope = _nt_dr_scope(request)
     show_compile = can_access_nt_dr_compiled_export(request)
+    show_leaderboard = can_access_nt_dr_leaderboard(request)
     compile_catalog = _nt_dr_compile_catalog(scope) if show_compile else None
     if scope.get('all_departments'):
         return render(
@@ -1060,6 +1141,7 @@ def hod_nt_dr_hub(request):
                 'scope_qs': _scope_query_suffix(scope),
                 'show_nt_dr_compile': show_compile,
                 'compile_catalog': compile_catalog,
+                'show_leaderboard': show_leaderboard,
             },
         )
     dept, scope = _resolve_admin_dept(request, scope)
@@ -1083,6 +1165,7 @@ def hod_nt_dr_hub(request):
             'scope_qs': _scope_query_suffix(scope),
             'show_nt_dr_compile': show_compile,
             'compile_catalog': compile_catalog,
+            'show_leaderboard': show_leaderboard,
         },
     )
 
@@ -1447,28 +1530,35 @@ def hod_nt_dr_compile(request):
         return redirect('accounts:role_redirect')
     scope = _nt_dr_scope(request)
     dept, scope = _resolve_admin_dept(request, scope)
-    if not dept and not scope.get('all_departments'):
+    if not dept and not scope.get('all_departments') and scope.get('kind') != 'selectable':
         return redirect('core:admin_dashboard')
+
+    multi_scope = scope.get('kind') != 'department_fixed'
+    compile_catalog = _nt_dr_compile_catalog(scope) if multi_scope else None
+
+    # Weeks = union of periods for departments in current scope (or all catalog depts)
+    week_depts = list(scope.get('departments') or [])
+    if multi_scope and compile_catalog and compile_catalog.get('departments'):
+        ids = [x['id'] for x in compile_catalog['departments']]
+        week_depts = list(
+            Department.objects.filter(pk__in=ids).select_related('institute_semester')
+        )
+    if dept and not multi_scope:
+        week_depts = [dept]
+
+    seen = set()
+    weeks = []
+    for d in week_depts:
+        p = get_or_create_period(d)
+        if not p.start_date or not p.end_date:
+            continue
+        for w in iso_weeks_in_range(p.start_date, p.end_date):
+            key = (w['year'], w['week'])
+            if key not in seen:
+                seen.add(key)
+                weeks.append(w)
+    weeks.sort(key=lambda x: (x['year'], x['week']))
     period = get_or_create_period(dept) if dept else None
-    weeks = (
-        iso_weeks_in_range(period.start_date, period.end_date)
-        if period and period.start_date and period.end_date
-        else []
-    )
-    # For all-departments scope, union weeks across departments that have periods
-    if scope.get('all_departments') and not weeks:
-        seen = set()
-        weeks = []
-        for d in scope.get('departments') or []:
-            p = get_or_create_period(d)
-            if not p.start_date or not p.end_date:
-                continue
-            for w in iso_weeks_in_range(p.start_date, p.end_date):
-                key = (w['year'], w['week'])
-                if key not in seen:
-                    seen.add(key)
-                    weeks.append(w)
-        weeks.sort(key=lambda x: (x['year'], x['week']))
 
     return render(
         request,
@@ -1479,6 +1569,8 @@ def hod_nt_dr_compile(request):
             'weeks': weeks,
             'scope': scope,
             'scope_qs': _scope_query_suffix(scope),
+            'multi_scope': multi_scope,
+            'compile_catalog': compile_catalog,
         },
     )
 
@@ -1515,12 +1607,16 @@ def hod_nt_dr_multi_week_excel(request):
         messages.error(request, 'Select at least one valid week.')
         return _redirect_nt('core:hod_nt_dr_compile', scope)
 
-    # All-departments ZIP of multi-week workbooks
-    if scope.get('all_departments') and (request.GET.get('scope') or '') == 'all_departments':
+    # Optional ZIP: one workbook per department (legacy)
+    if (request.GET.get('scope') or '') == 'all_departments':
+        depts_zip = list(scope.get('departments') or [])
+        if not depts_zip:
+            dept, scope = _resolve_admin_dept(request, scope)
+            depts_zip = [dept] if dept else []
         buf = io.BytesIO()
         count = 0
         with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
-            for dept in scope.get('departments') or []:
+            for dept in depts_zip:
                 period = get_or_create_period(dept)
                 if not period.start_date or not period.end_date:
                     continue
@@ -1556,35 +1652,98 @@ def hod_nt_dr_multi_week_excel(request):
         resp['Content-Disposition'] = 'attachment; filename="NT_DR_Compile_multi_week_all_depts.zip"'
         return resp
 
-    dept, scope = _resolve_admin_dept(request, scope)
-    if not dept:
-        return _redirect_nt('core:hod_nt_dr_compile', scope)
-    period = get_or_create_period(dept)
-    if not period.start_date or not period.end_date:
-        messages.error(request, 'Set start and end date in Non-teaching DR management first.')
-        return _redirect_nt('core:hod_nt_dr_management', scope)
+    # Multi-select semesters + departments → one combined Excel (faculty once)
+    from core.semester_scope import departments_for_institute_semester
 
-    weeks_all = iso_weeks_in_range(period.start_date, period.end_date)
-    sel = [w for w in weeks_all if (w['year'], w['week']) in set(wanted)]
+    sem_ids = []
+    for raw in request.GET.getlist('semester_id') or request.GET.getlist('institute_semester_id'):
+        if str(raw).isdigit():
+            sem_ids.append(int(raw))
+    dept_ids = []
+    for raw in request.GET.getlist('department_id'):
+        if str(raw).isdigit():
+            dept_ids.append(int(raw))
+
+    if scope.get('kind') == 'department_fixed':
+        dept, scope = _resolve_admin_dept(request, scope)
+        if not dept:
+            return _redirect_nt('core:hod_nt_dr_compile', scope)
+        departments = [dept]
+    elif dept_ids or sem_ids:
+        allowed_sems = {s.pk: s for s in (scope.get('semester_choices') or [])}
+        if not allowed_sems and scope.get('selected_semester_id'):
+            s = InstituteSemester.objects.filter(pk=scope['selected_semester_id']).first()
+            if s:
+                allowed_sems = {s.pk: s}
+        if not sem_ids:
+            sem_ids = list(allowed_sems.keys())
+        sem_ids = [sid for sid in sem_ids if sid in allowed_sems]
+        allowed_depts: dict[int, Department] = {}
+        for sid in sem_ids:
+            for d in departments_for_institute_semester(allowed_sems[sid]):
+                allowed_depts[d.pk] = d
+        if not dept_ids:
+            dept_ids = list(allowed_depts.keys())
+        departments = [allowed_depts[did] for did in dept_ids if did in allowed_depts]
+    elif scope.get('all_departments'):
+        departments = list(scope.get('departments') or [])
+    else:
+        dept, scope = _resolve_admin_dept(request, scope)
+        departments = [dept] if dept else []
+
+    if not departments:
+        messages.error(request, 'Select at least one department.')
+        return _redirect_nt('core:hod_nt_dr_compile', scope)
+
+    wanted_set = set(wanted)
+    seen_week = set()
+    sel = []
+    for d in departments:
+        period = get_or_create_period(d)
+        if not period.start_date or not period.end_date:
+            continue
+        for w in iso_weeks_in_range(period.start_date, period.end_date):
+            key = (w['year'], w['week'])
+            if key in wanted_set and key not in seen_week:
+                seen_week.add(key)
+                sel.append(w)
+    sel.sort(key=lambda x: (x['year'], x['week']))
     if not sel:
-        messages.error(request, 'Selected weeks are outside this department period.')
+        messages.error(request, 'Selected weeks are outside the chosen department period(s).')
         return _redirect_nt('core:hod_nt_dr_compile', scope)
 
     days = []
-    seen = set()
+    seen_d = set()
     for w in sel:
         for d in w['days']:
-            if d not in seen:
-                seen.add(d)
+            if d not in seen_d:
+                seen_d.add(d)
                 days.append(d)
 
-    faculties = _dept_faculty_list(dept)
-    entries = list(
-        NonTeachingDrEntry.objects.filter(department=dept, report_date__in=days).select_related('faculty')
-    )
-    wb = build_nt_dr_multi_week_workbook(dept, faculties, entries, sel)
+    # Single department → existing workbook; multiple → merge faculty by short_name once
+    if len(departments) == 1:
+        dept = departments[0]
+        faculties = _dept_faculty_list(dept)
+        entries = list(
+            NonTeachingDrEntry.objects.filter(department=dept, report_date__in=days).select_related(
+                'faculty'
+            )
+        )
+        wb = build_nt_dr_multi_week_workbook(dept, faculties, entries, sel)
+        label = dept.name
+    else:
+        faculty_groups = _nt_dr_combined_faculty_groups(departments)
+        entries = list(
+            NonTeachingDrEntry.objects.filter(
+                department_id__in=[d.pk for d in departments],
+                report_date__in=days,
+            ).select_related('faculty', 'department', 'department__institute_semester')
+        )
+        wb = build_nt_dr_multi_week_combined_workbook(departments, faculty_groups, entries, sel)
+        label = f'{len(departments)}depts'
+
     wks = '_'.join(f'W{w["week"]}' for w in sel[:8])
-    fname = f'NT_DR_Compile_{dept.name}_{wks}_{timezone.now().strftime("%Y%m%d")}.xlsx'.replace(' ', '_')
+    fname = f'NT_DR_Compile_{label}_{wks}_{timezone.now().strftime("%Y%m%d")}.xlsx'.replace(' ', '_')
     return workbook_response(wb, fname)
 
 
@@ -1989,6 +2148,74 @@ def hod_nt_dr_analytics(request):
             'selected_faculty_id': str(selected_faculty_id) if selected_faculty_id else 'all',
             'scope': scope,
             'scope_qs': _scope_query_suffix(scope),
+            **data,
+        },
+    )
+
+
+@login_required
+def hod_nt_dr_leaderboard(request):
+    """Super admin only: cumulative NT DR leaderboard (deduped, highest first)."""
+    from django.urls import reverse
+
+    from core.nt_dr_leaderboard import (
+        active_leaderboard_semesters,
+        build_nt_dr_leaderboard,
+        can_access_nt_dr_leaderboard,
+        departments_for_leaderboard,
+        faculties_raw_for_departments,
+    )
+
+    if not can_access_nt_dr_leaderboard(request):
+        messages.error(request, 'Access denied. Leaderboard is for super admin only.')
+        return redirect('core:hod_nt_dr_hub')
+
+    semesters = active_leaderboard_semesters()
+    sem_raw = (request.GET.get('institute_semester_id') or '').strip()
+    dept_raw = (request.GET.get('department_id') or '').strip()
+
+    selected_semester = None
+    if sem_raw.isdigit():
+        selected_semester = next((s for s in semesters if s.pk == int(sem_raw)), None)
+        if selected_semester is None:
+            selected_semester = InstituteSemester.objects.filter(pk=int(sem_raw)).first()
+
+    selected_department_id = int(dept_raw) if dept_raw.isdigit() else None
+    departments = departments_for_leaderboard(
+        semester=selected_semester,
+        department_id=selected_department_id,
+    )
+    filter_departments = departments_for_leaderboard(semester=selected_semester)
+
+    faculties_raw = faculties_raw_for_departments(departments)
+    data = build_nt_dr_leaderboard(
+        departments=departments,
+        faculties_raw=faculties_raw,
+    )
+
+    scope_label = (
+        selected_semester.label
+        if selected_semester
+        else 'All active semesters'
+    )
+    if selected_department_id and departments:
+        scope_label = f'{scope_label} · {departments[0].name}'
+
+    return render(
+        request,
+        'core/nt_dr/leaderboard.html',
+        {
+            'semesters': semesters,
+            'filter_departments': filter_departments,
+            'selected_semester_id': str(selected_semester.pk) if selected_semester else '',
+            'selected_department_id': str(selected_department_id) if selected_department_id else '',
+            'scope_label': scope_label,
+            'departments': departments,
+            'product_title': 'NT DR Leaderboard',
+            'total_label': 'Total NT',
+            'hub_url': reverse('core:hod_nt_dr_hub'),
+            'leaderboard_url': reverse('core:hod_nt_dr_leaderboard'),
+            'hero_gradient': 'linear-gradient(125deg,#042f2e 0%,#0f766e 48%,#06b6d4 100%)',
             **data,
         },
     )

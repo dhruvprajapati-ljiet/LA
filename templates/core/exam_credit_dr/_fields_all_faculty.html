@@ -1,0 +1,34 @@
+{# Full faculty fields for HOD edit #}
+{% load credit_tags %}
+<div class="ec-card sec-theory mb-3">
+    <div class="ec-head"><span>Theory — Supervision</span><span class="ec-credit-pill">{{ bd.supervision|creditformat }}</span></div>
+    <div class="ec-body">{% include 'core/exam_credit_dr/_fields_theory_supervision.html' %}</div>
+</div>
+<div class="ec-card sec-theory mb-3">
+    <div class="ec-head"><span>Theory — Coordination</span><span class="ec-credit-pill">{{ bd.coordination|creditformat }}</span></div>
+    <div class="ec-body">{% include 'core/exam_credit_dr/_fields_theory_coordination.html' %}</div>
+</div>
+<div class="ec-card sec-theory mb-3">
+    <div class="ec-head"><span>Theory — QP Setting</span><span class="ec-credit-pill">{{ bd.qp_setting|creditformat }}</span></div>
+    <div class="ec-body">{% include 'core/exam_credit_dr/_fields_theory_qp_setting.html' %}</div>
+</div>
+<div class="ec-card sec-theory mb-3">
+    <div class="ec-head"><span>Theory — QP Solution</span><span class="ec-credit-pill">{{ bd.qp_solution|creditformat }}</span></div>
+    <div class="ec-body">{% include 'core/exam_credit_dr/_fields_theory_qp_solution.html' %}</div>
+</div>
+<div class="ec-card sec-theory mb-3">
+    <div class="ec-head"><span>Theory — Evaluation</span><span class="ec-credit-pill">{{ bd.evaluation|creditformat }}</span></div>
+    <div class="ec-body">{% include 'core/exam_credit_dr/_fields_theory_evaluation.html' %}</div>
+</div>
+<div class="ec-card sec-theory mb-3">
+    <div class="ec-head"><span>Theory — Paper showing</span><span class="ec-credit-pill">{{ bd.showing|creditformat }}</span></div>
+    <div class="ec-body">{% include 'core/exam_credit_dr/_fields_theory_showing.html' %}</div>
+</div>
+<div class="ec-card sec-theory mb-3">
+    <div class="ec-head"><span>Theory — Verified paper</span><span class="ec-credit-pill">{{ bd.verified|creditformat }}</span></div>
+    <div class="ec-body">{% include 'core/exam_credit_dr/_fields_theory_verified.html' %}</div>
+</div>
+<div class="ec-card sec-practical mb-3">
+    <div class="ec-head"><span>Practical Exam</span><span class="ec-credit-pill">{{ bd.practical|creditformat }}</span></div>
+    <div class="ec-body">{% include 'core/exam_credit_dr/_fields_practical.html' %}</div>
+</div>

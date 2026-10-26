@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% block title %}Exam Credit DR{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% include 'core/exam_credit_dr/_styles.html' %}
+{% endblock %}
+{% block content %}
+<div class="ec-page">
+<div class="ec-hero">
+    <div>
+        <h1>Exam Credit DR</h1>
+        <p>{% if semester_wide %}{{ scope_label }} · all departments{% else %}{{ department.name }}{% endif %}{% if period.start_date %} · {{ period.start_date|date:"d M Y" }} – {{ period.end_date|date:"d M Y" }}{% endif %} · lock {{ lock_label }}</p>
+    </div>
+</div>
+{% include 'core/exam_credit_dr/_scope_bar.html' %}
+
+<div class="row g-3">
+    <div class="col-md-6 col-xl-4">
+        <a class="ec-card ec-hub-card d-block text-decoration-none text-reset h-100" href="{% url 'core:hod_exam_credit_dr_management' %}{{ scope_qs }}">
+            <div class="ec-head"><span><i class="fas fa-sliders me-2"></i>Exam Credit DR management</span></div>
+            <div class="ec-body">
+                <p class="mb-1 fw-semibold">Start date, end date, daily lock, assigned HOD.</p>
+                <p class="small text-muted mb-0">Faculty can enter only inside this window, until the lock time.</p>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <a class="ec-card ec-hub-card d-block text-decoration-none text-reset h-100" href="{% url 'core:hod_exam_credit_dr_details' %}{{ scope_qs }}">
+            <div class="ec-head"><span><i class="fas fa-table me-2"></i>DR details</span></div>
+            <div class="ec-body">
+                <p class="mb-1 fw-semibold">{{ n_fac }} faculty · {{ n_rows }} saved row(s)</p>
+                <p class="small text-muted mb-0">Date-wise table of every section and Exam credit. Open HOD section per faculty.</p>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <a class="ec-card ec-hub-card d-block text-decoration-none text-reset h-100" href="{% url 'core:hod_exam_credit_dr_reports' %}{{ scope_qs }}">
+            <div class="ec-head"><span><i class="fas fa-file-excel me-2"></i>DR report generation</span></div>
+            <div class="ec-body">
+                <p class="mb-1 fw-semibold">{{ weeks|length }} calendar week(s)</p>
+                <p class="small text-muted mb-0">Download one day or a full week (IMP RULES + daily sheets + compile).</p>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-6 col-xl-4">
+        <a class="ec-card ec-hub-card d-block text-decoration-none text-reset h-100" href="{% url 'core:hod_exam_credit_dr_compile' %}{{ scope_qs }}">
+            <div class="ec-head" style="background:linear-gradient(135deg,#0e7490,#155e75);"><span><i class="fas fa-object-group me-2"></i>Compile Exam Credit DR</span></div>
+            <div class="ec-body">
+                <p class="mb-1 fw-semibold">Multi-week Excel</p>
+                <p class="small text-muted mb-0">Select weeks — all dates per week, then a final COMPILE of everything.</p>
+            </div>
+        </a>
+    </div>
+    {% if show_leaderboard %}
+    <div class="col-md-6 col-xl-4">
+        <a class="ec-card ec-hub-card d-block text-decoration-none text-reset h-100" href="{% url 'core:hod_exam_credit_dr_leaderboard' %}">
+            <div class="ec-head" style="background:linear-gradient(135deg,#7c3aed,#5b21b6);"><span><i class="fas fa-ranking-star me-2"></i>Leaderboard</span></div>
+            <div class="ec-body">
+                <p class="mb-1 fw-semibold">All active semesters · cumulative credit</p>
+                <p class="small text-muted mb-0">Highest first. Tap a faculty for section-wise totals. Filter by semester or department.</p>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+</div>
+</div>
+{% endblock %}

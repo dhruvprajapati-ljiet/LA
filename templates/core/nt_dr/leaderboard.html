@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% load credit_tags %}
+{% block title %}NT DR Leaderboard{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+{% endblock %}
+{% block content %}
+{% include 'core/includes/dr_leaderboard_board.html' %}
+{% endblock %}

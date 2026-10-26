@@ -37,6 +37,21 @@
     {% endfor %}
 </div>
 
+{% if show_leaderboard %}
+<div class="nt-card mt-3">
+    <div class="nt-head" style="background:linear-gradient(135deg,#0d9488,#0f766e);"><span><i class="fas fa-ranking-star me-2"></i>Leaderboard</span></div>
+    <div class="nt-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+            <p class="mb-1 fw-semibold text-dark">All active semesters · cumulative NT credit</p>
+            <p class="small text-muted mb-0">Highest first · one person once · tap for section-wise totals.</p>
+        </div>
+        <a class="btn btn-teal fw-semibold" style="background:#0d9488;color:#fff;" href="{% url 'core:hod_nt_dr_leaderboard' %}">
+            Open leaderboard
+        </a>
+    </div>
+</div>
+{% endif %}
+
 {% if departments %}
 <div class="nt-card mt-2">
     <div class="nt-head"><span><i class="fas fa-file-archive me-2"></i>Bulk download</span></div>

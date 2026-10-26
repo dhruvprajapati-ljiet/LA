@@ -96,6 +96,7 @@
                     <th class="text-end">Sort</th>
                     <th class="text-end">Faculty portal</th>
                     <th class="text-end">SIF (faculty)</th>
+                    <th class="text-end">Exam Credit DR</th>
                     {% if can_manage_all_semesters or is_semester_super_admin %}
                     <th class="text-end">DR load</th>
                     {% endif %}
@@ -137,6 +138,23 @@
                         <span class="badge {% if s.faculty_sif_enabled %}bg-success{% else %}bg-secondary{% endif %}">{{ s.faculty_sif_enabled|yesno:"On,Off" }}</span>
                         {% endif %}
                     </td>
+                    <td class="text-end">
+                        {% if can_manage_all_semesters or is_semester_super_admin %}
+                        <form method="post" class="d-inline">
+                            {% csrf_token %}
+                            <input type="hidden" name="toggle_faculty_exam_credit_dr" value="1">
+                            <input type="hidden" name="semester_id" value="{{ s.pk }}">
+                            <input type="hidden" name="faculty_exam_credit_dr_enabled" value="">
+                            <div class="form-check form-switch d-inline-flex align-items-center justify-content-end gap-2">
+                                <input class="form-check-input" type="checkbox" role="switch" name="faculty_exam_credit_dr_enabled" value="on" {% if s.faculty_exam_credit_dr_enabled %}checked{% endif %}
+                                    onchange="this.form.submit();" id="ecdr_{{ s.pk }}">
+                                <label class="form-check-label small mb-0" for="ecdr_{{ s.pk }}">On</label>
+                            </div>
+                        </form>
+                        {% else %}
+                        <span class="badge {% if s.faculty_exam_credit_dr_enabled %}bg-success{% else %}bg-secondary{% endif %}">{{ s.faculty_exam_credit_dr_enabled|yesno:"On,Off" }}</span>
+                        {% endif %}
+                    </td>
                     {% if can_manage_all_semesters or is_semester_super_admin %}
                     <td class="text-end">
                         <a href="{% url 'core:admin_dr_effective_load_rules' s.pk %}" class="btn btn-sm btn-outline-primary">Rules</a>
@@ -144,7 +162,7 @@
                     {% endif %}
                 </tr>
                 {% empty %}
-                <tr><td colspan="{% if can_manage_all_semesters or is_semester_super_admin %}6{% else %}5{% endif %}" class="text-center text-secondary py-4">No academic semesters yet.</td></tr>
+                <tr><td colspan="{% if can_manage_all_semesters or is_semester_super_admin %}7{% else %}6{% endif %}" class="text-center text-secondary py-4">No academic semesters yet.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
@@ -152,6 +170,7 @@
     <div class="card-body border-top small text-secondary">
         <strong>Faculty portal:</strong> turning <em>Open</em> off hides that semester’s attendance and main menu items for faculty, but exam duties and credits for that semester still appear under <strong>History</strong> (read-only) when the department enables exam menus. Turning <em>Open</em> on again starts a fresh current cycle for that semester. Super admin / HOD always keep full access. Manage departments under <a href="{% url 'core:department_list' %}">Departments</a> after selecting the active semester.
         <span class="d-block mt-2"><strong>SIF (faculty):</strong> when <em>Off</em>, mentors no longer see the SIF menu or pages for that academic semester. Super admin accounts change this here (semester super admins only for their assigned period). Faculty and departmental admins cannot.</span>
+        <span class="d-block mt-2"><strong>Exam Credit DR:</strong> when <em>On</em>, faculty and HOD see Exam Credit DR for that academic semester only. Super admin turns this on/off here. Faculty / HOD cannot change this switch.</span>
     </div>
 </div>
 {% endblock %}

@@ -64,18 +64,47 @@
     margin-top: .85rem; font-size: .78rem; color: #cbd5e1; line-height: 1.5;
     background: rgba(15, 23, 42, .35); border-radius: 12px; padding: .7rem .85rem;
 }
+.nt-mw-scope-grid {
+    display: grid; gap: .85rem; grid-template-columns: 1fr 1.2fr; margin-top: 1rem;
+}
+@media (max-width: 768px) { .nt-mw-scope-grid { grid-template-columns: 1fr; } }
+.nt-mw-scope-box {
+    background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+    border-radius: 14px; padding: .75rem .85rem;
+}
+.nt-mw-scope-label {
+    display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+    font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+    color: #67e8f9; margin-bottom: .45rem;
+}
+.nt-mw-multi {
+    display: flex; flex-wrap: wrap; gap: .4rem; max-height: 160px; overflow: auto;
+}
+.nt-mw-item {
+    border: 1px solid rgba(255,255,255,.18); background: rgba(15,23,42,.35);
+    color: #e0f2fe; border-radius: 999px; padding: .28rem .7rem; font-size: .78rem;
+    font-weight: 700; cursor: pointer;
+}
+.nt-mw-item.is-on {
+    background: linear-gradient(135deg, #06b6d4, #0891b2); border-color: transparent; color: #fff;
+}
 </style>
 {% endblock %}
 {% block content %}
 <div class="nt-hero">
     <div>
         <h1>Compile NT DR</h1>
-        <p>{% if department %}{{ department.name }}{% elif scope.all_departments %}All departments{% endif %} · select multiple weeks · one Excel with daily sheets + COMPILE</p>
+        <p>
+            {% if multi_scope %}Select multiple semesters &amp; departments · {% elif department %}{{ department.name }} · {% elif scope.all_departments %}All departments · {% endif %}
+            select weeks · one Excel · faculty in multiple departments shown once
+        </p>
     </div>
     <a href="{% url 'core:hod_nt_dr_hub' %}{{ scope_qs }}" class="btn btn-outline-light btn-sm rounded-pill">All NT DR</a>
 </div>
 
+{% if not multi_scope %}
 {% include 'core/nt_dr/_scope_bar.html' %}
+{% endif %}
 
 {% if not weeks %}
 <div class="alert alert-warning">Set start and end date in <a href="{% url 'core:hod_nt_dr_management' %}{{ scope_qs }}">management</a> first.</div>
@@ -85,13 +114,42 @@
         <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
             <div>
                 <h2 class="nt-mw-title"><i class="fas fa-object-group me-2"></i>Compile NT DR</h2>
-                <p class="nt-mw-sub">Tick Week 1, 2, 3… then download. Excel includes every date sheet for each week, a week summary sheet, and a final COMPILE of all selected weeks.</p>
+                <p class="nt-mw-sub">
+                    {% if multi_scope %}Pick semester(s) and department(s), then tick weeks. {% endif %}
+                    Excel includes every date sheet for each week, a week summary, and a final COMPILE.
+                    Same faculty across departments appears <strong>once</strong> with combined credits.
+                </p>
             </div>
             <div class="d-flex gap-2">
-                <button type="button" class="nt-mw-chip" id="ntMwAll">Select all</button>
-                <button type="button" class="nt-mw-chip" id="ntMwNone">Clear</button>
+                <button type="button" class="nt-mw-chip" id="ntMwAll">Select all weeks</button>
+                <button type="button" class="nt-mw-chip" id="ntMwNone">Clear weeks</button>
             </div>
         </div>
+
+        {% if multi_scope and compile_catalog %}
+        <div class="nt-mw-scope-grid">
+            <div class="nt-mw-scope-box">
+                <div class="nt-mw-scope-label">
+                    <span>Academic semester</span>
+                    <span>
+                        <button type="button" class="nt-mw-chip" data-mw-scope="sem" data-mw-mode="all">All</button>
+                        <button type="button" class="nt-mw-chip" data-mw-scope="sem" data-mw-mode="none">Clear</button>
+                    </span>
+                </div>
+                <div class="nt-mw-multi" id="ntMwSemList"></div>
+            </div>
+            <div class="nt-mw-scope-box">
+                <div class="nt-mw-scope-label">
+                    <span>Department</span>
+                    <span>
+                        <button type="button" class="nt-mw-chip" data-mw-scope="dept" data-mw-mode="all">All</button>
+                        <button type="button" class="nt-mw-chip" data-mw-scope="dept" data-mw-mode="none">Clear</button>
+                    </span>
+                </div>
+                <div class="nt-mw-multi" id="ntMwDeptList"></div>
+            </div>
+        </div>
+        {% endif %}
 
         <div class="nt-mw-grid" id="ntMwGrid">
             {% for w in weeks %}
@@ -107,25 +165,24 @@
 
         <div class="nt-mw-legend">
             <strong>Excel layout:</strong>
-            IMP RULES →
-            {% for w in weeks|slice:":3" %}Week {{ w.week }} dates{% if not forloop.last %} → {% endif %}{% endfor %}{% if weeks|length > 3 %} → …{% endif %}
-            → each week summary (WK…) → <strong>COMPILE</strong> (all selected weeks combined).
-            Credits, Extra Activity remarks, and Daily absent number entry(manual) columns are included.
+            IMP RULES → selected week date sheets → each week summary (WK…) → <strong>COMPILE</strong>
+            (all selected weeks combined). When multiple departments are selected, faculty with the same
+            initials appear <strong>only once</strong> with credits from all those departments combined.
         </div>
 
         <div class="nt-mw-actions">
             <div class="nt-mw-stats" id="ntMwStats">0 week(s) selected</div>
             <div class="d-flex flex-wrap gap-2">
-                {% if scope.show_all_departments_option and scope.selected_department_id == 'all' %}
+                {% if multi_scope %}
                 <a href="#" id="ntMwZip" class="btn btn-outline-light fw-bold rounded-pill is-disabled report-export-busy"
                    data-report-export-title="Building multi-week ZIP…"
                    data-report-export-detail="Creating one Compile NT DR workbook per department.">
-                    <i class="fas fa-file-archive me-2"></i>Download all departments (ZIP)
+                    <i class="fas fa-file-archive me-2"></i>ZIP (one file per dept)
                 </a>
                 {% endif %}
                 <a href="#" id="ntMwDownload" class="btn nt-mw-btn is-disabled report-export-busy"
                    data-report-export-title="Building Compile NT DR…"
-                   data-report-export-detail="Writing daily sheets for each selected week, then the final COMPILE sheet.">
+                   data-report-export-detail="Writing daily sheets for each selected week, then the final COMPILE sheet. Faculty merged once across departments.">
                     <i class="fas fa-file-excel me-2"></i>Download Compile Excel
                 </a>
             </div>
@@ -140,10 +197,25 @@
     var stats = document.getElementById('ntMwStats');
     var btn = document.getElementById('ntMwDownload');
     var zipBtn = document.getElementById('ntMwZip');
-    var deptId = "{{ scope.selected_department_id|default:'' }}";
-    var semId = "{{ scope.selected_semester_id|default:'' }}";
+    var multiScope = {{ multi_scope|yesno:"true,false" }};
+    var catalog = null;
+    {% if compile_catalog %}
+    catalog = {
+        semesters: [
+            {% for s in compile_catalog.semesters %}{id: "{{ s.id }}", label: "{{ s.label|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}
+        ],
+        departments: [
+            {% for d in compile_catalog.departments %}{id: "{{ d.id }}", name: "{{ d.name|escapejs }}", semester_id: "{{ d.semester_id }}", semester_label: "{{ d.semester_label|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}
+        ]
+    };
+    {% endif %}
 
-    function selected() {
+    var selectedSem = new Set();
+    var selectedDept = new Set();
+    var fixedDeptId = "{{ scope.selected_department_id|default:'' }}";
+    var fixedSemId = "{{ scope.selected_semester_id|default:'' }}";
+
+    function selectedWeeks() {
         return checks.filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
     }
     function syncCards() {
@@ -152,17 +224,81 @@
             card.classList.toggle('is-on', !!(inp && inp.checked));
         });
     }
+    function visibleDepartments() {
+        if (!catalog) return [];
+        return (catalog.departments || []).filter(function (d) {
+            return selectedSem.has(String(d.semester_id));
+        });
+    }
+    function syncDeptsAfterSemChange() {
+        var visible = new Set(visibleDepartments().map(function (d) { return String(d.id); }));
+        Array.from(selectedDept).forEach(function (id) {
+            if (!visible.has(id)) selectedDept.delete(id);
+        });
+    }
+    function renderSemesters() {
+        var el = document.getElementById('ntMwSemList');
+        if (!el || !catalog) return;
+        el.innerHTML = '';
+        (catalog.semesters || []).forEach(function (s) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'nt-mw-item' + (selectedSem.has(String(s.id)) ? ' is-on' : '');
+            b.textContent = s.label;
+            b.addEventListener('click', function () {
+                var id = String(s.id);
+                if (selectedSem.has(id)) selectedSem.delete(id); else selectedSem.add(id);
+                syncDeptsAfterSemChange();
+                renderScope();
+                update();
+            });
+            el.appendChild(b);
+        });
+    }
+    function renderDepartments() {
+        var el = document.getElementById('ntMwDeptList');
+        if (!el || !catalog) return;
+        el.innerHTML = '';
+        var rows = visibleDepartments();
+        if (!rows.length) {
+            el.innerHTML = '<span style="opacity:.75;font-size:.8rem;">Pick a semester first.</span>';
+            return;
+        }
+        rows.forEach(function (d) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'nt-mw-item' + (selectedDept.has(String(d.id)) ? ' is-on' : '');
+            b.textContent = d.name;
+            b.title = d.semester_label || '';
+            b.addEventListener('click', function () {
+                var id = String(d.id);
+                if (selectedDept.has(id)) selectedDept.delete(id); else selectedDept.add(id);
+                renderScope();
+                update();
+            });
+            el.appendChild(b);
+        });
+    }
+    function renderScope() {
+        renderSemesters();
+        renderDepartments();
+    }
     function buildHref(extraScope) {
-        var weeks = selected();
+        var weeks = selectedWeeks();
         var params = new URLSearchParams();
         weeks.forEach(function (w) { params.append('week', w); });
-        if (deptId) params.set('department_id', deptId);
-        if (semId) params.set('institute_semester_id', semId);
+        if (multiScope && catalog) {
+            selectedSem.forEach(function (id) { params.append('semester_id', id); });
+            selectedDept.forEach(function (id) { params.append('department_id', id); });
+        } else {
+            if (fixedDeptId) params.set('department_id', fixedDeptId);
+            if (fixedSemId) params.set('institute_semester_id', fixedSemId);
+        }
         if (extraScope) params.set('scope', extraScope);
         return excelUrl + '?' + params.toString();
     }
     function update() {
-        var n = selected().length;
+        var n = selectedWeeks().length;
         var days = 0;
         checks.forEach(function (c) {
             if (!c.checked) return;
@@ -173,8 +309,14 @@
                 if (m) days += parseInt(m[1], 10) || 0;
             }
         });
-        stats.textContent = n + ' week(s) selected · ~' + days + ' day sheet(s) + COMPILE';
-        var ok = n > 0;
+        var scopeOk = true;
+        var scopeTxt = '';
+        if (multiScope && catalog) {
+            scopeOk = selectedSem.size > 0 && selectedDept.size > 0;
+            scopeTxt = selectedSem.size + ' semester(s) · ' + selectedDept.size + ' dept(s) · ';
+        }
+        stats.textContent = scopeTxt + n + ' week(s) selected · ~' + days + ' day sheet(s) + COMPILE';
+        var ok = n > 0 && scopeOk;
         btn.classList.toggle('is-disabled', !ok);
         btn.href = ok ? buildHref('') : '#';
         if (zipBtn) {
@@ -183,12 +325,43 @@
         }
         syncCards();
     }
+
     checks.forEach(function (c) { c.addEventListener('change', update); });
     var allBtn = document.getElementById('ntMwAll');
     var noneBtn = document.getElementById('ntMwNone');
     if (allBtn) allBtn.addEventListener('click', function () { checks.forEach(function (c) { c.checked = true; }); update(); });
     if (noneBtn) noneBtn.addEventListener('click', function () { checks.forEach(function (c) { c.checked = false; }); update(); });
-    // Default: select first 4 weeks if available (common compile use)
+
+    document.querySelectorAll('[data-mw-scope]').forEach(function (el) {
+        el.addEventListener('click', function () {
+            var kind = el.getAttribute('data-mw-scope');
+            var mode = el.getAttribute('data-mw-mode');
+            if (kind === 'sem') {
+                if (mode === 'all') {
+                    selectedSem = new Set((catalog.semesters || []).map(function (s) { return String(s.id); }));
+                } else {
+                    selectedSem = new Set();
+                    selectedDept = new Set();
+                }
+                syncDeptsAfterSemChange();
+            } else if (kind === 'dept') {
+                var rows = visibleDepartments();
+                if (mode === 'all') selectedDept = new Set(rows.map(function (d) { return String(d.id); }));
+                else selectedDept = new Set();
+            }
+            renderScope();
+            update();
+        });
+    });
+
+    if (multiScope && catalog) {
+        if (fixedSemId) selectedSem.add(String(fixedSemId));
+        else if ((catalog.semesters || []).length) selectedSem.add(String(catalog.semesters[0].id));
+        syncDeptsAfterSemChange();
+        visibleDepartments().forEach(function (d) { selectedDept.add(String(d.id)); });
+        renderScope();
+    }
+
     checks.slice(0, Math.min(4, checks.length)).forEach(function (c) { c.checked = true; });
     update();
 })();

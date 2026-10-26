@@ -1,0 +1,48 @@
+{% load credit_tags %}
+<div class="ec-expand-panel d-none" id="ec-detail-{{ forloop.counter }}">
+    <div class="ec-expand-head">
+        <div>
+            <strong>{{ row.faculty.full_name }}</strong>
+            <span>{{ selected_date|date:"d M Y" }} · all fields faculty filled</span>
+        </div>
+        <div class="ec-expand-head-badges">
+            {% if row.hod_attributed_plus and row.hod_attributed_plus > 0 %}
+            <span class="ec-chip ec-chip-plus is-on">HOD name +{{ row.hod_attributed_plus|creditformat }}</span>
+            {% endif %}
+            <span class="ec-chip ec-chip-total is-on">Total {{ row.total_with_hod|creditformat }}</span>
+        </div>
+    </div>
+    {% if row.detail_sections %}
+    <div class="ec-sec-grid">
+        {% for sec in row.detail_sections %}
+        <section class="ec-sec-card theme-{{ sec.theme|default:'theory' }}">
+            <header>
+                <h3>{{ sec.title }}</h3>
+                {% if sec.credit %}<span>{{ sec.credit|creditformat }} cr</span>{% endif %}
+            </header>
+            {% if sec.rows %}
+            <div class="ec-kv">
+                {% for label, val, cr in sec.rows %}
+                <div class="ec-kv-row">
+                    <div class="ec-kv-label">{{ label }}</div>
+                    <div class="ec-kv-val">{{ val|default:"—" }}</div>
+                    <div class="ec-kv-cr">{% if cr %}{{ cr }}{% endif %}</div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </section>
+        {% endfor %}
+    </div>
+    <div class="ec-expand-totals">
+        <span>Faculty <strong>{{ row.bd.faculty_credit|creditformat }}</strong></span>
+        <span>HOD net <strong>{{ row.bd.hod_credit|creditformat }}</strong></span>
+        {% if row.hod_attributed_plus and row.hod_attributed_plus > 0 %}
+        <span>HOD name + <strong>{{ row.hod_attributed_plus|creditformat }}</strong></span>
+        {% endif %}
+        <span class="ec-grand">Total Exam <strong>{{ row.total_with_hod|creditformat }}</strong></span>
+    </div>
+    {% else %}
+    <p class="ec-empty-detail">No data entered for this date.</p>
+    {% endif %}
+</div>

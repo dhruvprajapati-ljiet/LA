@@ -1,0 +1,12 @@
+<p class="ec-rule">Enter paper showing credit directly.</p>
+<div class="row g-3">
+    <div class="col-12">
+        <label class="form-label ec">Description / remarks</label>
+        <textarea name="answerbook_showing_description" class="form-control" rows="3" placeholder="Write anything — subject, batch, division, remarks…">{{ entry.answerbook_showing_description|default:'' }}</textarea>
+        <div class="small text-muted mt-1">Optional free text — saved with this section.</div>
+    </div>
+    <div class="col-md-4">
+        <label class="form-label ec">Paper showing credit</label>
+        <input type="number" step="any" min="0" name="answerbook_showing_credit" class="form-control" value="{{ entry.answerbook_showing_credit|default:0 }}">
+    </div>
+</div>

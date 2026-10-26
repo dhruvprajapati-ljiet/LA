@@ -1,0 +1,200 @@
+<p class="ec-rule">T1–T3 × 1 · T4 × 1.5 · Remedial × 2 · Add multiple supervision duties with <strong>Add supervision</strong></p>
+<input type="hidden" name="supervision_lines_json" id="ecSupLinesJson" value="">
+<div id="ecSupBlocks" class="ec-sup-blocks"></div>
+<button type="button" class="btn btn-outline-success btn-sm mt-2" id="ecSupAddBtn">
+    <i class="fas fa-plus me-1"></i>Add supervision
+</button>
+<div class="small text-muted mt-2">Session: Morning / Afternoon / Evening · Duty type: Assigned / Proxy. Total supervision credit = sum of all blocks.</div>
+
+{% if supervision_initial %}{{ supervision_initial|json_script:"ecSupInitialJson" }}{% else %}<script type="application/json" id="ecSupInitialJson">[]</script>{% endif %}
+<script>
+(function () {
+  function readJson(id, fallback) {
+    var el = document.getElementById(id);
+    if (!el) return fallback;
+    try { return JSON.parse(el.textContent); } catch (e) { return fallback; }
+  }
+  var SESSIONS = ['Morning', 'Afternoon', 'Evening'];
+  var DUTIES = ['Assigned', 'Proxy'];
+  var initial = readJson('ecSupInitialJson', []);
+  if (!Array.isArray(initial) || !initial.length) {
+    initial = [{
+      description: '', assigned_count: 0, session: '', block_no: '', room_no: '',
+      duty_type: '', proxy_swap_faculty: '', t1_t3_count: 0, t4_count: 0, rem_count: 0
+    }];
+  }
+
+  var wrap = document.getElementById('ecSupBlocks');
+  var hidden = document.getElementById('ecSupLinesJson');
+  var addBtn = document.getElementById('ecSupAddBtn');
+  if (!wrap || !hidden) return;
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  }
+  function opt(val, label, selected) {
+    return '<option value="' + esc(val) + '"' + (selected ? ' selected' : '') + '>' + esc(label) + '</option>';
+  }
+  function sessionOpts(selected) {
+    var html = opt('', '— Select session —', !selected);
+    SESSIONS.forEach(function (s) { html += opt(s, s, selected === s); });
+    return html;
+  }
+  function dutyOpts(selected) {
+    var html = opt('', '— Select duty type —', !selected);
+    DUTIES.forEach(function (d) { html += opt(d, d, selected === d); });
+    return html;
+  }
+  function lineCredit(d) {
+    return (Number(d.t1_t3_count) || 0) + (Number(d.t4_count) || 0) * 1.5 + (Number(d.rem_count) || 0) * 2;
+  }
+
+  function blockHtml(data, idx) {
+    data = data || {};
+    var cr = lineCredit(data).toFixed(4);
+    return (
+      '<div class="ec-sup-block border rounded p-3 mb-3 bg-white" data-ec-sup-block>' +
+        '<div class="d-flex justify-content-between align-items-center mb-2">' +
+          '<strong class="small text-uppercase text-success">Supervision ' + (idx + 1) + '</strong>' +
+          '<div class="d-flex align-items-center gap-2">' +
+            '<span class="badge text-bg-success ec-sup-line-cr">' + cr + ' cr</span>' +
+            '<button type="button" class="btn btn-sm btn-outline-danger ec-sup-remove" title="Remove">' +
+              '<i class="fas fa-trash"></i></button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="row g-3">' +
+          '<div class="col-12">' +
+            '<label class="form-label ec">Description / remarks</label>' +
+            '<textarea class="form-control ec-sup-desc" rows="2" placeholder="Subject, batch, duty notes…">' +
+              esc(data.description || '') + '</textarea>' +
+          '</div>' +
+          '<div class="col-md-3">' +
+            '<label class="form-label ec">Assigned supervision count</label>' +
+            '<input type="number" min="0" class="form-control ec-sup-assigned" value="' + esc(data.assigned_count || 0) + '">' +
+          '</div>' +
+          '<div class="col-md-3">' +
+            '<label class="form-label ec">Session</label>' +
+            '<select class="form-select ec-sup-session">' + sessionOpts(data.session || '') + '</select>' +
+          '</div>' +
+          '<div class="col-md-3">' +
+            '<label class="form-label ec">Block no.</label>' +
+            '<input type="text" class="form-control ec-sup-block-no" value="' + esc(data.block_no || '') + '">' +
+          '</div>' +
+          '<div class="col-md-3">' +
+            '<label class="form-label ec">Room no.</label>' +
+            '<input type="text" class="form-control ec-sup-room" value="' + esc(data.room_no || '') + '">' +
+          '</div>' +
+          '<div class="col-md-4">' +
+            '<label class="form-label ec">Duty type</label>' +
+            '<select class="form-select ec-sup-duty">' + dutyOpts(data.duty_type || '') + '</select>' +
+          '</div>' +
+          '<div class="col-md-8">' +
+            '<label class="form-label ec">Proxy / swap faculty</label>' +
+            '<input type="text" class="form-control ec-sup-proxy" value="' + esc(data.proxy_swap_faculty || '') + '" placeholder="Required when duty type is Proxy">' +
+          '</div>' +
+          '<div class="col-md-4">' +
+            '<label class="form-label ec">Supervision T1–T3 count</label>' +
+            '<input type="number" min="0" class="form-control ec-sup-t1" value="' + esc(data.t1_t3_count || 0) + '">' +
+            '<div class="small text-muted mt-1">Credit = count × 1</div>' +
+          '</div>' +
+          '<div class="col-md-4">' +
+            '<label class="form-label ec">Supervision T4 count</label>' +
+            '<input type="number" min="0" class="form-control ec-sup-t4" value="' + esc(data.t4_count || 0) + '">' +
+            '<div class="small text-muted mt-1">Credit = count × 1.5</div>' +
+          '</div>' +
+          '<div class="col-md-4">' +
+            '<label class="form-label ec">Supervision Remedial count</label>' +
+            '<input type="number" min="0" class="form-control ec-sup-rem" value="' + esc(data.rem_count || 0) + '">' +
+            '<div class="small text-muted mt-1">Credit = count × 2</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renumber() {
+    wrap.querySelectorAll('[data-ec-sup-block]').forEach(function (block, i) {
+      var title = block.querySelector('strong');
+      if (title) title.textContent = 'Supervision ' + (i + 1);
+      var rm = block.querySelector('.ec-sup-remove');
+      if (rm) rm.style.display = wrap.querySelectorAll('[data-ec-sup-block]').length > 1 ? '' : 'none';
+    });
+  }
+
+  function readBlock(block) {
+    return {
+      description: (block.querySelector('.ec-sup-desc') || {}).value || '',
+      assigned_count: (block.querySelector('.ec-sup-assigned') || {}).value || 0,
+      session: (block.querySelector('.ec-sup-session') || {}).value || '',
+      block_no: (block.querySelector('.ec-sup-block-no') || {}).value || '',
+      room_no: (block.querySelector('.ec-sup-room') || {}).value || '',
+      duty_type: (block.querySelector('.ec-sup-duty') || {}).value || '',
+      proxy_swap_faculty: (block.querySelector('.ec-sup-proxy') || {}).value || '',
+      t1_t3_count: (block.querySelector('.ec-sup-t1') || {}).value || 0,
+      t4_count: (block.querySelector('.ec-sup-t4') || {}).value || 0,
+      rem_count: (block.querySelector('.ec-sup-rem') || {}).value || 0
+    };
+  }
+
+  function refreshCredits() {
+    wrap.querySelectorAll('[data-ec-sup-block]').forEach(function (block) {
+      var d = readBlock(block);
+      var badge = block.querySelector('.ec-sup-line-cr');
+      if (badge) badge.textContent = lineCredit(d).toFixed(4) + ' cr';
+    });
+  }
+
+  function syncHidden() {
+    var lines = [];
+    wrap.querySelectorAll('[data-ec-sup-block]').forEach(function (block) {
+      lines.push(readBlock(block));
+    });
+    hidden.value = JSON.stringify(lines);
+    refreshCredits();
+  }
+
+  function bindBlock(block) {
+    block.addEventListener('input', syncHidden);
+    block.addEventListener('change', syncHidden);
+    var rm = block.querySelector('.ec-sup-remove');
+    if (rm) {
+      rm.addEventListener('click', function () {
+        if (wrap.querySelectorAll('[data-ec-sup-block]').length <= 1) return;
+        block.remove();
+        renumber();
+        syncHidden();
+      });
+    }
+  }
+
+  function addBlock(data) {
+    var idx = wrap.querySelectorAll('[data-ec-sup-block]').length;
+    wrap.insertAdjacentHTML('beforeend', blockHtml(data || {}, idx));
+    var block = wrap.lastElementChild;
+    bindBlock(block);
+    renumber();
+    syncHidden();
+  }
+
+  initial.forEach(function (d) { addBlock(d); });
+  if (addBtn) {
+    addBtn.addEventListener('click', function () {
+      addBlock({
+        description: '', assigned_count: 0, session: '', block_no: '', room_no: '',
+        duty_type: '', proxy_swap_faculty: '', t1_t3_count: 0, t4_count: 0, rem_count: 0
+      });
+    });
+  }
+
+  var form = wrap.closest('form');
+  if (form) {
+    form.addEventListener('submit', function () { syncHidden(); });
+  }
+  syncHidden();
+})();
+</script>
+<style>
+.ec-sup-block { border-color: #86efac !important; box-shadow: 0 1px 2px rgba(22,163,74,.08); }
+.ec-sup-blocks .ec-sup-remove { line-height: 1; }
+</style>

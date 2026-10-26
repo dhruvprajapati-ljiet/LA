@@ -1,0 +1,34 @@
+{% if scope.show_semester_dropdown or scope.show_department_dropdown %}
+<form method="get" class="ec-card mb-3">
+    <div class="ec-head"><span><i class="fas fa-filter me-2"></i>Scope</span>
+        <span class="sub">{% if scope.managed_semester %}Semester: {{ scope.managed_semester.label }}{% else %}Pick semester and department{% endif %}</span>
+    </div>
+    <div class="ec-body">
+        <div class="row g-3 align-items-end">
+            {% if scope.show_semester_dropdown %}
+            <div class="col-md-4">
+                <label class="form-label ec">Academic semester</label>
+                <select name="institute_semester_id" class="form-select" onchange="this.form.submit()">
+                    {% for sem in scope.semester_choices %}
+                    <option value="{{ sem.pk }}" {% if scope.selected_semester_id == sem.pk|stringformat:"s" %}selected{% endif %}>{{ sem.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            {% if scope.show_department_dropdown %}
+            <div class="col-md-4">
+                <label class="form-label ec">Department</label>
+                <select name="department_id" class="form-select" onchange="this.form.submit()">
+                    {% if scope.show_all_departments_option %}
+                    <option value="all" {% if scope.selected_department_id == 'all' %}selected{% endif %}>All departments</option>
+                    {% endif %}
+                    {% for d in scope.departments %}
+                    <option value="{{ d.pk }}" {% if scope.selected_department_id == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</form>
+{% endif %}
