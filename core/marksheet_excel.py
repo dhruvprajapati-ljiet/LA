@@ -7,7 +7,7 @@ from typing import Any
 from core.models import ExamPhase, ExamPhaseSubject, Student, StudentMark, Subject
 from core.student_marks_utils import (
     mark_value_out_of_range,
-    normalize_student_mark,
+    parse_marksheet_mark_cell,
     repair_oversized_student_marks,
 )
 
@@ -223,7 +223,11 @@ def process_exam_marksheet_worksheet(
         if mark_value_out_of_range(marks_val):
             skipped_bad_marks += 1
             continue
-        marks_decimal = normalize_student_mark(marks_val)
+        marks_decimal, marks_status = parse_marksheet_mark_cell(marks_val)
+        mark_defaults = {
+            'marks_obtained': marks_decimal,
+            'marks_status': marks_status,
+        }
 
         if branch_col is not None and branch_col < len(row):
             braw = row[branch_col]
@@ -237,7 +241,7 @@ def process_exam_marksheet_worksheet(
                 student=student,
                 exam_phase=phase,
                 subject=subject,
-                defaults={'marks_obtained': marks_decimal},
+                defaults=mark_defaults,
             )
         except Exception:
             # Last-resort: wipe corrupt row(s) for this triple and retry once.
@@ -249,7 +253,7 @@ def process_exam_marksheet_worksheet(
                 student=student,
                 exam_phase=phase,
                 subject=subject,
-                defaults={'marks_obtained': marks_decimal},
+                defaults=mark_defaults,
             )
         if created_flag:
             created += 1

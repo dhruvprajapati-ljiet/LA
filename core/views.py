@@ -2308,9 +2308,13 @@ def faculty_student_marksheet(request):
         marks_qs = StudentMark.objects.filter(
             student_id__in=student_ids
         ).select_related('exam_phase', 'subject', 'student')
-        marks_map = defaultdict(lambda: defaultdict(dict))  # student_id -> phase_id -> {subject_id: marks}
+        marks_map = defaultdict(lambda: defaultdict(dict))  # student_id -> phase_id -> {subject_id: marks|status}
         for m in marks_qs:
-            marks_map[m.student_id][m.exam_phase_id][m.subject_id] = normalize_student_mark(m.marks_obtained)
+            status = (getattr(m, 'marks_status', '') or '').strip().upper()
+            if status in ('AB', 'UFM'):
+                marks_map[m.student_id][m.exam_phase_id][m.subject_id] = status
+            else:
+                marks_map[m.student_id][m.exam_phase_id][m.subject_id] = normalize_student_mark(m.marks_obtained)
 
     for student in mentorship_students:
         row = {
@@ -2322,7 +2326,10 @@ def faculty_student_marksheet(request):
             subj_marks = []
             for eps in phase_subs:
                 m = marks_map.get(student.id, {}).get(phase.id, {}).get(eps.subject_id)
-                subj_marks.append({'subject': eps.subject, 'marks': m})
+                if isinstance(m, str):
+                    subj_marks.append({'subject': eps.subject, 'marks': None, 'marks_status': m})
+                else:
+                    subj_marks.append({'subject': eps.subject, 'marks': m, 'marks_status': ''})
             row['phases'].append({'phase': phase, 'subjects': subj_marks})
         marks_data.append(row)
 
@@ -10943,10 +10950,16 @@ def _mark_analytics_build_data_from_students(students, dept):
         exam_phase__department=dept
     ).select_related('subject', 'exam_phase')
     marks_by_student_phase = defaultdict(lambda: defaultdict(dict))
+    status_by_student_phase = defaultdict(lambda: defaultdict(dict))
     for m in marks_qs:
-        marks_by_student_phase[m.student_id][m.exam_phase_id][m.subject.name] = normalize_student_mark(
-            m.marks_obtained
-        )
+        status = (getattr(m, 'marks_status', '') or '').strip().upper()
+        if status in ('AB', 'UFM'):
+            status_by_student_phase[m.student_id][m.exam_phase_id][m.subject.name] = status
+            marks_by_student_phase[m.student_id][m.exam_phase_id][m.subject.name] = None
+        else:
+            marks_by_student_phase[m.student_id][m.exam_phase_id][m.subject.name] = normalize_student_mark(
+                m.marks_obtained
+            )
     result = []
     for s in students:
         phase_wise = []
@@ -10954,10 +10967,16 @@ def _mark_analytics_build_data_from_students(students, dept):
             subs = phase_subjects.get(ep.id, [])
             subject_marks = []
             for eps in subs:
+                status_val = status_by_student_phase[s.id][ep.id].get(eps.subject.name, '')
                 marks_val = marks_by_student_phase[s.id][ep.id].get(eps.subject.name)
                 thr = float(mark_fail_below_threshold(dept, ep.name))
-                is_low = marks_val is not None and float(marks_val) < thr
-                subject_marks.append({'name': eps.subject.name, 'marks': marks_val, 'is_low': is_low})
+                is_low = bool(status_val) or (marks_val is not None and float(marks_val) < thr)
+                subject_marks.append({
+                    'name': eps.subject.name,
+                    'marks': status_val or marks_val,
+                    'marks_status': status_val,
+                    'is_low': is_low,
+                })
             phase_wise.append({'phase_name': ep.name, 'subjects': subject_marks})
         result.append({'student': s, 'phase_wise': phase_wise})
     return result
@@ -10980,7 +10999,7 @@ def _mark_analytics_build_data(dept, batch_id, roll_search=None):
 
 
 def _mark_analytics_build_risk_data(student_data, dept=None):
-    """From student_data, extract subject-wise at-risk students (marks < phase threshold)."""
+    """From student_data, extract subject-wise at-risk students (marks < phase threshold or AB/UFM)."""
     risk_data = []
     subject_map = {}
     for item in student_data:
@@ -10990,16 +11009,21 @@ def _mark_analytics_build_risk_data(student_data, dept=None):
         for phase in item['phase_wise']:
             thr = float(mark_fail_below_threshold(d, phase['phase_name']))
             for s in phase['subjects']:
-                v = normalize_student_mark(s.get('marks'))
-                if v is not None and float(v) < thr:
-                    subj_name = s['name']
-                    if subj_name not in subject_map:
-                        subject_map[subj_name] = {'subject_name': subj_name, 'at_risk': []}
-                    subject_map[subj_name]['at_risk'].append({
-                        'student': item['student'],
-                        'phase_name': phase['phase_name'],
-                        'marks': v,
-                    })
+                status = (s.get('marks_status') or '').strip().upper()
+                if status in ('AB', 'UFM'):
+                    v = status
+                else:
+                    v = normalize_student_mark(s.get('marks'))
+                    if v is None or float(v) >= thr:
+                        continue
+                subj_name = s['name']
+                if subj_name not in subject_map:
+                    subject_map[subj_name] = {'subject_name': subj_name, 'at_risk': []}
+                subject_map[subj_name]['at_risk'].append({
+                    'student': item['student'],
+                    'phase_name': phase['phase_name'],
+                    'marks': v,
+                })
     for subj_name in sorted(subject_map.keys()):
         entries = subject_map[subj_name]['at_risk']
         entries.sort(key=lambda x: (x['student'].batch.name if x['student'].batch else '', _roll_sort_key(x['student'])))

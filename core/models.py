@@ -1544,6 +1544,12 @@ class StudentMark(models.Model):
     exam_phase = models.ForeignKey(ExamPhase, on_delete=models.CASCADE)
     subject = models.ForeignKey(Subject, on_delete=models.CASCADE)
     marks_obtained = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    marks_status = models.CharField(
+        max_length=8,
+        blank=True,
+        default='',
+        help_text='Non-numeric marksheet codes such as AB (absent) or UFM (unfair means).',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1554,7 +1560,11 @@ class StudentMark(models.Model):
         verbose_name_plural = 'Student marks'
 
     def __str__(self):
-        return f"{self.student.roll_no} {self.exam_phase.name} {self.subject.name}: {self.marks_obtained}"
+        if (self.marks_status or '').strip():
+            shown = (self.marks_status or '').strip().upper()
+        else:
+            shown = self.marks_obtained
+        return f"{self.student.roll_no} {self.exam_phase.name} {self.subject.name}: {shown}"
 
 
 class DepartmentExamProfile(models.Model):

@@ -186,7 +186,7 @@
     {% if admin_all_mentors_view %}Showing at-risk students for <strong>all mentors</strong> in this department. {% endif %}Students below <strong>{{ att_risk_min_pct|floatformat:2 }}%</strong> attendance. <span class="risk-flag-badge risk-flag-badge--overall">Overall</span> = cumulative through {% if selected_week_global_num %}Week {{ selected_week_global_num }}{% else %}{{ phase }}{% endif %}. <span class="risk-flag-badge risk-flag-badge--week">Week</span> = that week only. Both can appear on one row. Pick a <strong>specific week</strong> (not &ldquo;All cumulative&rdquo;) to evaluate week-only at-risk students.
     {% elif dual_attendance_mode and mode == 'marks' %}
     {% if admin_all_mentors_view %}Showing at-risk marks for <strong>all mentors</strong> in this department. {% endif %}
-    <span class="risk-flag-badge risk-flag-badge--phase">Phase</span> = mark in {{ phase }} below <strong>{{ marks_dual_phase_threshold|floatformat:-2 }}</strong>.
+    <span class="risk-flag-badge risk-flag-badge--phase">Phase</span> = mark in {{ phase }} below <strong>{{ marks_dual_phase_threshold|floatformat:-2 }}</strong>, or marksheet <strong>AB / UFM</strong>.
     <span class="risk-flag-badge risk-flag-badge--cumulative">Cumulative</span> = sum of marks from T1 through {{ phase }} below <strong>{{ marks_dual_cumulative_threshold|floatformat:-2 }}</strong> (sum of institute cutoffs). Both badges can appear on one row.
     {% elif mode == 'attendance' %}
     Showing mentees below {{ att_risk_min_pct|floatformat:2 }}% for {{ phase }}{% if selected_week_global_num %} — through Week {{ selected_week_global_num }}{% else %} — cumulative through {{ phase }}{% endif %}.
@@ -196,7 +196,7 @@
     {% elif mode == 'daily' %}
     Showing date-wise daily risky rows for <strong>{{ selected_risk_date|date:'d-M-Y' }}</strong>. If a student is absent in 2 lectures, that student appears in 2 rows (subject + lecture time).
     {% else %}
-    Showing mentees with marks below 9 in {{ phase }}, same as Risk students Excel.
+    Showing mentees with marks below 9 in {{ phase }} (and AB / UFM from marksheet), same as Risk students Excel.
     {% endif %}
     {% if dual_attendance_mode and mode != 'introduction' %}
     Contact person, date, time, call duration (e.g. <strong>5:30</strong>), faculty remarks, and parent remarks are optional — same layout as <strong>Daily risky student</strong>. Contact defaults to Father.
@@ -244,7 +244,7 @@
             Introduction call: optionally set one <strong>date</strong> for all students with <strong>Apply to all</strong>, fill each row, then use <strong>Save</strong> per row or <strong>Save All</strong> at the bottom. Saving also writes to <strong>SIF page 5</strong>. <strong>Save to SIF</strong> first saves any filled rows, then pushes all saved introduction calls in bulk.
             {% elif dual_attendance_mode and mode == 'marks' %}
             {% if admin_all_mentors_view %}Showing at-risk marks for <strong>all mentors</strong> in this department. {% endif %}
-            <span class="risk-flag-badge risk-flag-badge--phase">Phase</span> = mark in {{ phase }} below <strong>{{ marks_dual_phase_threshold|floatformat:-2 }}</strong>.
+            <span class="risk-flag-badge risk-flag-badge--phase">Phase</span> = mark in {{ phase }} below <strong>{{ marks_dual_phase_threshold|floatformat:-2 }}</strong>, or marksheet <strong>AB / UFM</strong>.
             <span class="risk-flag-badge risk-flag-badge--cumulative">Cumulative</span> = sum of marks from T1 through {{ phase }} below <strong>{{ marks_dual_cumulative_threshold|floatformat:-2 }}</strong> (sum of institute cutoffs). Both badges can appear on one row.
             {% elif mode == 'attendance' %}
             {{ phase }}{% if selected_week_global_num %} — Week {{ selected_week_global_num }}{% elif selected_week == 'all' or not selected_week %} — all weeks (cumulative){% endif %}: pick a date, <strong>Apply to all</strong>, then <strong>Save</strong> each row or <strong>Save All</strong> at the bottom.
@@ -305,6 +305,13 @@
             {% if 'cumulative' in row.risk_flags %}<span class="risk-flag-badge risk-flag-badge--cumulative">Cumulative</span>{% endif %}
             {% endif %}
             <span class="student-name">{{ row.name }}</span>
+            {% if mode == 'marks' and row.enrollment %}
+            <span class="opacity-75 student-enroll">·
+                {% if row.marks_status %}<span class="risk-flag-badge risk-flag-badge--marks-status" title="Marksheet status">{{ row.marks_status }}</span> {% endif %}{{ row.enrollment }}
+            </span>
+            {% elif mode == 'marks' and row.marks_status %}
+            <span class="risk-flag-badge risk-flag-badge--marks-status" title="Marksheet status">{{ row.marks_status }}</span>
+            {% endif %}
             <span class="opacity-75 student-div">· {{ row.div }}</span>
             {% if admin_all_mentors_view and row.mentor %}
             <span class="opacity-75 small">· {{ row.mentor }}</span>
@@ -341,7 +348,9 @@
         {% elif dual_attendance_mode and mode == 'marks' %}
         <div class="d-flex flex-wrap gap-1 justify-content-end">
             <span class="mark-badge">{{ row.subject }}</span>
-            {% if 'phase' in row.risk_flags and row.phase_mark is not None %}
+            {% if row.marks_status %}
+            <span class="mark-badge" title="Marksheet status in {{ phase }}">{{ phase }} {{ row.marks_status }}</span>
+            {% elif 'phase' in row.risk_flags and row.phase_mark is not None %}
             <span class="mark-badge" title="Mark in {{ phase }} below cutoff">{{ phase }} {{ row.phase_mark|floatformat:-2 }} / {{ row.phase_threshold|floatformat:-2 }}</span>
             {% endif %}
             {% if 'cumulative' in row.risk_flags %}
@@ -353,7 +362,7 @@
         {% elif mode == 'daily' %}
         <span class="mark-badge">{{ row.subject }} Â· {{ row.lecture_slot }}</span>
         {% else %}
-        <span class="mark-badge">{{ row.subject }} Â· mark {{ row.mark }}</span>
+        <span class="mark-badge">{% if row.marks_status %}{{ row.subject }} · {{ row.marks_status }}{% else %}{{ row.subject }} · mark {{ row.mark }}{% endif %}</span>
         {% endif %}
         </div>
     </div>

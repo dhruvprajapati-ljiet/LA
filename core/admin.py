@@ -182,8 +182,8 @@ class ExamPhaseSubjectAdmin(admin.ModelAdmin):
 
 @admin.register(StudentMark)
 class StudentMarkAdmin(admin.ModelAdmin):
-    list_display = ('student', 'exam_phase', 'subject', 'marks_obtained')
-    list_filter = ('exam_phase', 'subject__department')
+    list_display = ('student', 'exam_phase', 'subject', 'marks_obtained', 'marks_status')
+    list_filter = ('exam_phase', 'subject__department', 'marks_status')
     search_fields = ('student__roll_no', 'student__name', 'student__enrollment_no')
 
 

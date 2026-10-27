@@ -24,6 +24,7 @@ from core.models import (
     StudentMark,
 )
 from core.risk_policy import DEFAULT_MARK_FAIL_BELOW, attendance_risk_min_percent, mark_fail_below_threshold
+from core.student_marks_utils import is_marks_status_at_risk
 
 PHASES = ('T1', 'T2', 'T3', 'T4')
 
@@ -320,11 +321,16 @@ def _phase_fail_rows_long(dept: Department, term_key: str) -> list[dict]:
     )
     rows = []
     for m in marks_qs:
-        if m.marks_obtained is None:
+        status = (m.marks_status or '').strip().upper()
+        status_risk = is_marks_status_at_risk(status)
+        if m.marks_obtained is None and not status_risk:
             continue
-        val = float(m.marks_obtained)
-        if val >= fail_lt:
-            continue
+        if status_risk:
+            val = status
+        else:
+            val = float(m.marks_obtained)
+            if val >= fail_lt:
+                continue
         s = m.student
         if s.department_id != dept.id:
             continue
@@ -339,6 +345,7 @@ def _phase_fail_rows_long(dept: Department, term_key: str) -> list[dict]:
                 'name': s.name,
                 'subject': m.subject.name,
                 'mark': val,
+                'marks_status': status if status_risk else '',
                 'mentor': (ment.short_name if ment else '') or (ment.full_name if ment else ''),
                 **_risk_row_phone_fields(s),
             }
@@ -394,7 +401,7 @@ def dual_marks_risk_rows(dept: Department, mentee_ids: list[int], term_key: str)
     sel_thr = _mark_threshold_for_term(dept, tk)
     cum_thr = _cumulative_marks_threshold_sum(dept, phase_chain)
 
-  # (student_id, subject_id) -> {phase marks, subject name, student}
+  # (student_id, subject_id) -> {phase marks/status, subject name, student}
     by_student_subject: dict[tuple[int, int], dict] = {}
     for pk in phase_chain:
         ep = _exam_phase_for_term(dept, pk)
@@ -406,24 +413,38 @@ def dual_marks_risk_rows(dept: Department, mentee_ids: list[int], term_key: str)
             student__department=dept,
         ).select_related('student', 'student__batch', 'student__mentor', 'subject')
         for m in marks_qs:
-            if m.marks_obtained is None:
+            status = (m.marks_status or '').strip().upper()
+            status_risk = is_marks_status_at_risk(status)
+            if m.marks_obtained is None and not status_risk:
                 continue
             key = (m.student_id, m.subject_id)
             bucket = by_student_subject.setdefault(
                 key,
-                {'student': m.student, 'subject': m.subject.name, 'marks_by_phase': {}},
+                {
+                    'student': m.student,
+                    'subject': m.subject.name,
+                    'marks_by_phase': {},
+                    'status_by_phase': {},
+                },
             )
-            bucket['marks_by_phase'][pk] = float(m.marks_obtained)
+            if status_risk:
+                bucket['status_by_phase'][pk] = status
+                # Count as 0 toward cumulative so AB/UFM still surface as at-risk.
+                bucket['marks_by_phase'][pk] = 0.0
+            else:
+                bucket['marks_by_phase'][pk] = float(m.marks_obtained)
 
     rows = []
     for (_sid, _subj_id), data in by_student_subject.items():
         marks_by_phase = data.get('marks_by_phase') or {}
-        if not marks_by_phase:
+        status_by_phase = data.get('status_by_phase') or {}
+        if not marks_by_phase and not status_by_phase:
             continue
         cum_sum = sum(marks_by_phase.get(pk, 0.0) for pk in phase_chain)
-        phase_mark = marks_by_phase.get(tk)
+        phase_status = status_by_phase.get(tk, '')
+        phase_mark = None if phase_status else marks_by_phase.get(tk)
         flags: list[str] = []
-        if phase_mark is not None and phase_mark < sel_thr:
+        if phase_status or (phase_mark is not None and phase_mark < sel_thr):
             flags.append('phase')
         if cum_sum < cum_thr:
             flags.append('cumulative')
@@ -431,7 +452,12 @@ def dual_marks_risk_rows(dept: Department, mentee_ids: list[int], term_key: str)
             continue
         s = data['student']
         ment = s.mentor
-        display_mark = phase_mark if phase_mark is not None else marks_by_phase.get(phase_chain[-1])
+        if phase_status:
+            display_mark = phase_status
+            phase_mark_display = phase_status
+        else:
+            display_mark = phase_mark if phase_mark is not None else marks_by_phase.get(phase_chain[-1])
+            phase_mark_display = phase_mark
         rows.append(
             {
                 'student_id': s.id,
@@ -442,7 +468,8 @@ def dual_marks_risk_rows(dept: Department, mentee_ids: list[int], term_key: str)
                 'name': s.name,
                 'subject': data['subject'],
                 'mark': display_mark,
-                'phase_mark': phase_mark,
+                'marks_status': phase_status,
+                'phase_mark': phase_mark_display,
                 'phase_threshold': sel_thr,
                 'cumulative_mark': round(cum_sum, 2),
                 'cumulative_threshold': cum_thr,
@@ -486,11 +513,16 @@ def mentee_phase_fail_rows(dept: Department, mentee_ids: list[int], term_key: st
     ).select_related('student', 'student__batch', 'student__mentor', 'subject')
     rows = []
     for m in marks_qs:
-        if m.marks_obtained is None:
+        status = (m.marks_status or '').strip().upper()
+        status_risk = is_marks_status_at_risk(status)
+        if m.marks_obtained is None and not status_risk:
             continue
-        val = float(m.marks_obtained)
-        if val >= fail_lt:
-            continue
+        if status_risk:
+            val = status
+        else:
+            val = float(m.marks_obtained)
+            if val >= fail_lt:
+                continue
         s = m.student
         ment = s.mentor
         rows.append(
@@ -503,6 +535,7 @@ def mentee_phase_fail_rows(dept: Department, mentee_ids: list[int], term_key: st
                 'name': s.name,
                 'subject': m.subject.name,
                 'mark': val,
+                'marks_status': status if status_risk else '',
                 'mentor': (ment.short_name if ment else '') or (ment.full_name if ment else ''),
                 **_risk_row_phone_fields(s),
             }

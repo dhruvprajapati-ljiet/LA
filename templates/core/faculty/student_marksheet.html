@@ -80,7 +80,9 @@
                         {% for phase_data in row.phases %}
                         {% for subj in phase_data.subjects %}
                         <td class="text-center ms-marks-cell">
-                            {% if subj.marks is not None %}
+                            {% if subj.marks_status %}
+                            <span class="ms-marks-low">{{ subj.marks_status }}</span>
+                            {% elif subj.marks is not None %}
                             <span class="{% if subj.marks < 9 %}ms-marks-low{% endif %}">{{ subj.marks|floatformat:2 }}</span>
                             {% else %}
                             <span class="text-secondary">—</span>

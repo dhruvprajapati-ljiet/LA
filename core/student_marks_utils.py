@@ -8,19 +8,64 @@ from typing import Any
 # Values outside this range (e.g. enrollment numbers mis-mapped as marks) crash ORM reads.
 MARKS_ABS_MAX = 9999.99
 
+# Text codes stored on StudentMark.marks_status and treated as at-risk (same as marks < cutoff).
+MARK_STATUS_AB_ALIASES = frozenset({'AB', 'ABS', 'ABSENT'})
+MARK_STATUS_UFM_ALIASES = frozenset({'UFM', 'U.F.M', 'U.F.M.'})
+MARK_STATUS_RISK_CODES = frozenset({'AB', 'UFM'})
+
+
+def _normalize_mark_status_token(raw: Any) -> str:
+    if raw is None:
+        return ''
+    s = ''.join(str(raw).split()).upper()
+    if s in MARK_STATUS_AB_ALIASES:
+        return 'AB'
+    if s in MARK_STATUS_UFM_ALIASES or s.replace('.', '') == 'UFM':
+        return 'UFM'
+    return ''
+
+
+def is_marks_status_at_risk(status: Any) -> bool:
+    """True when marks_status is AB / UFM (absent or unfair means)."""
+    code = str(status or '').strip().upper()
+    if code in MARK_STATUS_RISK_CODES:
+        return True
+    return _normalize_mark_status_token(status) in MARK_STATUS_RISK_CODES
+
+
+def parse_marksheet_mark_cell(raw: Any) -> tuple[float | None, str]:
+    """
+    Parse a marksheet cell into (numeric_marks_or_None, marks_status).
+
+    AB / ABS / ABSENT → (None, 'AB'); UFM → (None, 'UFM');
+    numeric → (float, ''); blank/invalid → (None, '').
+    """
+    status = _normalize_mark_status_token(raw)
+    if status:
+        return None, status
+    return normalize_student_mark(raw), ''
+
+
+def format_mark_or_status(marks_obtained: Any, marks_status: Any = '') -> str | float | None:
+    """Display helper: prefer AB/UFM text, else numeric mark, else None."""
+    code = (str(marks_status or '').strip().upper())
+    if code in MARK_STATUS_RISK_CODES:
+        return code
+    return normalize_student_mark(marks_obtained)
+
 
 def normalize_student_mark(raw: Any):
     """
     Return a float for numeric marks, or None if absent / invalid.
 
-    Absent: null/blank, textual AB/ABS/ABSENT, dash placeholders, or unparseable values.
+    Absent: null/blank, textual AB/ABS/ABSENT/UFM, dash placeholders, or unparseable values.
     Out-of-range numbers (bigger than DecimalField allows) are treated as invalid → None.
     """
     if raw is None:
         return None
     if isinstance(raw, str):
         s = ''.join(raw.split()).upper()
-        if s in ('', '-', '--', 'AB', 'ABS', 'ABSENT'):
+        if s in ('', '-', '--') or _normalize_mark_status_token(s):
             return None
     try:
         v = float(raw)
@@ -39,7 +84,7 @@ def mark_value_out_of_range(raw: Any) -> bool:
         return False
     if isinstance(raw, str):
         s = ''.join(raw.split()).upper()
-        if s in ('', '-', '--', 'AB', 'ABS', 'ABSENT'):
+        if s in ('', '-', '--') or _normalize_mark_status_token(s):
             return False
     try:
         v = float(raw)
