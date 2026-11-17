@@ -33,4 +33,6 @@ backups/
 !SIF 2025_9-JUL-25.xlsx
 # Default exam attendance sheet layout for sub-unit downloads
 !core/exam_attendance_default_template.xlsx
+# Official Leave Application Form template (faculty Leave Apply PDF/Excel)
+!core/templates_data/leave_application_form.xlsx
 *.pdf

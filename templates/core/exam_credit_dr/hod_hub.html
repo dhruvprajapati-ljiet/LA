@@ -62,6 +62,27 @@
         </a>
     </div>
     {% endif %}
+    {% if show_dummy_fill %}
+    <div class="col-md-6 col-xl-4">
+        <div class="ec-card h-100">
+            <div class="ec-head" style="background:linear-gradient(135deg,#b45309,#92400e);"><span><i class="fas fa-flask me-2"></i>Dummy data fill</span></div>
+            <div class="ec-body">
+                <p class="mb-2 fw-semibold">Main super admin only</p>
+                <p class="small text-muted mb-3">Auto-set 10-day dates for all departments in the active semester and fill each section’s credit for all faculty.</p>
+                <form method="post" action="{% url 'core:hod_exam_credit_dr_fill_dummy' %}{{ scope_qs }}"
+                      onsubmit="return confirm('Fill dummy Exam Credit DR for ALL faculty in ALL departments of the active semester?');">
+                    {% csrf_token %}
+                    {% if scope.selected_semester_id %}<input type="hidden" name="institute_semester_id" value="{{ scope.selected_semester_id }}">{% endif %}
+                    {% if scope.selected_department_id and scope.selected_department_id != 'all' %}<input type="hidden" name="department_id" value="{{ scope.selected_department_id }}">{% endif %}
+                    <button type="submit" class="btn btn-warning btn-sm fw-semibold text-dark">
+                        <i class="fas fa-magic me-1"></i>Dummy data fill
+                    </button>
+                </form>
+                <p class="small text-muted mt-2 mb-0">Also available under Exam Credit DR management.</p>
+            </div>
+        </div>
+    </div>
+    {% endif %}
 </div>
 </div>
 {% endblock %}

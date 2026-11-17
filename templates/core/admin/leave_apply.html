@@ -1,0 +1,183 @@
+{% extends 'base.html' %}
+{% block title %}Leave Apply — HOD{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+<style>
+.la-page { max-width: 1200px; margin: 0 auto; padding: 0 .25rem 1.5rem; }
+.la-hero {
+  background: linear-gradient(135deg, #7c3aed 0%, #4f46e5 40%, #0ea5e9 100%);
+  color: #fff; border-radius: 18px; padding: 1.15rem 1.25rem; margin-bottom: 1.15rem;
+  box-shadow: 0 12px 28px rgba(79,70,229,.25);
+}
+.la-hero h1 { margin: 0; font-size: clamp(1.2rem, 4vw, 1.45rem); font-weight: 800; }
+.la-hero p { margin: .3rem 0 0; opacity: .85; font-size: clamp(.82rem, 2.5vw, .92rem); }
+.la-card {
+  background: #fff; border-radius: 16px; margin-bottom: 1.15rem; overflow: hidden;
+  border: 1px solid rgba(15,23,42,.06); box-shadow: 0 8px 24px rgba(15,23,42,.07);
+}
+.la-card .hd {
+  color: #fff; padding: .8rem 1rem; font-weight: 700; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+}
+.la-card.apps .hd { background: linear-gradient(90deg, #0f172a, #334155); }
+.la-card.bals .hd { background: linear-gradient(90deg, #0d9488, #0284c7); }
+.la-card .bd { padding: 1rem; }
+.status-pill {
+  display: inline-flex; border-radius: 999px; padding: .2rem .65rem; font-size: .75rem; font-weight: 700; white-space: nowrap;
+}
+.status-pending { background: #ffedd5; color: #c2410c; }
+.status-approved { background: #dcfce7; color: #15803d; }
+.status-rejected, .status-cancelled { background: #fee2e2; color: #b91c1c; }
+.load-badge-no { background: #e2e8f0; color: #334155; }
+.load-badge-yes { background: #fef3c7; color: #b45309; }
+.la-table thead th {
+  background: linear-gradient(180deg, #f8fafc, #e2e8f0); font-size: .72rem; text-transform: uppercase;
+  letter-spacing: .04em; color: #475569; border-bottom: 0; white-space: nowrap;
+}
+.fac-bal-card {
+  border: 1px solid #ccfbf1; border-radius: 14px; padding: .9rem; margin-bottom: .9rem;
+  background: linear-gradient(180deg, #ffffff, #f0fdfa);
+}
+.fac-bal-card .title { font-weight: 800; color: #0f766e; }
+.load-mini {
+  font-size: .75rem; color: #475569; background: #f8fafc; border-radius: 8px; padding: .35rem .5rem; margin-top: .35rem;
+}
+.la-app-card {
+  display: none; border: 1px solid #e2e8f0; border-radius: 14px; padding: .9rem;
+  margin: 0 0 .85rem; background: linear-gradient(180deg, #fff, #f8fafc);
+}
+.la-app-card .top { display: flex; justify-content: space-between; gap: .5rem; align-items: flex-start; }
+.la-app-card .meta { font-size: .84rem; color: #475569; }
+@media (max-width: 767.98px) {
+  .la-hero { border-radius: 14px; }
+  .la-card { border-radius: 14px; }
+  .la-desktop-table { display: none !important; }
+  .la-app-card { display: block; }
+  .la-card.apps .bd { padding: .85rem; }
+}
+@media (min-width: 768px) {
+  .la-mobile-list { display: none !important; }
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="la-page">
+<div class="la-hero">
+    <h1><i class="fas fa-calendar-minus me-2"></i>Leave Apply</h1>
+    <p class="mb-0">{{ department.name }} · view faculty leave forms &amp; update balances (no acceptance required)</p>
+</div>
+
+<div class="la-card apps">
+    <div class="hd"><i class="fas fa-inbox"></i> Faculty leave applications</div>
+    <div class="bd p-0">
+        <div class="table-responsive la-desktop-table">
+            <table class="table table-hover mb-0 align-middle la-table">
+                <thead>
+                    <tr>
+                        <th>Faculty</th>
+                        <th>Type</th>
+                        <th>Days</th>
+                        <th>From → To</th>
+                        <th>Half</th>
+                        <th>Load</th>
+                        <th>Files</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for a in applications %}
+                    <tr>
+                        <td>
+                            <div class="fw-bold">{{ a.faculty.short_name }}</div>
+                            <div class="small text-muted">{{ a.faculty.full_name }}</div>
+                        </td>
+                        <td class="fw-bold text-primary">{{ a.leave_type }}</td>
+                        <td>{{ a.days }}</td>
+                        <td>{{ a.from_date|date:"d M Y" }} → {{ a.to_date|date:"d M Y" }}</td>
+                        <td>{{ a.half_label|default:"—" }}</td>
+                        <td>
+                            {% if a.load_category == 'LOAD' %}
+                            <span class="status-pill load-badge-yes">LOAD</span>
+                            {% if a.load_lines %}
+                            <div class="load-mini">
+                                {% for line in a.load_lines %}
+                                <div>{{ line.date }} · {{ line.subject }} · {{ line.time }} → {{ line.staff }}</div>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                            {% else %}
+                            <span class="status-pill load-badge-no">NO LOAD</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-nowrap">
+                            <a class="btn btn-sm btn-outline-danger" href="{% url 'core:faculty_leave_apply_pdf' a.pk %}" title="PDF"><i class="fas fa-file-pdf"></i></a>
+                            <a class="btn btn-sm btn-outline-success" href="{% url 'core:faculty_leave_apply_pdf' a.pk %}?format=xlsx" title="Excel"><i class="fas fa-file-excel"></i></a>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="7" class="text-center text-muted py-4">No leave applications for this department.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="la-mobile-list px-3 pt-3">
+            {% for a in applications %}
+            <div class="la-app-card">
+                <div class="top mb-2">
+                    <div>
+                        <div class="fw-bold">{{ a.faculty.short_name }} · {{ a.leave_type }}</div>
+                        <div class="meta">{{ a.faculty.full_name }}</div>
+                        <div class="meta">{{ a.days }} day(s) · {{ a.from_date|date:"d M Y" }} → {{ a.to_date|date:"d M Y" }}</div>
+                    </div>
+                </div>
+                {% if a.load_category == 'LOAD' and a.load_lines %}
+                <div class="load-mini mb-2">
+                    {% for line in a.load_lines %}
+                    <div>{{ line.date }} · {{ line.subject }} → {{ line.staff }}</div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                <div class="d-flex gap-2">
+                    <a class="btn btn-sm btn-outline-danger flex-fill" href="{% url 'core:faculty_leave_apply_pdf' a.pk %}"><i class="fas fa-file-pdf"></i> PDF</a>
+                    <a class="btn btn-sm btn-outline-success flex-fill" href="{% url 'core:faculty_leave_apply_pdf' a.pk %}?format=xlsx"><i class="fas fa-file-excel"></i> Excel</a>
+                </div>
+            </div>
+            {% empty %}
+            <p class="text-center text-muted py-4">No leave applications for this department.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<div class="la-card bals">
+    <div class="hd"><i class="fas fa-users"></i> Update leave balances</div>
+    <div class="bd">
+        {% for row in faculty_rows %}
+        <form method="post" action="{% url 'core:hod_leave_apply_balance' row.faculty.pk %}" class="fac-bal-card">
+            {% csrf_token %}
+            <div class="d-flex flex-wrap justify-content-between gap-2 mb-2 align-items-center">
+                <div>
+                    <div class="title">{{ row.faculty.short_name }}</div>
+                    <div class="small text-muted">{{ row.faculty.full_name }}</div>
+                </div>
+                <button type="submit" class="btn btn-sm btn-success fw-semibold rounded-pill px-3">Save balances</button>
+            </div>
+            <div class="row g-2 align-items-end">
+                <div class="col-12 col-md-3">
+                    <label class="small text-muted mb-0">Position</label>
+                    <input type="text" name="position" class="form-control form-control-sm" value="{{ row.position }}">
+                </div>
+                {% for t, val in row.balance_rows %}
+                <div class="col-4 col-sm-3 col-md">
+                    <label class="small text-muted mb-0">{{ t }}</label>
+                    <input type="number" step="0.25" min="0" name="bal_{{ t }}" class="form-control form-control-sm text-center fw-semibold" value="{{ val }}">
+                </div>
+                {% endfor %}
+            </div>
+        </form>
+        {% empty %}
+        <p class="text-muted mb-0">No faculty in this department.</p>
+        {% endfor %}
+    </div>
+</div>
+</div>
+{% endblock %}

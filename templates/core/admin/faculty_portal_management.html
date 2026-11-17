@@ -167,6 +167,15 @@
                             </td>
                         </tr>
                         <tr>
+                            <td>Leave Apply</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="faculty_show_leave_apply" name="faculty_show_leave_apply" {% if department.faculty_show_leave_apply %}checked{% endif %}>
+                                </div>
+                            </td>
+                            <td class="text-muted small">Faculty leave form + PDF; HOD sees applications and can update balances/status for this department.</td>
+                        </tr>
+                        <tr>
                             <td>Mentorship Students</td>
                             <td class="text-center">
                                 <div class="form-check form-switch d-inline-block mb-0">

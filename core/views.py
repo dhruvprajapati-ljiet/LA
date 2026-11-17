@@ -924,6 +924,8 @@ def faculty_portal_feature_allowed(request, url_name):
         'faculty_nt_dr_department': getattr(d, 'faculty_show_nt_dr', True),
         'faculty_nt_dr_analytics': getattr(d, 'faculty_show_nt_dr', True),
         'faculty_nt_dr_excel': getattr(d, 'faculty_show_nt_dr', True),
+        'faculty_leave_apply': getattr(d, 'faculty_show_leave_apply', False),
+        'faculty_leave_apply_pdf': getattr(d, 'faculty_show_leave_apply', False),
         'faculty_exam_credit_dr_entry': bool(
             getattr(getattr(d, 'institute_semester', None), 'faculty_exam_credit_dr_enabled', False)
         ),
@@ -1908,6 +1910,7 @@ def admin_faculty_portal_management(request):
         'faculty_show_project_solving',
         'faculty_show_dr_weekly_load',
         'faculty_show_nt_dr',
+        'faculty_show_leave_apply',
         'faculty_show_mark_analytics',
         'faculty_show_marks_report',
         'faculty_show_student_marksheet',

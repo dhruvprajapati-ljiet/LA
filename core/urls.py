@@ -31,6 +31,7 @@ from .exam_hub_analytics import dept_exam_hub_analytics, dept_exam_hub_analytics
 from . import paper_duty_views
 from . import paper_solution_views
 from . import exam_credit_dr_views
+from . import leave_apply_views
 from . import nt_dr_views
 from . import section_credit_views
 from . import faculty_feedback_views
@@ -1189,6 +1190,7 @@ urlpatterns = [
     path('faculty/exam-credit-dr/department/', exam_credit_dr_views.faculty_exam_credit_dr_department, name='faculty_exam_credit_dr_department'),
     path('admin/exam-credit-dr/', exam_credit_dr_views.hod_exam_credit_dr_hub, name='hod_exam_credit_dr_hub'),
     path('admin/exam-credit-dr/management/', exam_credit_dr_views.hod_exam_credit_dr_management, name='hod_exam_credit_dr_management'),
+    path('admin/exam-credit-dr/fill-dummy/', exam_credit_dr_views.hod_exam_credit_dr_fill_dummy, name='hod_exam_credit_dr_fill_dummy'),
     path('admin/exam-credit-dr/details/', exam_credit_dr_views.hod_exam_credit_dr_details, name='hod_exam_credit_dr_details'),
     path('admin/exam-credit-dr/hod-section/', exam_credit_dr_views.hod_exam_credit_dr_hod_section, name='hod_exam_credit_dr_hod_section'),
     path('admin/exam-credit-dr/edit-faculty/', exam_credit_dr_views.hod_exam_credit_dr_edit_faculty, name='hod_exam_credit_dr_edit_faculty'),
@@ -1198,4 +1200,8 @@ urlpatterns = [
     path('admin/exam-credit-dr/excel/', exam_credit_dr_views.hod_exam_credit_dr_excel, name='hod_exam_credit_dr_excel'),
     path('admin/exam-credit-dr/multi-week-excel/', exam_credit_dr_views.hod_exam_credit_dr_multi_week_excel, name='hod_exam_credit_dr_multi_week_excel'),
     path('admin/exam-credit-dr/leaderboard/', exam_credit_dr_views.hod_exam_credit_dr_leaderboard, name='hod_exam_credit_dr_leaderboard'),
+    path('faculty/leave-apply/', leave_apply_views.faculty_leave_apply, name='faculty_leave_apply'),
+    path('faculty/leave-apply/<int:pk>/pdf/', leave_apply_views.faculty_leave_apply_pdf, name='faculty_leave_apply_pdf'),
+    path('admin/leave-apply/', leave_apply_views.hod_leave_apply, name='hod_leave_apply'),
+    path('admin/leave-apply/balance/<int:faculty_id>/', leave_apply_views.hod_leave_apply_balance, name='hod_leave_apply_balance'),
 ]

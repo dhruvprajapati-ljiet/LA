@@ -1,0 +1,433 @@
+{% extends 'base.html' %}
+{% block title %}Leave Apply{% endblock %}
+{% block extra_head %}
+{{ block.super }}
+<style>
+:root {
+  --la-ink: #0f172a;
+  --la-teal: #0d9488;
+  --la-teal-dark: #0f766e;
+  --la-sky: #0284c7;
+  --la-violet: #7c3aed;
+  --la-indigo: #4f46e5;
+}
+.la-page { max-width: 1100px; margin: 0 auto; padding: 0 .25rem 1.5rem; }
+.la-hero {
+  background: linear-gradient(135deg, #0f766e 0%, #0e7490 45%, #1e3a8a 100%);
+  color: #fff; border-radius: 18px; padding: 1.2rem 1.25rem; margin-bottom: 1.15rem;
+  box-shadow: 0 12px 30px rgba(14,116,144,.28); position: relative; overflow: hidden;
+}
+.la-hero::after {
+  content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 160px;
+  background: radial-gradient(circle, rgba(255,255,255,.2), transparent 70%); pointer-events: none;
+}
+.la-hero h1 { margin: 0; font-size: clamp(1.2rem, 4vw, 1.55rem); font-weight: 800; letter-spacing: .2px; }
+.la-hero p { margin: .35rem 0 0; opacity: .92; font-size: clamp(.82rem, 2.6vw, .95rem); line-height: 1.4; }
+.la-card {
+  background: #fff; border-radius: 16px; margin-bottom: 1.1rem; overflow: hidden;
+  border: 1px solid rgba(15,23,42,.06); box-shadow: 0 8px 24px rgba(15,23,42,.07);
+}
+.la-card .hd {
+  color: #fff; padding: .8rem 1rem; font-weight: 700; display: flex; align-items: center;
+  gap: .5rem; flex-wrap: wrap; font-size: .95rem;
+}
+.la-card.profile .hd { background: linear-gradient(90deg, #7c3aed, #4f46e5); }
+.la-card.apply .hd { background: linear-gradient(90deg, #0284c7, #0d9488); }
+.la-card.apply.editing .hd { background: linear-gradient(90deg, #c2410c, #ea580c); }
+.la-card.history .hd { background: linear-gradient(90deg, #0f172a, #334155); }
+.la-card .bd { padding: 1rem 1rem 1.15rem; }
+.la-bal-chip {
+  background: linear-gradient(180deg, #f8fafc, #f1f5f9); border: 1px solid #e2e8f0;
+  border-radius: 12px; padding: .5rem .55rem; text-align: center; height: 100%;
+}
+.la-bal-chip label { display: block; font-size: .72rem; font-weight: 700; color: #64748b; letter-spacing: .04em; margin-bottom: .2rem; }
+.la-bal-chip input { text-align: center; font-weight: 700; border-radius: 8px; }
+.btn-la-save {
+  background: linear-gradient(135deg, #7c3aed, #4f46e5); border: 0; color: #fff; font-weight: 700;
+  border-radius: 999px; padding: .55rem 1.2rem;
+}
+.btn-la-apply {
+  background: linear-gradient(135deg, #0d9488, #0284c7); border: 0; color: #fff; font-weight: 700;
+  border-radius: 999px; padding: .65rem 1.4rem; box-shadow: 0 8px 18px rgba(13,148,136,.28);
+  width: 100%; max-width: 280px;
+}
+.btn-la-update {
+  background: linear-gradient(135deg, #ea580c, #c2410c); border: 0; color: #fff; font-weight: 700;
+  border-radius: 999px; padding: .65rem 1.4rem; width: 100%; max-width: 280px;
+}
+.la-load-panel {
+  display: none; margin-top: .25rem; border: 1px solid #99f6e4; border-radius: 14px;
+  background: linear-gradient(180deg, #f0fdfa, #ecfeff); padding: .9rem;
+}
+.la-load-panel.show { display: block; }
+.la-load-panel h3 { font-size: .98rem; font-weight: 800; color: #0f766e; margin: 0 0 .65rem; }
+.la-load-row {
+  background: #fff; border: 1px solid #ccfbf1; border-radius: 12px; padding: .8rem;
+  margin-bottom: .7rem; box-shadow: 0 2px 8px rgba(13,148,136,.06); position: relative;
+}
+.la-load-row .row-num {
+  position: absolute; top: .5rem; right: .65rem; font-size: .68rem; font-weight: 800;
+  color: #0d9488; background: #ccfbf1; border-radius: 999px; padding: .1rem .45rem;
+}
+.btn-add-load {
+  background: #fff; border: 2px dashed #14b8a6; color: #0f766e; font-weight: 700;
+  border-radius: 12px; width: 100%; padding: .65rem;
+}
+.btn-add-load:hover { background: #ccfbf1; }
+.status-pill {
+  display: inline-flex; align-items: center; border-radius: 999px; padding: .2rem .65rem;
+  font-size: .75rem; font-weight: 700; white-space: nowrap;
+}
+.status-pending { background: #ffedd5; color: #c2410c; }
+.status-approved { background: #dcfce7; color: #15803d; }
+.status-rejected, .status-cancelled { background: #fee2e2; color: #b91c1c; }
+.la-table thead th {
+  background: linear-gradient(180deg, #f8fafc, #e2e8f0); font-size: .72rem; text-transform: uppercase;
+  letter-spacing: .04em; color: #475569; border-bottom: 0; white-space: nowrap;
+}
+.load-badge-no { background: #e2e8f0; color: #334155; }
+.load-badge-yes { background: #fef3c7; color: #b45309; }
+.la-actions { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+.la-edit-banner {
+  background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; border-radius: 12px;
+  padding: .65rem .85rem; margin-bottom: .85rem; font-size: .9rem;
+}
+.la-app-card {
+  display: none; border: 1px solid #e2e8f0; border-radius: 14px; padding: .9rem;
+  margin: 0 1rem 1rem; background: linear-gradient(180deg, #fff, #f8fafc);
+}
+.la-app-card .meta { font-size: .84rem; color: #475569; }
+.la-app-card .top { display: flex; justify-content: space-between; gap: .5rem; align-items: flex-start; margin-bottom: .45rem; }
+@media (max-width: 767.98px) {
+  .la-page { padding: 0 0 1.25rem; }
+  .la-hero { border-radius: 14px; padding: 1rem; }
+  .la-card { border-radius: 14px; }
+  .la-card .bd { padding: .9rem .85rem 1rem; }
+  .btn-la-apply, .btn-la-update, .btn-la-save { width: 100%; max-width: none; }
+  .la-desktop-table { display: none !important; }
+  .la-app-card { display: block; }
+  .la-card.history .bd { padding: .75rem 0 0; }
+  .la-bal-chip { padding: .45rem .4rem; }
+}
+@media (min-width: 768px) {
+  .la-mobile-list { display: none !important; }
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="la-page">
+<div class="la-hero">
+    <h1><i class="fas fa-calendar-minus me-2"></i>Leave Apply</h1>
+    <p>{{ faculty.full_name }} · {{ department.name }} · save balances once, then apply leave. Download PDF separately from My applications.</p>
+</div>
+
+<div class="la-card profile">
+    <div class="hd"><i class="fas fa-id-card"></i> Profile &amp; leave balances <span class="ms-auto small fw-normal opacity-75">saved once</span></div>
+    <div class="bd">
+        <form method="post" class="row g-3">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="save_profile">
+            <div class="col-12 col-md-4">
+                <label class="form-label fw-semibold">Name</label>
+                <input type="text" class="form-control" value="{{ faculty.full_name }}" readonly>
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label fw-semibold">Department</label>
+                <input type="text" class="form-control" value="{{ department.name }}" readonly>
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label fw-semibold">Position</label>
+                <input type="text" name="position" class="form-control" value="{{ balance.position }}" placeholder="e.g. Assistant professor" required>
+            </div>
+            <div class="col-12">
+                <label class="form-label fw-semibold mb-2">Leave balances</label>
+                <div class="row g-2">
+                    {% for t, val in balance_rows %}
+                    <div class="col-4 col-sm-3 col-md-4 col-lg">
+                        <div class="la-bal-chip">
+                            <label>{{ t }}</label>
+                            <input type="number" step="0.25" min="0" name="bal_{{ t }}" class="form-control form-control-sm" value="{{ val }}">
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="col-12">
+                <button type="submit" class="btn btn-la-save"><i class="fas fa-save me-1"></i>Save profile &amp; balances</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="la-card apply {% if edit_app %}editing{% endif %}">
+    <div class="hd">
+        {% if edit_app %}
+        <i class="fas fa-pen"></i> Edit pending leave
+        {% else %}
+        <i class="fas fa-paper-plane"></i> Apply leave
+        {% endif %}
+    </div>
+    <div class="bd">
+        {% if edit_app %}
+        <div class="la-edit-banner">
+            Editing <strong>{{ edit_app.leave_type }}</strong> ({{ edit_app.days }} day(s)).
+            <a href="{% url 'core:faculty_leave_apply' %}" class="ms-1">Cancel edit</a>
+        </div>
+        {% endif %}
+        <form method="post" class="row g-3" id="leaveApplyForm">
+            {% csrf_token %}
+            {% if edit_app %}
+            <input type="hidden" name="action" value="update">
+            <input type="hidden" name="edit_pk" value="{{ edit_app.pk }}">
+            {% else %}
+            <input type="hidden" name="action" value="apply">
+            {% endif %}
+            <div class="col-6 col-md-3">
+                <label class="form-label fw-semibold">Leave type</label>
+                <select name="leave_type" class="form-select" required>
+                    {% for t in leave_types %}
+                    <option value="{{ t }}" {% if edit_app and edit_app.leave_type == t %}selected{% elif not edit_app and t == 'CL' %}selected{% endif %}>{{ t }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label fw-semibold">Days</label>
+                <input type="number" name="days" class="form-control" step="0.25" min="0.25" value="{% if edit_app %}{{ edit_app.days }}{% else %}1{% endif %}" required>
+                <div class="form-text">e.g. 0.25 / 0.5 / 1</div>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label fw-semibold">From</label>
+                <input type="date" name="from_date" class="form-control" value="{% if edit_app %}{{ edit_app.from_date|date:'Y-m-d' }}{% endif %}" required>
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label fw-semibold">To</label>
+                <input type="date" name="to_date" class="form-control" value="{% if edit_app %}{{ edit_app.to_date|date:'Y-m-d' }}{% endif %}" required>
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label fw-semibold">Half (optional)</label>
+                <select name="half_label" class="form-select">
+                    {% for val,label in half_choices %}
+                    <option value="{{ val }}" {% if edit_app and edit_app.half_label == val %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label fw-semibold">Load category</label>
+                <select name="load_category" id="loadCategory" class="form-select">
+                    {% for val,label in load_choices %}
+                    <option value="{{ val }}" {% if edit_app and edit_app.load_category == val %}selected{% elif not edit_app and val == 'NO_LOAD' %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-4">
+                <label class="form-label fw-semibold">Reason (optional)</label>
+                <input type="text" name="reason" class="form-control" maxlength="500" placeholder="Optional remarks" value="{% if edit_app %}{{ edit_app.reason }}{% endif %}">
+            </div>
+
+            <div class="col-12">
+                <div class="la-load-panel" id="loadPanel">
+                    <h3><i class="fas fa-chalkboard-teacher me-1"></i> Alternate load arrangement</h3>
+                    <p class="small text-muted mb-3">Add each lecture/lab that needs cover — Date, Subject, Semester, Time, and Staff who will engage the work.</p>
+                    <div id="loadRows"></div>
+                    <button type="button" class="btn btn-add-load" id="addLoadBtn"><i class="fas fa-plus me-1"></i>Add load</button>
+                </div>
+            </div>
+
+            <div class="col-12 d-flex flex-wrap gap-2">
+                {% if edit_app %}
+                <button type="submit" class="btn btn-la-update"><i class="fas fa-check me-1"></i>Update leave</button>
+                <a href="{% url 'core:faculty_leave_apply' %}" class="btn btn-outline-secondary rounded-pill px-3">Cancel</a>
+                {% else %}
+                <button type="submit" class="btn btn-la-apply"><i class="fas fa-paper-plane me-1"></i>Apply leave</button>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="la-card history">
+    <div class="hd"><i class="fas fa-list"></i> My leave applications</div>
+    <div class="bd p-0">
+        <div class="table-responsive la-desktop-table">
+            <table class="table table-hover mb-0 align-middle la-table">
+                <thead>
+                    <tr>
+                        <th>Type</th>
+                        <th>Days</th>
+                        <th>From</th>
+                        <th>To</th>
+                        <th>Half</th>
+                        <th>Load</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for a in applications %}
+                    <tr>
+                        <td class="fw-bold text-primary">{{ a.leave_type }}</td>
+                        <td>{{ a.days }}</td>
+                        <td>{{ a.from_date|date:"d M Y" }}</td>
+                        <td>{{ a.to_date|date:"d M Y" }}</td>
+                        <td>{{ a.half_label|default:"—" }}</td>
+                        <td>
+                            {% if a.load_category == 'LOAD' %}
+                            <span class="status-pill load-badge-yes">LOAD{% if a.load_lines %} · {{ a.load_lines|length }}{% endif %}</span>
+                            {% else %}
+                            <span class="status-pill load-badge-no">NO LOAD</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div class="la-actions">
+                                {% if a.status != status_cancelled %}
+                                <a class="btn btn-sm btn-outline-warning" href="{% url 'core:faculty_leave_apply' %}?edit={{ a.pk }}"><i class="fas fa-pen"></i> Edit</a>
+                                {% endif %}
+                                <a class="btn btn-sm btn-outline-danger" href="{% url 'core:faculty_leave_apply_pdf' a.pk %}"><i class="fas fa-file-pdf"></i> PDF</a>
+                                <a class="btn btn-sm btn-outline-success" href="{% url 'core:faculty_leave_apply_pdf' a.pk %}?format=xlsx" title="Excel"><i class="fas fa-file-excel"></i></a>
+                            </div>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="7" class="text-center text-muted py-4">No leave applications yet.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="la-mobile-list">
+            {% for a in applications %}
+            <div class="la-app-card">
+                <div class="top">
+                    <div>
+                        <div class="fw-bold text-primary">{{ a.leave_type }} · {{ a.days }} day(s)</div>
+                        <div class="meta">{{ a.from_date|date:"d M Y" }} → {{ a.to_date|date:"d M Y" }}{% if a.half_label %} · {{ a.half_label }}{% endif %}</div>
+                    </div>
+                </div>
+                <div class="meta mb-2">
+                    {% if a.load_category == 'LOAD' %}LOAD{% if a.load_lines %} · {{ a.load_lines|length }} row(s){% endif %}{% else %}NO LOAD{% endif %}
+                </div>
+                <div class="la-actions justify-content-start">
+                    {% if a.status != status_cancelled %}
+                    <a class="btn btn-sm btn-outline-warning" href="{% url 'core:faculty_leave_apply' %}?edit={{ a.pk }}"><i class="fas fa-pen"></i> Edit</a>
+                    {% endif %}
+                    <a class="btn btn-sm btn-outline-danger" href="{% url 'core:faculty_leave_apply_pdf' a.pk %}"><i class="fas fa-file-pdf"></i> Download PDF</a>
+                    <a class="btn btn-sm btn-outline-success" href="{% url 'core:faculty_leave_apply_pdf' a.pk %}?format=xlsx"><i class="fas fa-file-excel"></i> Excel</a>
+                </div>
+            </div>
+            {% empty %}
+            <p class="text-center text-muted py-4 px-3">No leave applications yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+</div>
+
+<template id="loadRowTemplate">
+  <div class="la-load-row" data-load-row>
+    <span class="row-num">Load __N__</span>
+    <div class="row g-2">
+      <div class="col-6 col-md-2">
+        <label class="form-label small fw-semibold mb-1">Date</label>
+        <input type="date" name="load_date___I__" class="form-control form-control-sm" value="__DATE__" required>
+      </div>
+      <div class="col-12 col-md-3">
+        <label class="form-label small fw-semibold mb-1">Subject</label>
+        <input type="text" name="load_subject___I__" class="form-control form-control-sm" placeholder="Subject" value="__SUBJECT__" required>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small fw-semibold mb-1">Semester</label>
+        <input type="text" name="load_semester___I__" class="form-control form-control-sm" placeholder="Sem" value="__SEM__">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small fw-semibold mb-1">Time</label>
+        <input type="text" name="load_time___I__" class="form-control form-control-sm" placeholder="e.g. 10:00–11:00" value="__TIME__">
+      </div>
+      <div class="col-12 col-md-3">
+        <label class="form-label small fw-semibold mb-1">Staff who will engage the work</label>
+        <div class="input-group input-group-sm">
+          <input type="text" name="load_staff___I__" class="form-control" placeholder="Faculty short / name" value="__STAFF__" required>
+          <button type="button" class="btn btn-outline-danger btn-remove-load" title="Remove"><i class="fas fa-times"></i></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script type="application/json" id="editLoadLinesData">{{ edit_load_lines_json|default:"[]"|safe }}</script>
+<script>
+(function () {
+  const category = document.getElementById('loadCategory');
+  const panel = document.getElementById('loadPanel');
+  const rowsHost = document.getElementById('loadRows');
+  const addBtn = document.getElementById('addLoadBtn');
+  const tpl = document.getElementById('loadRowTemplate');
+  let idx = 0;
+
+  function esc(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;');
+  }
+
+  function renumber() {
+    [...rowsHost.querySelectorAll('[data-load-row]')].forEach((row, i) => {
+      const badge = row.querySelector('.row-num');
+      if (badge) badge.textContent = 'Load ' + (i + 1);
+    });
+  }
+
+  function addRow(prefill) {
+    prefill = prefill || {};
+    const html = tpl.innerHTML
+      .replaceAll('__I__', String(idx))
+      .replaceAll('__N__', String(idx + 1))
+      .replaceAll('__DATE__', esc(prefill.date || ''))
+      .replaceAll('__SUBJECT__', esc(prefill.subject || ''))
+      .replaceAll('__SEM__', esc(prefill.semester || ''))
+      .replaceAll('__TIME__', esc(prefill.time || ''))
+      .replaceAll('__STAFF__', esc(prefill.staff || ''));
+    const wrap = document.createElement('div');
+    wrap.innerHTML = html.trim();
+    const row = wrap.firstElementChild;
+    row.querySelector('.btn-remove-load').addEventListener('click', () => {
+      row.remove();
+      renumber();
+    });
+    rowsHost.appendChild(row);
+    idx += 1;
+    renumber();
+  }
+
+  function syncPanel() {
+    const isLoad = category.value === 'LOAD';
+    panel.classList.toggle('show', isLoad);
+    if (isLoad && !rowsHost.children.length) {
+      const from = document.querySelector('input[name="from_date"]');
+      addRow({ date: from && from.value ? from.value : '' });
+    }
+    [...rowsHost.querySelectorAll('input')].forEach((inp) => {
+      if (inp.name.startsWith('load_date_') || inp.name.startsWith('load_subject_') || inp.name.startsWith('load_staff_')) {
+        inp.required = isLoad;
+      }
+    });
+  }
+
+  addBtn.addEventListener('click', () => {
+    const from = document.querySelector('input[name="from_date"]');
+    addRow({ date: from && from.value ? from.value : '' });
+    syncPanel();
+  });
+  category.addEventListener('change', syncPanel);
+
+  let seed = [];
+  try {
+    const raw = document.getElementById('editLoadLinesData');
+    seed = JSON.parse((raw && raw.textContent) || '[]');
+  } catch (e) { seed = []; }
+  if (Array.isArray(seed) && seed.length) {
+    seed.forEach((line) => addRow(line));
+  }
+  syncPanel();
+})();
+</script>
+{% endblock %}

@@ -1197,6 +1197,7 @@ def hod_exam_credit_dr_hub(request):
     )
     scope_label = _export_scope_label(scope, dept)
     from core.exam_credit_dr_leaderboard import can_access_exam_credit_dr_leaderboard
+    from core.semester_scope import is_full_institute_super_admin
 
     return render(
         request,
@@ -1213,6 +1214,7 @@ def hod_exam_credit_dr_hub(request):
             'scope_label': scope_label,
             'semester_wide': _scope_is_semester_wide(scope),
             'show_leaderboard': can_access_exam_credit_dr_leaderboard(request),
+            'show_dummy_fill': is_full_institute_super_admin(request),
         },
     )
 
@@ -1259,6 +1261,8 @@ def hod_exam_credit_dr_management(request):
         if period.start_date and period.end_date
         else []
     )
+    from core.semester_scope import is_full_institute_super_admin
+
     return render(
         request,
         'core/exam_credit_dr/hod_management.html',
@@ -1272,8 +1276,54 @@ def hod_exam_credit_dr_management(request):
             'hod_choices': hod_choices,
             'scope': scope,
             'scope_qs': _scope_query_suffix(scope),
+            'show_dummy_fill': is_full_institute_super_admin(request),
         },
     )
+
+
+@login_required
+@require_POST
+def hod_exam_credit_dr_fill_dummy(request):
+    """Main super admin only: auto-set 10-day dates + fill section credits for all faculty."""
+    from core.semester_scope import (
+        get_active_institute_semester,
+        is_full_institute_super_admin,
+    )
+
+    if not is_full_institute_super_admin(request):
+        messages.error(request, 'Dummy data fill is available only to the main super admin.')
+        return redirect('accounts:role_redirect')
+    if not _admin_ok(request):
+        messages.error(request, 'Access denied.')
+        return redirect('accounts:role_redirect')
+
+    scope = _ec_scope(request)
+    sem = None
+    sid = (scope.get('selected_semester_id') or '').strip()
+    if sid.isdigit():
+        sem = InstituteSemester.objects.filter(pk=int(sid)).first()
+    if sem is None:
+        sem = scope.get('managed_semester')
+    if sem is None:
+        sem = get_active_institute_semester(request)
+    if sem is None:
+        messages.error(request, 'Select an active academic semester first.')
+        return _redirect_ec('core:hod_exam_credit_dr_management', scope)
+
+    from core.exam_credit_dr_dummy import fill_exam_credit_dr_dummy_for_semester
+
+    stats = fill_exam_credit_dr_dummy_for_semester(sem, user=request.user)
+    messages.success(
+        request,
+        (
+            f'Dummy Exam Credit DR filled for “{sem.label}”: '
+            f'{stats["departments"]} department(s), {stats["faculties"]} faculty, '
+            f'{stats["days"]} day(s) ({stats["start"]} → {stats["end"]}), '
+            f'{stats["created"]} created, {stats["updated"]} updated. '
+            f'Each section has up to ~10 days of dummy credit.'
+        ),
+    )
+    return _redirect_ec('core:hod_exam_credit_dr_management', scope)
 
 
 def _details_page(request, dept, *, template: str, is_hod: bool, scope: dict | None = None):

@@ -67,6 +67,29 @@
     </div>
 </form>
 
+{% if show_dummy_fill %}
+<div class="ec-card border border-warning">
+    <div class="ec-head" style="background:linear-gradient(135deg,#b45309,#92400e);"><span><i class="fas fa-flask me-2"></i>Dummy data fill (main super admin only)</span></div>
+    <div class="ec-body">
+        <p class="mb-2">
+            Automatically sets a <strong>10-day</strong> period for <strong>every department</strong> in the
+            selected / active academic semester, then enters dummy credit in <strong>each Exam Credit DR section</strong>
+            (≈1 credit/day → up to ~10 per section) for <strong>all faculty</strong>.
+        </p>
+        <p class="small text-muted mb-3">Overwrites existing rows for those dates. HOD, semester super admin, and faculty never see this button.</p>
+        <form method="post" action="{% url 'core:hod_exam_credit_dr_fill_dummy' %}{{ scope_qs }}"
+              onsubmit="return confirm('Fill dummy Exam Credit DR for ALL faculty in ALL departments of the active semester? This sets dates automatically and overwrites those 10 days.');">
+            {% csrf_token %}
+            {% if scope.selected_semester_id %}<input type="hidden" name="institute_semester_id" value="{{ scope.selected_semester_id }}">{% endif %}
+            {% if scope.selected_department_id and scope.selected_department_id != 'all' %}<input type="hidden" name="department_id" value="{{ scope.selected_department_id }}">{% endif %}
+            <button type="submit" class="btn btn-warning fw-semibold px-4 text-dark">
+                <i class="fas fa-magic me-2"></i>Dummy data fill
+            </button>
+        </form>
+    </div>
+</div>
+{% endif %}
+
 {% if weeks %}
 <div class="ec-card">
     <div class="ec-head"><span>Calendar weeks in this period</span></div>

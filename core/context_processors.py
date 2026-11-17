@@ -472,6 +472,19 @@ def sidebar_links(request):
                     ),
                 )
             )
+        from core.leave_apply_views import can_access_hod_leave
+
+        if can_access_hod_leave(request):
+            links.append(
+                _make_link(
+                    request,
+                    'Leave Apply',
+                    'core:hod_leave_apply',
+                    'fa-calendar-minus',
+                    'hod_leave_apply',
+                    active_name_extra=('hod_leave_apply_balance', 'faculty_leave_apply_pdf'),
+                )
+            )
         try:
             ci = next(i for i, l in enumerate(links) if l.get('active_name') == 'compile_attendance')
         except StopIteration:
@@ -640,6 +653,21 @@ def sidebar_links(request):
                         'hod_exam_credit_dr_excel',
                         'hod_exam_credit_dr_multi_week_excel',
                     ),
+                )
+            )
+        from core.leave_apply_views import can_access_hod_leave
+
+        if can_access_hod_leave(request) and not any(
+            lk.get('active_name') == 'hod_leave_apply' for lk in links
+        ):
+            links.append(
+                _make_link(
+                    request,
+                    'Leave Apply',
+                    'core:hod_leave_apply',
+                    'fa-calendar-minus',
+                    'hod_leave_apply',
+                    active_name_extra=('hod_leave_apply_balance', 'faculty_leave_apply_pdf'),
                 )
             )
         return {
@@ -1255,6 +1283,7 @@ def sidebar_links(request):
             'show_project': getattr(nav_dept, 'faculty_show_project_solving', False) if nav_dept else False,
             'show_dr_load': getattr(nav_dept, 'faculty_show_dr_weekly_load', True) if nav_dept else True,
             'show_nt_dr': getattr(nav_dept, 'faculty_show_nt_dr', True) if nav_dept else True,
+            'show_leave_apply': getattr(nav_dept, 'faculty_show_leave_apply', False) if nav_dept else False,
             'show_exam_credit_dr': bool(
                 getattr(getattr(nav_dept, 'institute_semester', None), 'faculty_exam_credit_dr_enabled', False)
             )
@@ -1345,6 +1374,17 @@ def sidebar_links(request):
                     'fa-graduation-cap',
                     'faculty_exam_credit_dr_entry',
                     active_name_extra=('faculty_exam_credit_dr_department',),
+                )
+            )
+        if flags['show_leave_apply']:
+            links.append(
+                _make_link(
+                    request,
+                    'Leave Apply',
+                    'core:faculty_leave_apply',
+                    'fa-calendar-minus',
+                    'faculty_leave_apply',
+                    active_name_extra=('faculty_leave_apply_pdf',),
                 )
             )
         if flags['show_mentorship']:

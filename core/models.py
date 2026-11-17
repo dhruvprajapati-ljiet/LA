@@ -329,6 +329,10 @@ class Department(models.Model):
         default=True,
         help_text='If off, faculty sidebar hides Non-teaching DR and faculty cannot open entry, department table, or analytics.',
     )
+    faculty_show_leave_apply = models.BooleanField(
+        default=False,
+        help_text='If off, faculty sidebar hides Leave Apply and HOD leave tools for this department are hidden.',
+    )
     faculty_show_exam_credit_dr = models.BooleanField(
         default=True,
         help_text='If off, faculty sidebar hides Exam Credit DR and faculty cannot open entry or department table.',
@@ -3059,3 +3063,100 @@ class ExamCreditDrEntry(models.Model):
 
     def __str__(self):
         return f'{self.faculty.short_name} {self.report_date} Exam {self.total_exam_credit}'
+
+
+class FacultyLeaveBalance(models.Model):
+    """Per-faculty leave balances + position for Leave Apply (saved once, editable by HOD)."""
+
+    faculty = models.ForeignKey(Faculty, on_delete=models.CASCADE, related_name='leave_balances')
+    department = models.ForeignKey(Department, on_delete=models.CASCADE, related_name='leave_balances')
+    position = models.CharField(
+        max_length=200,
+        blank=True,
+        default='',
+        help_text='Designation shown on leave form (e.g. Assistant professor).',
+    )
+    # Keys: CL, SD, Ex.L, EL, SL, RH, LWP, VL, DL — decimal strings
+    balances = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+'
+    )
+
+    class Meta:
+        unique_together = ('faculty', 'department')
+        verbose_name = 'Faculty leave balance'
+        verbose_name_plural = 'Faculty leave balances'
+
+    def __str__(self):
+        return f'{self.faculty.short_name} leave ({self.department.name})'
+
+
+class FacultyLeaveApplication(models.Model):
+    """One leave application; PDF matches LJIET Leave Application Form."""
+
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    STATUS_CANCELLED = 'cancelled'
+    STATUS_CHOICES = (
+        (STATUS_PENDING, 'Pending'),
+        (STATUS_APPROVED, 'Approved'),
+        (STATUS_REJECTED, 'Rejected'),
+        (STATUS_CANCELLED, 'Cancelled'),
+    )
+
+    LOAD_NO_LOAD = 'NO_LOAD'
+    LOAD_LOAD = 'LOAD'
+    LOAD_CHOICES = (
+        (LOAD_NO_LOAD, 'No Load'),
+        (LOAD_LOAD, 'Load'),
+    )
+
+    HALF_NONE = ''
+    HALF_FIRST = 'FIRST HALF'
+    HALF_SECOND = 'SECOND HALF'
+    HALF_CHOICES = (
+        (HALF_NONE, 'Full day / N/A'),
+        (HALF_FIRST, 'First half'),
+        (HALF_SECOND, 'Second half'),
+    )
+
+    faculty = models.ForeignKey(Faculty, on_delete=models.CASCADE, related_name='leave_applications')
+    department = models.ForeignKey(Department, on_delete=models.CASCADE, related_name='leave_applications')
+    leave_type = models.CharField(max_length=16)
+    from_date = models.DateField()
+    to_date = models.DateField()
+    days = models.DecimalField(max_digits=6, decimal_places=2, default=1)
+    half_label = models.CharField(max_length=32, blank=True, default='', choices=HALF_CHOICES)
+    load_category = models.CharField(max_length=16, choices=LOAD_CHOICES, default=LOAD_NO_LOAD)
+    load_lines = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Alternate load rows: [{date, subject, semester, time, staff}, ...]',
+    )
+    reason = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    balances_before = models.JSONField(default=dict, blank=True)
+    balances_after = models.JSONField(default=dict, blank=True)
+    position_snapshot = models.CharField(max_length=200, blank=True, default='')
+    department_label = models.CharField(max_length=120, blank=True, default='')
+    review_note = models.TextField(blank=True, default='')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-from_date', '-pk']
+        indexes = [
+            models.Index(fields=['department', 'status']),
+            models.Index(fields=['faculty', 'from_date']),
+        ]
+        verbose_name = 'Faculty leave application'
+        verbose_name_plural = 'Faculty leave applications'
+
+    def __str__(self):
+        return f'{self.faculty.short_name} {self.leave_type} {self.from_date} ({self.status})'
