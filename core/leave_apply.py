@@ -170,8 +170,11 @@ def create_leave_application(
     load_category: str = 'NO_LOAD',
     load_lines=None,
     reason: str = '',
+    apply_date=None,
     user=None,
 ):
+    from datetime import date as date_cls
+
     from core.models import FacultyLeaveApplication
 
     lt = (leave_type or '').strip()
@@ -182,6 +185,7 @@ def create_leave_application(
         raise ValueError('Days must be greater than 0.')
     if to_date < from_date:
         raise ValueError('To date cannot be before from date.')
+    apply_d = apply_date or date_cls.today()
 
     load_cat = (load_category or 'NO_LOAD').strip() or 'NO_LOAD'
     lines = normalize_load_lines(load_lines or [])
@@ -208,6 +212,7 @@ def create_leave_application(
         leave_type=lt,
         from_date=from_date,
         to_date=to_date,
+        apply_date=apply_d,
         days=days_d,
         half_label=(half_label or '').strip(),
         load_category=load_cat,
@@ -235,9 +240,12 @@ def update_pending_leave_application(
     load_category: str = 'NO_LOAD',
     load_lines=None,
     reason: str = '',
+    apply_date=None,
     user=None,
 ):
     """Faculty may edit their leave application. Restores then re-deducts balances."""
+    from datetime import date as date_cls
+
     from core.models import FacultyLeaveApplication
 
     if app.status == FacultyLeaveApplication.STATUS_CANCELLED:
@@ -251,6 +259,7 @@ def update_pending_leave_application(
         raise ValueError('Days must be greater than 0.')
     if to_date < from_date:
         raise ValueError('To date cannot be before from date.')
+    apply_d = apply_date or app.apply_date or date_cls.today()
 
     load_cat = (load_category or 'NO_LOAD').strip() or 'NO_LOAD'
     lines = normalize_load_lines(load_lines or [])
@@ -277,6 +286,7 @@ def update_pending_leave_application(
     app.leave_type = lt
     app.from_date = from_date
     app.to_date = to_date
+    app.apply_date = apply_d
     app.days = days_d
     app.half_label = (half_label or '').strip()
     app.load_category = load_cat

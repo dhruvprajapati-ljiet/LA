@@ -145,6 +145,7 @@ def faculty_leave_apply(request):
         leave_type = (request.POST.get('leave_type') or '').strip()
         from_date = _parse_date(request.POST.get('from_date'))
         to_date = _parse_date(request.POST.get('to_date'))
+        apply_date = _parse_date(request.POST.get('apply_date'))
         days = _parse_days(request.POST.get('days'))
         half_label = (request.POST.get('half_label') or '').strip()
         load_category = (request.POST.get('load_category') or 'NO_LOAD').strip()
@@ -152,6 +153,9 @@ def faculty_leave_apply(request):
         load_lines = _parse_load_lines_from_post(request.POST)
         if not from_date or not to_date or days is None:
             messages.error(request, 'Enter valid from/to dates and days.')
+            return redirect('core:faculty_leave_apply')
+        if not apply_date:
+            messages.error(request, 'Select apply date.')
             return redirect('core:faculty_leave_apply')
 
         if action == 'update':
@@ -173,6 +177,7 @@ def faculty_leave_apply(request):
                     load_category=load_category,
                     load_lines=load_lines,
                     reason=reason,
+                    apply_date=apply_date,
                     user=request.user,
                 )
             except ValueError as exc:
@@ -197,6 +202,7 @@ def faculty_leave_apply(request):
                 load_category=load_category,
                 load_lines=load_lines,
                 reason=reason,
+                apply_date=apply_date,
                 user=request.user,
             )
         except ValueError as exc:

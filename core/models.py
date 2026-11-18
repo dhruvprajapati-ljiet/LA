@@ -3127,6 +3127,11 @@ class FacultyLeaveApplication(models.Model):
     leave_type = models.CharField(max_length=16)
     from_date = models.DateField()
     to_date = models.DateField()
+    apply_date = models.DateField(
+        null=True,
+        blank=True,
+        help_text='Date the leave form was applied / signed (shown on PDF footer Date).',
+    )
     days = models.DecimalField(max_digits=6, decimal_places=2, default=1)
     half_label = models.CharField(max_length=32, blank=True, default='', choices=HALF_CHOICES)
     load_category = models.CharField(max_length=16, choices=LOAD_CHOICES, default=LOAD_NO_LOAD)

@@ -162,7 +162,7 @@
 <div class="la-card apply {% if edit_app %}editing{% endif %}">
     <div class="hd">
         {% if edit_app %}
-        <i class="fas fa-pen"></i> Edit pending leave
+        <i class="fas fa-pen"></i> Edit leave
         {% else %}
         <i class="fas fa-paper-plane"></i> Apply leave
         {% endif %}
@@ -203,7 +203,12 @@
                 <label class="form-label fw-semibold">To</label>
                 <input type="date" name="to_date" class="form-control" value="{% if edit_app %}{{ edit_app.to_date|date:'Y-m-d' }}{% endif %}" required>
             </div>
-            <div class="col-12 col-md-4">
+            <div class="col-6 col-md-3">
+                <label class="form-label fw-semibold">Apply date</label>
+                <input type="date" name="apply_date" id="applyDate" class="form-control" value="{% if edit_app and edit_app.apply_date %}{{ edit_app.apply_date|date:'Y-m-d' }}{% endif %}" required>
+                <div class="form-text">Shown as Date on the PDF form</div>
+            </div>
+            <div class="col-12 col-md-3">
                 <label class="form-label fw-semibold">Half (optional)</label>
                 <select name="half_label" class="form-select">
                     {% for val,label in half_choices %}
@@ -211,7 +216,7 @@
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-12 col-md-4">
+            <div class="col-6 col-md-3">
                 <label class="form-label fw-semibold">Load category</label>
                 <select name="load_category" id="loadCategory" class="form-select">
                     {% for val,label in load_choices %}
@@ -219,7 +224,7 @@
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-12 col-md-4">
+            <div class="col-12 col-md-6">
                 <label class="form-label fw-semibold">Reason (optional)</label>
                 <input type="text" name="reason" class="form-control" maxlength="500" placeholder="Optional remarks" value="{% if edit_app %}{{ edit_app.reason }}{% endif %}">
             </div>
@@ -256,6 +261,7 @@
                         <th>Days</th>
                         <th>From</th>
                         <th>To</th>
+                        <th>Apply</th>
                         <th>Half</th>
                         <th>Load</th>
                         <th class="text-end">Actions</th>
@@ -268,6 +274,7 @@
                         <td>{{ a.days }}</td>
                         <td>{{ a.from_date|date:"d M Y" }}</td>
                         <td>{{ a.to_date|date:"d M Y" }}</td>
+                        <td>{% if a.apply_date %}{{ a.apply_date|date:"d M Y" }}{% else %}—{% endif %}</td>
                         <td>{{ a.half_label|default:"—" }}</td>
                         <td>
                             {% if a.load_category == 'LOAD' %}
@@ -287,7 +294,7 @@
                         </td>
                     </tr>
                 {% empty %}
-                    <tr><td colspan="7" class="text-center text-muted py-4">No leave applications yet.</td></tr>
+                    <tr><td colspan="8" class="text-center text-muted py-4">No leave applications yet.</td></tr>
                 {% endfor %}
                 </tbody>
             </table>
@@ -299,7 +306,7 @@
                 <div class="top">
                     <div>
                         <div class="fw-bold text-primary">{{ a.leave_type }} · {{ a.days }} day(s)</div>
-                        <div class="meta">{{ a.from_date|date:"d M Y" }} → {{ a.to_date|date:"d M Y" }}{% if a.half_label %} · {{ a.half_label }}{% endif %}</div>
+                        <div class="meta">{{ a.from_date|date:"d M Y" }} → {{ a.to_date|date:"d M Y" }}{% if a.half_label %} · {{ a.half_label }}{% endif %}{% if a.apply_date %} · Apply {{ a.apply_date|date:"d M Y" }}{% endif %}</div>
                     </div>
                 </div>
                 <div class="meta mb-2">
@@ -418,6 +425,14 @@
     syncPanel();
   });
   category.addEventListener('change', syncPanel);
+
+  const applyDate = document.getElementById('applyDate');
+  if (applyDate && !applyDate.value) {
+    const t = new Date();
+    const mm = String(t.getMonth() + 1).padStart(2, '0');
+    const dd = String(t.getDate()).padStart(2, '0');
+    applyDate.value = t.getFullYear() + '-' + mm + '-' + dd;
+  }
 
   let seed = [];
   try {

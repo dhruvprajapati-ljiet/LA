@@ -223,15 +223,13 @@ def fill_leave_application_workbook(app):
             cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
 
     # Alternate load arrangement (Excel rows 19–25)
-    # Clear previous body cells in the load grid
+    # "Sign" belongs in the header row beside Staff (N18), not inside data rows.
+    ws['N18'] = 'Sign'
+    ws['N18'].font = Font(name='Times New Roman', size=11, bold=True)
+    ws['N18'].alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
     for row in range(19, 26):
-        for col in (1, 2, 4, 5, 7):  # A date, B subject, D sem, E time, G staff
+        for col in (1, 2, 4, 5, 7, 14):  # A date, B subject, D sem, E time, G staff, N sign
             cell = ws.cell(row=row, column=col)
-            if row == 19 and col == 14:
-                continue
-            val = cell.value
-            if val and str(val).strip().upper() in {'SIGN'}:
-                continue
             cell.value = None
             cell.font = Font(name='Times New Roman', size=11)
 
@@ -293,7 +291,9 @@ def fill_leave_application_workbook(app):
     ws['A34'] = 'Date'
     ws['A34'].font = Font(name='Times New Roman', size=12, bold=True)
     ws['A34'].alignment = Alignment(horizontal='center', vertical='center')
-    ws['B34'] = _as_datetime(app.from_date)
+    # Footer Date = Apply date (form submission date), not leave-from date
+    footer_date = getattr(app, 'apply_date', None) or app.from_date
+    ws['B34'] = _as_datetime(footer_date)
     ws['B34'].font = Font(name='Times New Roman', size=12, bold=True)
     ws['B34'].alignment = Alignment(horizontal='center', vertical='center')
 

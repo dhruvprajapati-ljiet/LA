@@ -5978,8 +5978,10 @@ def _dr_teaching_daily_ug_export_filename(dept, *, global_week_nums, week_dates_
 
 def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
     """
-    Exactly DR_FIXED_LECTURE_ROWS numbered rows per faculty (Lec. 1–5), then any merged-lecture
-    rows immediately after their host lecture row (same displayed lec. no.).
+    At least DR_FIXED_LECTURE_ROWS numbered rows per faculty (Lec. 1–5), padding blanks when
+    fewer lectures. If a faculty has more than 5 main lectures (e.g. parallel batches at the
+    same clock times), append Lec 6+ instead of overwriting slot 5. Merged-lecture rows stay
+    immediately after their host lecture row.
     """
     from itertools import groupby
     if not sorted_rows:
@@ -5999,14 +6001,13 @@ def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
         no_num = []
         for r in main_group:
             ln = int(r.get('dr_timetable_lec_no') or r.get('lec_no') or 0)
-            if 1 <= ln <= dr:
+            if ln >= 1:
                 by_slot.append((ln, r))
-            elif ln > dr:
-                by_slot.append((dr, r))
             else:
                 no_num.append(r)
         by_slot.sort(key=lambda x: (x[0], (x[1]['batch'].name if x[1].get('batch') else '')))
         placed = {}
+        overflow = []
         for ln, r in by_slot:
             slot = ln
             while slot <= dr and slot in placed:
@@ -6016,7 +6017,7 @@ def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
                 if free is not None:
                     placed[free] = r
                 else:
-                    placed[dr] = r
+                    overflow.append(r)
             else:
                 placed[slot] = r
         for r in sorted(no_num, key=lambda x: (x['batch'].name if x.get('batch') else '')):
@@ -6024,40 +6025,44 @@ def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
             if free is not None:
                 placed[free] = r
             else:
-                placed[dr] = r
+                overflow.append(r)
         attached_merge_ids = set()
+
+        def _emit_main_row(disp_lec, src_row):
+            row = dict(src_row)
+            anchor = src_row.get('dr_timetable_lec_no')
+            if anchor is None or int(anchor or 0) == 0:
+                anchor = src_row.get('lec_no')
+            try:
+                anchor = int(anchor)
+            except (TypeError, ValueError):
+                anchor = 0
+            row['lec_no'] = disp_lec
+            row['lec_label'] = f'Lec {disp_lec}'
+            if src_row.get('is_blank'):
+                row['is_blank'] = True
+                row['is_blank_reassigned'] = disp_lec in vac_by_fac.get(fac.id, set())
+            else:
+                row['is_blank'] = False
+                row.pop('is_blank_reassigned', None)
+            if disp_lec <= dr:
+                _dr_apply_vacated_row_fields(row, fac.id, disp_lec, vac_info)
+            out.append(row)
+            attached = [
+                m for m in merged_only
+                if id(m) not in attached_merge_ids and int(m.get('merge_anchor_lec_no') or 0) == anchor
+            ]
+            attached.sort(key=lambda x: (x['batch'].name if x.get('batch') else ''))
+            for mrow in attached:
+                attached_merge_ids.add(id(mrow))
+                mr = dict(mrow)
+                mr['lec_no'] = disp_lec
+                mr['lec_label'] = f'Lec {disp_lec}'
+                out.append(mr)
+
         for i in range(1, dr + 1):
             if i in placed:
-                row = dict(placed[i])
-                anchor = row.get('dr_timetable_lec_no')
-                if anchor is None or int(anchor or 0) == 0:
-                    anchor = row.get('lec_no')
-                try:
-                    anchor = int(anchor)
-                except (TypeError, ValueError):
-                    anchor = 0
-                row['lec_no'] = i
-                row['lec_label'] = f'Lec {i}'
-                src = placed[i]
-                if src.get('is_blank'):
-                    row['is_blank'] = True
-                    row['is_blank_reassigned'] = i in vac_by_fac.get(fac.id, set())
-                else:
-                    row['is_blank'] = False
-                    row.pop('is_blank_reassigned', None)
-                _dr_apply_vacated_row_fields(row, fac.id, i, vac_info)
-                out.append(row)
-                attached = [
-                    m for m in merged_only
-                    if id(m) not in attached_merge_ids and int(m.get('merge_anchor_lec_no') or 0) == anchor
-                ]
-                attached.sort(key=lambda x: (x['batch'].name if x.get('batch') else ''))
-                for mrow in attached:
-                    attached_merge_ids.add(id(mrow))
-                    mr = dict(mrow)
-                    mr['lec_no'] = i
-                    mr['lec_label'] = f'Lec {i}'
-                    out.append(mr)
+                _emit_main_row(i, placed[i])
             else:
                 vac = vac_by_fac.get(fac.id, set())
                 blank_row = {
@@ -6085,10 +6090,14 @@ def _dr_expand_fixed_rows_per_faculty(sorted_rows, dept, d, pref):
                 }
                 _dr_apply_vacated_row_fields(blank_row, fac.id, i, vac_info)
                 out.append(blank_row)
+        next_lec = dr + 1
+        for src in overflow:
+            _emit_main_row(next_lec, src)
+            next_lec += 1
         leftovers = [m for m in merged_only if id(m) not in attached_merge_ids]
         for mrow in sorted(leftovers, key=lambda x: (int(x.get('merge_anchor_lec_no') or 99), x['batch'].name if x.get('batch') else '')):
             anchor = int(mrow.get('merge_anchor_lec_no') or 0)
-            disp = anchor if 1 <= anchor <= dr else dr
+            disp = anchor if anchor >= 1 else dr
             mr = dict(mrow)
             mr['lec_no'] = disp
             mr['lec_label'] = f'Lec {disp}'
@@ -6975,11 +6984,12 @@ def _dr_write_daily_sheet(ws, dept, d, college_name):
         return
 
     # faculty.id before lec so groupby(id) stays contiguous (same-name alternate PKs).
+    # Sort by displayed lec_no (after expand) so Lec 6+ stay after Lec 1–5.
     rows.sort(
         key=lambda r: (
             r['faculty'].full_name.lower(),
             r['faculty'].id,
-            int(r.get('dr_timetable_lec_no') or r.get('lec_no') or 0) or 999,
+            int(r.get('lec_no') or 0) or 999,
             1 if r.get('is_merged_lecture') else 0,
             (r['batch'].name if r.get('batch') else ''),
         )
