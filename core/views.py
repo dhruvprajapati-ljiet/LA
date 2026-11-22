@@ -25608,6 +25608,15 @@ def _risk_student_info_build_context(
     }
 
 
+def _risk_mentor_log_update_or_create(**kwargs):
+    """Risk save-all hits SQLite hard on Saturdays — retry briefly on database locked."""
+
+    def _save():
+        RiskStudentMentorLog.objects.update_or_create(**kwargs)
+
+    _retry_on_sqlite_lock(_save, attempts=8, base_sleep_s=0.25)
+
+
 def _risk_student_info_save_row(dept, m_ids_allow, data) -> tuple[bool, bool]:
     """
     Save one contact-log row from a dict-like mapping (POST or JSON row).
@@ -25740,7 +25749,7 @@ def _risk_student_info_save_row(dept, m_ids_allow, data) -> tuple[bool, bool]:
                     'parent_remarks': '',
                 }
             )
-        RiskStudentMentorLog.objects.update_or_create(
+        _risk_mentor_log_update_or_create(
             student=student,
             kind=RiskStudentMentorLog.KIND_MARKS_SUBJECT,
             phase=phase,
@@ -25784,7 +25793,7 @@ def _risk_student_info_save_row(dept, m_ids_allow, data) -> tuple[bool, bool]:
                     'parent_remarks': '',
                 }
             )
-        RiskStudentMentorLog.objects.update_or_create(
+        _risk_mentor_log_update_or_create(
             student=student,
             kind=RiskStudentMentorLog.KIND_ATTENDANCE_WEEK,
             phase=phase,
@@ -25809,7 +25818,7 @@ def _risk_student_info_save_row(dept, m_ids_allow, data) -> tuple[bool, bool]:
         if not seen_absent:
             return False, False
         day_phase = _risk_phase_for_date(dept, key_date)
-        RiskStudentMentorLog.objects.update_or_create(
+        _risk_mentor_log_update_or_create(
             student=student,
             kind=RiskStudentMentorLog.KIND_ATTENDANCE_DAILY,
             phase=day_phase,

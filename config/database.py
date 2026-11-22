@@ -72,7 +72,8 @@ def sqlite_database(base_dir: Path) -> dict:
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': db_path,
         'OPTIONS': {
-            'timeout': int(os.environ.get('SQLITE_TIMEOUT', '30')),
+            # Wait longer under multi-worker PA load (Saturday risk-save / attendance spikes).
+            'timeout': int(os.environ.get('SQLITE_TIMEOUT', '60')),
         },
     }
 
