@@ -489,7 +489,7 @@
                 </p>
             </div>
         </div>
-        <form method="get" id="riskFilterForm" class="risk-filters-panel d-flex flex-column gap-2 flex-shrink-0" data-risk-ajax="1">
+        <form method="get" id="riskFilterForm" class="risk-filters-panel d-flex flex-column gap-2 flex-shrink-0" data-risk-ajax="1"{% if risk_autoload %} data-risk-autoload="1"{% endif %}>
             {% if is_admin_proxy %}
             <div class="d-flex flex-column gap-1">
                 <label class="text-white-50 small mb-0">Faculty (optional)</label>
@@ -794,6 +794,9 @@
                 scheduleLoad();
             });
         });
+        if (filterForm.getAttribute('data-risk-autoload') === '1') {
+            scheduleLoad();
+        }
     }
 
     var SESSION_PREFIX = 'riskBulkCallDate_v1_';

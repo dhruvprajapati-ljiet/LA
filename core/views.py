@@ -167,10 +167,11 @@ def get_all_holiday_dates(dept):
     )
 
 
-def get_cancelled_lectures_set(dept, date=None):
+def get_cancelled_lectures_set(dept, date=None, *, date_from=None, date_to=None):
     """Return set of (date, batch_id, time_slot) for cancelled lectures in this department.
 
-    Pass ``date`` to load only that day (faculty Mark Attendance) instead of all history.
+    Pass ``date`` for one day, or ``date_from``/``date_to`` for a window (risk dual).
+    Avoid loading the whole department history on every request.
     """
     if not dept:
         return set()
@@ -178,6 +179,11 @@ def get_cancelled_lectures_set(dept, date=None):
         qs = LectureCancellation.objects.filter(batch__department=dept)
         if date is not None:
             qs = qs.filter(date=date)
+        else:
+            if date_from is not None:
+                qs = qs.filter(date__gte=date_from)
+            if date_to is not None:
+                qs = qs.filter(date__lte=date_to)
         return set(qs.values_list('date', 'batch_id', 'time_slot'))
     except OperationalError:
         return set()  # Table may not exist if migrations not run yet
@@ -501,21 +507,33 @@ def _hydrate_attendance_slots_students(
             else:
                 slot.last_updated = attendance_updated_at.get((batch.id, slot.time_slot))
             if selected_date:
-                fac, subj = get_faculty_subject_for_slot(
-                    selected_date, batch, slot.time_slot, _memo=resolve_memo
-                )
-                subj_name = ''
-                if subj is not None:
-                    subj_name = subj.name or ''
-                elif getattr(slot, 'subject', None) is not None:
-                    subj_name = getattr(slot.subject, 'name', '') or ''
-                slot.display_subject_name = subj_name or 'N/A'
-                if fac is not None:
-                    slot.display_faculty_name = fac.short_name or fac.full_name or '—'
-                elif getattr(slot, 'faculty', None) is not None:
-                    slot.display_faculty_name = slot.faculty.short_name or slot.faculty.full_name or '—'
+                # Skip resolver when FKs already set (timetable / adj / extra / merge virtuals).
+                # Resolver does up to ~6 SQLite hits per slot and caused SIGPIPE under load.
+                slot_fac = getattr(slot, 'faculty', None)
+                slot_subj = getattr(slot, 'subject', None)
+                if slot_fac is not None and slot_subj is not None:
+                    slot.display_subject_name = (slot_subj.name or '') or 'N/A'
+                    slot.display_faculty_name = (
+                        slot_fac.short_name or slot_fac.full_name or '—'
+                    )
                 else:
-                    slot.display_faculty_name = '—'
+                    fac, subj = get_faculty_subject_for_slot(
+                        selected_date, batch, slot.time_slot, _memo=resolve_memo
+                    )
+                    subj_name = ''
+                    if subj is not None:
+                        subj_name = subj.name or ''
+                    elif slot_subj is not None:
+                        subj_name = getattr(slot_subj, 'name', '') or ''
+                    slot.display_subject_name = subj_name or 'N/A'
+                    if fac is not None:
+                        slot.display_faculty_name = fac.short_name or fac.full_name or '—'
+                    elif slot_fac is not None:
+                        slot.display_faculty_name = (
+                            slot_fac.short_name or slot_fac.full_name or '—'
+                        )
+                    else:
+                        slot.display_faculty_name = '—'
             else:
                 slot.display_subject_name = getattr(getattr(slot, 'subject', None), 'name', None) or 'N/A'
                 slot.display_faculty_name = getattr(getattr(slot, 'faculty', None), 'short_name', None) or '—'
@@ -681,20 +699,51 @@ def _dr_effective_load_and_lecture_type_display(
 
 
 def _add_batch_schedule_pairs_for_attendance(dept, batch, dates_iter, target_set, cancelled_set=None):
-    """Add (date, time_slot) to target_set for held/percent: timetable rows + extra lectures if dept flag on."""
+    """Add (date, time_slot) to target_set for held/percent: timetable rows + extra lectures if dept flag on.
+
+    Loads ScheduleSlot once per batch (not 2 queries per date) — critical for risk dual under SQLite.
+    """
+    import bisect
+
     if cancelled_set is None:
         cancelled_set = get_cancelled_lectures_set(dept)
     include_extra = bool(getattr(dept, 'include_extra_lectures_in_attendance', False))
-    for d in dates_iter:
+    dates_list = list(dates_iter) if not isinstance(dates_iter, (list, tuple, set)) else list(dates_iter)
+    if not dates_list:
+        return
+
+    # Group slots by effective_from version for this batch (one query).
+    by_version: dict = defaultdict(list)
+    versions: list = []
+    for ef, day, ts in (
+        ScheduleSlot.objects.filter(department=dept, batch=batch)
+        .exclude(time_slot='')
+        .values_list('effective_from', 'day', 'time_slot')
+        .iterator(chunk_size=500)
+    ):
+        if ef not in by_version:
+            versions.append(ef)
+        by_version[ef].append((day, ts))
+    versions.sort()
+
+    for d in dates_list:
+        # Max effective_from <= d (same rule as get_effective_slots_for_date)
+        idx = bisect.bisect_right(versions, d) - 1
+        if idx < 0:
+            continue
         weekday = d.strftime('%A')
-        slots = [s for s in _effective_slots_for_date(dept, d, extra_filters={'batch': batch}) if s.day == weekday]
-        for slot in set(s.time_slot for s in slots if s.time_slot):
-            if (d, batch.id, slot) not in cancelled_set:
-                target_set.add((d, slot))
-        if include_extra:
-            for ts in ExtraLecture.objects.filter(date=d, batch=batch).values_list('time_slot', flat=True):
-                if ts and (d, batch.id, ts) not in cancelled_set:
-                    target_set.add((d, ts))
+        for day, ts in by_version.get(versions[idx], ()):
+            if day == weekday and ts and (d, batch.id, ts) not in cancelled_set:
+                target_set.add((d, ts))
+
+    if include_extra:
+        dates_set = dates_iter if isinstance(dates_iter, set) else set(dates_list)
+        dmin, dmax = min(dates_list), max(dates_list)
+        for d, ts in ExtraLecture.objects.filter(
+            batch=batch, date__gte=dmin, date__lte=dmax
+        ).values_list('date', 'time_slot'):
+            if d in dates_set and ts and (d, batch.id, ts) not in cancelled_set:
+                target_set.add((d, ts))
 
 
 # ----------
@@ -25425,8 +25474,13 @@ def _risk_student_info_build_context(
     allow_daily_mode=False,
     forced_mode=None,
     dual_attendance=False,
+    compute_risk_rows=True,
 ):
-    """Shared context for risk student contact logs. Logs are loaded by student/key only (not by who saved)."""
+    """Shared context for risk student contact logs. Logs are loaded by student/key only (not by who saved).
+
+    Set ``compute_risk_rows=False`` for HTML shell pages that AJAX-load the table
+    (avoids double SQLite work and SIGPIPE on slow dual/attendance risk GETs).
+    """
     from core.risk_students_excel import _cumulative_attendance_risk_rows, mentee_phase_fail_rows
 
     phases = ['T1', 'T2', 'T3', 'T4']
@@ -25516,7 +25570,7 @@ def _risk_student_info_build_context(
 
     has_mentees = bool(mentorship_students)
     risk_data = []
-    if mentorship_students and mode == 'introduction':
+    if compute_risk_rows and mentorship_students and mode == 'introduction':
         intro_phase = RiskStudentMentorLog.PHASE_INTRODUCTION_CALL
         log_qs = RiskStudentMentorLog.objects.filter(
             department=dept,
@@ -25539,7 +25593,7 @@ def _risk_student_info_build_context(
                     'log': log_map.get(s.id),
                 }
             )
-    elif mentorship_students:
+    elif compute_risk_rows and mentorship_students:
         if mode == 'marks':
             if dual_attendance:
                 from core.risk_students_excel import dual_marks_risk_rows
@@ -25646,6 +25700,7 @@ def _risk_student_info_build_context(
         'dual_attendance_mode': bool(dual_attendance),
         'marks_dual_phase_threshold': marks_dual_phase_threshold,
         'marks_dual_cumulative_threshold': marks_dual_cumulative_threshold,
+        'risk_autoload': not compute_risk_rows,
     }
 
 
@@ -26193,7 +26248,14 @@ def _risk_daily_week_no_map_upto_date(dept, upto_date):
 
 
 def _faculty_risk_student_info_scope(
-    request, faculty, dept, *, allow_daily_mode, forced_mode, dual_attendance=False
+    request,
+    faculty,
+    dept,
+    *,
+    allow_daily_mode,
+    forced_mode,
+    dual_attendance=False,
+    compute_risk_rows=True,
 ):
     ctx = _risk_student_info_build_context(
         request,
@@ -26204,6 +26266,7 @@ def _faculty_risk_student_info_scope(
         allow_daily_mode=allow_daily_mode,
         forced_mode=forced_mode,
         dual_attendance=dual_attendance,
+        compute_risk_rows=compute_risk_rows,
     )
     ctx['daily_only'] = allow_daily_mode
     ctx['faculty'] = faculty
@@ -26351,6 +26414,7 @@ def faculty_risk_student_info_dual(request):
         allow_daily_mode=False,
         forced_mode=None,
         dual_attendance=True,
+        compute_risk_rows=False,
     )
     return render(request, 'core/faculty/risk_student_info.html', ctx)
 
@@ -26673,7 +26737,13 @@ def _risk_student_info_json_response(request, ctx):
 
 
 def _admin_risk_student_info_scope(
-    request, dept, *, allow_daily_mode, forced_mode, dual_attendance=False
+    request,
+    dept,
+    *,
+    allow_daily_mode,
+    forced_mode,
+    dual_attendance=False,
+    compute_risk_rows=True,
 ):
     faculty_options = list(
         Faculty.objects.filter(department=dept)
@@ -26694,6 +26764,7 @@ def _admin_risk_student_info_scope(
         allow_daily_mode=allow_daily_mode,
         forced_mode=forced_mode,
         dual_attendance=dual_attendance,
+        compute_risk_rows=compute_risk_rows,
     )
     ctx['daily_only'] = allow_daily_mode
     ctx['admin_all_mentors_view'] = bool(not scope and not ctx.get('needs_faculty_pick'))
@@ -26813,6 +26884,7 @@ def admin_risk_student_info_dual(request):
         allow_daily_mode=False,
         forced_mode=None,
         dual_attendance=True,
+        compute_risk_rows=False,
     )
     return render(request, 'core/faculty/risk_student_info.html', ctx)
 

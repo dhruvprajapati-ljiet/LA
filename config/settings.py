@@ -114,14 +114,15 @@ from config.database import build_databases  # noqa: E402
 
 DATABASES = build_databases(BASE_DIR)
 
-# LocMem is per-worker (fine on PythonAnywhere). Speeds faculty Mark Attendance date lists,
-# faculty-id equivalence lookups, and sidebar exam-history checks without Redis.
+# FileBasedCache is shared across uWSGI workers (LocMem is not). Cuts repeat work on
+# Mark Attendance date lists and dual risk rows under SQLite until Postgres migration.
+_CACHE_DIR = BASE_DIR / 'var' / 'django_cache'
 CACHES = {
     'default': {
-        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
-        'LOCATION': 'ljiet-attendance',
+        'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+        'LOCATION': str(_CACHE_DIR),
         'TIMEOUT': 300,
-        'OPTIONS': {'MAX_ENTRIES': 2000},
+        'OPTIONS': {'MAX_ENTRIES': 5000},
     }
 }
 

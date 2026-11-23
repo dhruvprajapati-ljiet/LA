@@ -18,6 +18,7 @@ sqlite_export.json
 media/
 staticfiles/
 .cache/
+var/
 backups/
 
 # IDE

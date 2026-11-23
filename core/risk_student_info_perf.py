@@ -8,7 +8,7 @@ from datetime import date
 from django.core.cache import cache
 
 RISK_PHASE_WEEKS_TTL = 3600
-RISK_ATT_ROWS_TTL = 300
+RISK_ATT_ROWS_TTL = 600
 
 
 def cached_student_phase_weeks_and_dates(dept, batch):
@@ -27,7 +27,7 @@ def cached_student_phase_weeks_and_dates(dept, batch):
 def _att_rows_cache_key(dept_id: int, student_ids: list[int], cum_dates: set[date]) -> str:
     sid_hash = hashlib.md5(','.join(str(i) for i in sorted(student_ids)).encode()).hexdigest()[:20]
     ds_hash = hashlib.md5(','.join(sorted(d.isoformat() for d in cum_dates)).encode()).hexdigest()[:20]
-    return f'risk_att_rows:v3:{dept_id}:{sid_hash}:{ds_hash}'
+    return f'risk_att_rows:v4:{dept_id}:{sid_hash}:{ds_hash}'
 
 
 def cached_cumulative_attendance_risk_rows(dept, students, cum_dates: set[date]):
@@ -54,7 +54,7 @@ def _dual_att_cache_key(
     sid_hash = hashlib.md5(','.join(str(i) for i in sorted(student_ids)).encode()).hexdigest()[:16]
     c_hash = hashlib.md5(','.join(sorted(d.isoformat() for d in cum_dates)).encode()).hexdigest()[:16]
     w_hash = hashlib.md5(','.join(sorted(d.isoformat() for d in week_dates)).encode()).hexdigest()[:16]
-    return f'risk_dual_att:v3:{dept_id}:{sid_hash}:{c_hash}:{w_hash}'
+    return f'risk_dual_att:v4:{dept_id}:{sid_hash}:{c_hash}:{w_hash}'
 
 
 def cached_dual_attendance_risk_rows(

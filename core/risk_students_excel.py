@@ -154,9 +154,22 @@ def _batch_att_map_for_dates(batch_ids: set[int], dates: set[date]) -> dict[int,
     out: dict[int, dict[tuple, set]] = defaultdict(dict)
     if not dates or not batch_ids:
         return out
-    for att in FacultyAttendance.objects.filter(batch_id__in=batch_ids, date__in=dates):
+    # Range + membership beats huge date__in on SQLite; .only() cuts payload.
+    dmin, dmax = min(dates), max(dates)
+    qs = (
+        FacultyAttendance.objects.filter(
+            batch_id__in=batch_ids, date__gte=dmin, date__lte=dmax
+        )
+        .only('batch_id', 'date', 'lecture_slot', 'absent_roll_numbers')
+        .iterator(chunk_size=500)
+    )
+    for att in qs:
+        if att.date not in dates:
+            continue
         key = (att.date, att.lecture_slot)
-        out[att.batch_id][key] = {x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()}
+        out[att.batch_id][key] = {
+            x.strip() for x in (att.absent_roll_numbers or '').split(',') if x.strip()
+        }
     return out
 
 
@@ -177,7 +190,7 @@ def _cumulative_attendance_risk_rows(
     for s in students:
         if s.batch_id and s.batch_id not in batch_by_id:
             batch_by_id[s.batch_id] = s.batch
-    cancelled = get_cancelled_lectures_set(dept)
+    cancelled = get_cancelled_lectures_set(dept, date_from=min(ds), date_to=max(ds))
     for bid, batch in batch_by_id.items():
         _add_batch_schedule_pairs_for_attendance(dept, batch, ds, batch_scheduled[bid], cancelled)
     att_map = _batch_att_map_for_dates(set(batch_by_id.keys()), ds)
@@ -259,7 +272,9 @@ def dual_attendance_risk_rows(
     for s in students:
         if s.batch_id and s.batch_id not in batch_by_id:
             batch_by_id[s.batch_id] = s.batch
-    cancelled = get_cancelled_lectures_set(dept)
+    cancelled = get_cancelled_lectures_set(
+        dept, date_from=min(all_dates), date_to=max(all_dates)
+    )
     for bid, batch in batch_by_id.items():
         _add_batch_schedule_pairs_for_attendance(dept, batch, all_dates, batch_scheduled[bid], cancelled)
     att_map = _batch_att_map_for_dates(set(batch_by_id.keys()), all_dates)
