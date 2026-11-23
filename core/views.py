@@ -5203,30 +5203,55 @@ def lecture_adjustment(request):
                 return redirect('core:lecture_adjustment')
             weekday = selected_date.strftime('%A')
             to_apply = [p for p in pending if p.get('_date') == date_str and str(p.get('_batch_id')) == str(batch_id)]
-            for p in to_apply:
-                slots = [s for s in _effective_slots_for_date(dept, selected_date, extra_filters={'batch': batch}) if s.day == weekday and s.time_slot == p.get('time_slot')]
-                slot = slots[0] if slots else None
-                if not slot:
-                    continue
-                new_faculty = Faculty.objects.filter(pk=p.get('new_faculty_id'), department=dept).first()
-                new_subject = Subject.objects.filter(pk=p.get('new_subject_id'), department=dept).first()
-                if not new_faculty or not new_subject:
-                    continue
-                LectureAdjustment.objects.update_or_create(
-                    date=selected_date,
-                    batch=batch,
-                    time_slot=slot.time_slot,
-                    defaults={
-                        'original_faculty': slot.faculty,
-                        'original_subject': slot.subject,
-                        'new_faculty': new_faculty,
-                        'new_subject': new_subject,
-                    },
+            applied_n = 0
+            try:
+                def _apply_adj_block():
+                    nonlocal applied_n
+                    applied_n = 0
+                    with transaction.atomic():
+                        for p in to_apply:
+                            slots = [
+                                s
+                                for s in _effective_slots_for_date(
+                                    dept, selected_date, extra_filters={'batch': batch}
+                                )
+                                if s.day == weekday and s.time_slot == p.get('time_slot')
+                            ]
+                            slot = slots[0] if slots else None
+                            if not slot:
+                                continue
+                            new_faculty = Faculty.objects.filter(
+                                pk=p.get('new_faculty_id'), department=dept
+                            ).first()
+                            new_subject = Subject.objects.filter(
+                                pk=p.get('new_subject_id'), department=dept
+                            ).first()
+                            if not new_faculty or not new_subject:
+                                continue
+                            LectureAdjustment.objects.update_or_create(
+                                date=selected_date,
+                                batch=batch,
+                                time_slot=slot.time_slot,
+                                defaults={
+                                    'original_faculty': slot.faculty,
+                                    'original_subject': slot.subject,
+                                    'new_faculty': new_faculty,
+                                    'new_subject': new_subject,
+                                },
+                            )
+                            applied_n += 1
+
+                _retry_on_sqlite_lock(_apply_adj_block, attempts=8, base_sleep_s=0.25)
+            except OperationalError:
+                messages.error(
+                    request,
+                    'Database is busy right now. Please click Apply again in a few seconds.',
                 )
+                return redirect(reverse('core:lecture_adjustment') + f'?date={date_str}&batch={batch_id}')
             pending = [p for p in pending if not (p.get('_date') == date_str and str(p.get('_batch_id')) == str(batch_id))]
             request.session[pending_key] = pending
             request.session.modified = True
-            messages.success(request, f'Applied {len(to_apply)} adjustment(s). They will reflect in all Excel and displays.')
+            messages.success(request, f'Applied {applied_n} adjustment(s). They will reflect in all Excel and displays.')
             return redirect(reverse('core:lecture_adjustment') + f'?date={date_str}&batch={batch_id}')
         if action == 'clear_pending':
             request.session[pending_key] = []
@@ -14584,7 +14609,7 @@ def faculty_attendance_save(request):
                         dept, faculty, selected_date, Batch.objects.get(pk=min(parsed)), lecture_slot
                     )
 
-            _retry_on_sqlite_lock(_save_block, attempts=4, base_sleep_s=0.2)
+            _retry_on_sqlite_lock(_save_block, attempts=8, base_sleep_s=0.25)
         except OperationalError:
             messages.error(
                 request,
@@ -14609,7 +14634,7 @@ def faculty_attendance_save(request):
                         dept, faculty, selected_date, batch, lecture_slot
                     )
 
-            _retry_on_sqlite_lock(_save_block, attempts=4, base_sleep_s=0.2)
+            _retry_on_sqlite_lock(_save_block, attempts=8, base_sleep_s=0.25)
         except OperationalError:
             messages.error(
                 request,
@@ -18490,20 +18515,27 @@ def admin_manual_attendance_save(request):
             by_batch_rolls[st.batch_id].append(roll)
             rk = f'absent_reason_sid_{pk}'
             by_batch_reasons[st.batch_id][roll] = _norm_reason(request.POST.get(rk, 'general'))
-        with transaction.atomic():
-            for bid in parsed:
-                bobj = Batch.objects.filter(pk=bid, department=dept).first()
-                if not bobj:
-                    continue
-                rolls = sorted(set(by_batch_rolls.get(bid, [])))
-                absent_roll_numbers = ','.join(rolls)
-                ar = dict(by_batch_reasons.get(bid, {}))
-                _persist_faculty_attendance_one(
-                    faculty, selected_date, bobj, lecture_slot, absent_roll_numbers, ar
-                )
-            sync_faculty_combine_cache_for_attendance(
-                dept, faculty, selected_date, Batch.objects.get(pk=min(parsed)), lecture_slot
-            )
+        try:
+            def _save_block():
+                with transaction.atomic():
+                    for bid in parsed:
+                        bobj = Batch.objects.filter(pk=bid, department=dept).first()
+                        if not bobj:
+                            continue
+                        rolls = sorted(set(by_batch_rolls.get(bid, [])))
+                        absent_roll_numbers = ','.join(rolls)
+                        ar = dict(by_batch_reasons.get(bid, {}))
+                        _persist_faculty_attendance_one(
+                            faculty, selected_date, bobj, lecture_slot, absent_roll_numbers, ar
+                        )
+                    sync_faculty_combine_cache_for_attendance(
+                        dept, faculty, selected_date, Batch.objects.get(pk=min(parsed)), lecture_slot
+                    )
+
+            _retry_on_sqlite_lock(_save_block, attempts=8, base_sleep_s=0.25)
+        except OperationalError:
+            messages.error(request, 'Database is busy right now. Please try Save again in a few seconds.')
+            return _redir()
     else:
         absent_roll_numbers = ','.join(x.strip() for x in absent_list if x.strip())
         absent_reasons = {}
@@ -18512,11 +18544,20 @@ def admin_manual_attendance_save(request):
             if not r:
                 continue
             absent_reasons[r] = _norm_reason(request.POST.get(f'absent_reason_{r}', 'general'))
-        with transaction.atomic():
-            _persist_faculty_attendance_one(
-                faculty, selected_date, batch, lecture_slot, absent_roll_numbers, absent_reasons
-            )
-            sync_faculty_combine_cache_for_attendance(dept, faculty, selected_date, batch, lecture_slot)
+        try:
+            def _save_block():
+                with transaction.atomic():
+                    _persist_faculty_attendance_one(
+                        faculty, selected_date, batch, lecture_slot, absent_roll_numbers, absent_reasons
+                    )
+                    sync_faculty_combine_cache_for_attendance(
+                        dept, faculty, selected_date, batch, lecture_slot
+                    )
+
+            _retry_on_sqlite_lock(_save_block, attempts=8, base_sleep_s=0.25)
+        except OperationalError:
+            messages.error(request, 'Database is busy right now. Please try Save again in a few seconds.')
+            return _redir()
     messages.success(request, f'Attendance saved for {faculty.short_name}.')
     return _redir()
 
