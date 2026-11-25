@@ -78,9 +78,16 @@ gunicorn config.wsgi:application --bind 0.0.0.0:8000
 
 See **[PYTHONANYWHERE_DEPLOYMENT.md](PYTHONANYWHERE_DEPLOYMENT.md)** for step-by-step instructions to deploy on [pythonanywhere.com](https://www.pythonanywhere.com).
 
+## Enterprise / IR Enterprise review pack
+
+- **[docs/ENTERPRISE_HANDOVER.md](docs/ENTERPRISE_HANDOVER.md)** — handover & compatibility  
+- **[docs/SECURITY.md](docs/SECURITY.md)** — security posture  
+- **[docs/IR_ENTERPRISE_REVIEW_CHECKLIST.md](docs/IR_ENTERPRISE_REVIEW_CHECKLIST.md)** — audit checklist  
+
 ## Tech
 
 - Django 5.x, Bootstrap 5, Font Awesome
-- SQLite (default); PostgreSQL via DATABASE_URL
+- SQLite (default); PostgreSQL 14+ via DATABASE_URL (recommended for production)
 - python-dotenv, gunicorn, whitenoise
 - openpyxl for Excel export
+- Auth rate limits, secure cookies/headers, CSRF, role-based portal guards

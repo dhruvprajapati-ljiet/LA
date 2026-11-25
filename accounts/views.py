@@ -1,13 +1,29 @@
 from django.shortcuts import render, redirect
-from django.contrib.auth import authenticate, login, logout, get_user_model
+from django.contrib.auth import authenticate, login, logout, get_user_model, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.views.decorators.http import require_http_methods
 from django.contrib import messages
+
 from .models import UserRole
+from .security import (
+    login_clear_failures,
+    login_is_blocked,
+    login_register_failure,
+    password_change_clear_failures,
+    password_change_is_blocked,
+    password_change_register_failure,
+)
 
 User = get_user_model()
 
 # Set on successful sign-in via /login/admission/; read in logout_view *before* logout() (session is cleared on logout).
 _LOGOUT_RETURN_SESSION_KEY = 'accounts_logout_return_portal'
+
+_GENERIC_AUTH_ERROR = 'Invalid username or password.'
+_GENERIC_PW_CHANGE_ERROR = 'Could not change password. Check your details and try again.'
+_RATE_LIMIT_MSG = 'Too many attempts. Please wait 15 minutes and try again.'
 
 
 def _authenticate_username_flexible(request, username_raw: str, password: str):
@@ -29,15 +45,19 @@ def _authenticate_username_flexible(request, username_raw: str, password: str):
     return authenticate(request, username=match.username, password=password)
 
 
-def login_view(request):
-    if request.user.is_authenticated:
-        return redirect('accounts:role_redirect')
-    if request.method == 'POST':
-        username = request.POST.get('username')
-        password = request.POST.get('password')
-        user = _authenticate_username_flexible(request, username, password)
-        if user is not None:
-            login(request, user)
+def _do_login_post(request, *, admission: bool):
+    username = request.POST.get('username')
+    password = request.POST.get('password')
+    if login_is_blocked(request, username or ''):
+        messages.error(request, _RATE_LIMIT_MSG)
+        return None
+    user = _authenticate_username_flexible(request, username, password)
+    if user is not None and getattr(user, 'is_active', True):
+        login(request, user)
+        login_clear_failures(request, username or '')
+        if admission:
+            request.session[_LOGOUT_RETURN_SESSION_KEY] = 'admission'
+        else:
             request.session.pop(_LOGOUT_RETURN_SESSION_KEY, None)
             try:
                 from core.faculty_scope import ensure_faculty_default_department_on_login
@@ -45,8 +65,19 @@ def login_view(request):
                 ensure_faculty_default_department_on_login(request, user)
             except Exception:
                 pass
-            return redirect('accounts:role_redirect')
-        messages.error(request, 'Invalid username or password.')
+        return redirect('accounts:role_redirect')
+    login_register_failure(request, username or '')
+    messages.error(request, _GENERIC_AUTH_ERROR)
+    return None
+
+
+def login_view(request):
+    if request.user.is_authenticated:
+        return redirect('accounts:role_redirect')
+    if request.method == 'POST':
+        result = _do_login_post(request, admission=False)
+        if result is not None:
+            return result
     return render(request, 'accounts/login.html')
 
 
@@ -55,20 +86,16 @@ def admission_login_view(request):
     if request.user.is_authenticated:
         return redirect('accounts:role_redirect')
     if request.method == 'POST':
-        username = request.POST.get('username')
-        password = request.POST.get('password')
-        user = _authenticate_username_flexible(request, username, password)
-        if user is not None:
-            login(request, user)
-            request.session[_LOGOUT_RETURN_SESSION_KEY] = 'admission'
-            return redirect('accounts:role_redirect')
-        messages.error(request, 'Invalid username or password.')
+        result = _do_login_post(request, admission=True)
+        if result is not None:
+            return result
     return render(request, 'accounts/admission_login.html')
 
 
 @login_required
+@require_http_methods(['GET', 'POST'])
 def logout_view(request):
-    # Keep logout destination consistent for all roles.
+    """Logout via POST (CSRF-protected). GET still works but POSTs from nav forms are preferred."""
     logout(request)
     messages.success(request, 'You have been logged out.')
     return redirect('accounts:login')
@@ -103,46 +130,51 @@ def role_redirect(request):
 
 
 def change_password_view(request):
-    """Change password: supports both logged-in and anonymous users (via username)."""
+    """Change password: logged-in or anonymous (username + current password). Rate-limited; no user enumeration."""
+    show_username = not request.user.is_authenticated
     if request.method != 'POST':
-        return render(request, 'accounts/change_password.html', {'show_username': not request.user.is_authenticated})
+        return render(request, 'accounts/change_password.html', {'show_username': show_username})
 
-    # Determine user
+    if password_change_is_blocked(request):
+        messages.error(request, _RATE_LIMIT_MSG)
+        return render(request, 'accounts/change_password.html', {'show_username': show_username})
+
+    # Determine user (anonymous path does not reveal whether username exists).
     if request.user.is_authenticated:
         user = request.user
-        username = user.username
     else:
         username = request.POST.get('username', '').strip()
-        if not username:
-            messages.error(request, 'Username is required.')
-            return render(request, 'accounts/change_password.html', {'show_username': True})
-        try:
-            user = User.objects.get(username=username)
-        except User.DoesNotExist:
-            messages.error(request, 'No account found with this username.')
-            return render(request, 'accounts/change_password.html', {'show_username': True})
+        user = User.objects.filter(username__iexact=username).first() if username else None
 
     old_password = request.POST.get('old_password', '')
     new_password = request.POST.get('new_password', '')
     confirm_password = request.POST.get('confirm_password', '')
 
-    if not old_password:
-        messages.error(request, 'Please enter your current password.')
-        return render(request, 'accounts/change_password.html', {'show_username': not request.user.is_authenticated})
+    def _fail(msg=None):
+        password_change_register_failure(request)
+        messages.error(request, msg or _GENERIC_PW_CHANGE_ERROR)
+        return render(request, 'accounts/change_password.html', {'show_username': show_username})
 
-    if not user.check_password(old_password):
-        messages.error(request, 'Current password is incorrect.')
-        return render(request, 'accounts/change_password.html', {'show_username': not request.user.is_authenticated})
+    if not user or not old_password or not user.check_password(old_password):
+        return _fail()
 
-    if not new_password:
-        messages.error(request, 'Please enter a new password.')
-        return render(request, 'accounts/change_password.html', {'show_username': not request.user.is_authenticated})
+    if not new_password or new_password != confirm_password:
+        return _fail('New password and confirmation do not match.')
 
-    if new_password != confirm_password:
-        messages.error(request, 'New password and confirmation do not match.')
-        return render(request, 'accounts/change_password.html', {'show_username': not request.user.is_authenticated})
+    try:
+        validate_password(new_password, user=user)
+    except ValidationError as exc:
+        for err in exc.messages:
+            messages.error(request, err)
+        password_change_register_failure(request)
+        return render(request, 'accounts/change_password.html', {'show_username': show_username})
 
     user.set_password(new_password)
-    user.save()
+    user.save(update_fields=['password'])
+    password_change_clear_failures(request)
+    if request.user.is_authenticated and request.user.pk == user.pk:
+        update_session_auth_hash(request, user)
+        messages.success(request, 'Your password has been changed successfully.')
+        return redirect('accounts:role_redirect')
     messages.success(request, 'Your password has been changed successfully. Please sign in with your new password.')
     return redirect('accounts:login')

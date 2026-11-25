@@ -565,7 +565,12 @@
                     {% endif %}
                     <li><a class="dropdown-item rounded-2 mx-1" href="{% url 'accounts:change_password' %}"><i class="fas fa-key me-2 text-secondary"></i>Change password</a></li>
                     <li><hr class="dropdown-divider my-1"></li>
-                    <li><a class="dropdown-item rounded-2 mx-1 text-danger" href="{% url 'accounts:logout' %}"><i class="fas fa-sign-out-alt me-2"></i>Logout</a></li>
+                    <li>
+                        <form method="post" action="{% url 'accounts:logout' %}" class="px-1 mb-0">
+                            {% csrf_token %}
+                            <button type="submit" class="dropdown-item rounded-2 text-danger w-100 text-start"><i class="fas fa-sign-out-alt me-2"></i>Logout</button>
+                        </form>
+                    </li>
                 </ul>
             </div>
             <!-- Full toolbar (desktop) -->
@@ -592,9 +597,12 @@
                 <a href="{% url 'accounts:change_password' %}" class="btn btn-logout btn-sm text-nowrap" title="Change password">
                     <i class="fas fa-key me-1"></i> Change Password
                 </a>
-                <a href="{% url 'accounts:logout' %}" class="btn btn-logout btn-sm text-nowrap">
-                    <i class="fas fa-sign-out-alt me-1"></i> Logout
-                </a>
+                <form method="post" action="{% url 'accounts:logout' %}" class="d-inline mb-0">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-logout btn-sm text-nowrap">
+                        <i class="fas fa-sign-out-alt me-1"></i> Logout
+                    </button>
+                </form>
             </div>
             {% endif %}
         </div>

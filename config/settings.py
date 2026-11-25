@@ -83,6 +83,7 @@ MIDDLEWARE = [
     'core.middleware.InstituteSemesterMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'core.security_headers.EnterpriseSecurityHeadersMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -128,10 +129,18 @@ CACHES = {
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
+    {
+        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'OPTIONS': {'min_length': int(os.environ.get('PASSWORD_MIN_LENGTH', '10'))},
+    },
     {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
+
+# Uploads / request body limits (Excel marksheets, timetable, student CSV).
+DATA_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get('DATA_UPLOAD_MAX_MEMORY_SIZE', str(10 * 1024 * 1024)))
+FILE_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get('FILE_UPLOAD_MAX_MEMORY_SIZE', str(10 * 1024 * 1024)))
+DATA_UPLOAD_MAX_NUMBER_FIELDS = int(os.environ.get('DATA_UPLOAD_MAX_NUMBER_FIELDS', '5000'))
 
 LANGUAGE_CODE = 'en-us'
 TIME_ZONE = 'Asia/Kolkata'
@@ -151,8 +160,23 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Security (production)
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
+SESSION_COOKIE_AGE = int(os.environ.get('SESSION_COOKIE_AGE', str(8 * 60 * 60)))  # 8 hours
+SESSION_SAVE_EVERY_REQUEST = os.environ.get('SESSION_SAVE_EVERY_REQUEST', 'true').lower() in (
+    'true',
+    '1',
+    'yes',
+    'on',
+)
+SESSION_EXPIRE_AT_BROWSER_CLOSE = os.environ.get('SESSION_EXPIRE_AT_BROWSER_CLOSE', 'false').lower() in (
+    'true',
+    '1',
+    'yes',
+    'on',
+)
 # CSRF cookie stays HttpOnly=False (Django default) so JS can read it for AJAX if needed.
 CSRF_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_HTTPONLY = False
+CSRF_FAILURE_VIEW = 'django.views.csrf.csrf_failure'
 
 if not DEBUG:
     # PythonAnywhere (and similar) terminate TLS upstream; trust X-Forwarded-Proto.
