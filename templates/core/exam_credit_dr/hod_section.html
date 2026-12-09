@@ -103,18 +103,26 @@
                 <label class="form-label ec">Argument credit (minus)</label>
                 <input type="number" step="any" name="hod_argument_credit" class="form-control" value="{{ entry.hod_argument_credit|default:0 }}" placeholder="-2">
             </div>
-            <div class="col-md-8">
+            <div class="col-12">
                 <label class="form-label ec">Attributed HOD(s)</label>
-                <select name="attributed_hod_ids" class="form-select" multiple size="6" aria-describedby="attrHodHelp">
+                <div class="border rounded-3 p-3 bg-white" style="max-height: 16rem; overflow-y: auto;" role="group" aria-describedby="attrHodHelp">
                     {% for h in hod_choices %}
                     {% if h.assigned %}
-                    <option value="{{ h.pk }}" {% if h.pk in selected_attributed_hod_ids %}selected{% endif %}>{{ h.label }}</option>
+                    <div class="form-check py-1">
+                        <input class="form-check-input" type="checkbox" name="attributed_hod_ids" value="{{ h.pk }}" id="attrHod{{ h.pk }}" {% if h.pk in selected_attributed_hod_ids %}checked{% endif %}>
+                        <label class="form-check-label" for="attrHod{{ h.pk }}">{{ h.label }}</label>
+                    </div>
                     {% else %}
-                    <option value="" disabled>{{ h.label }}</option>
+                    <div class="form-check py-1 opacity-50">
+                        <input class="form-check-input" type="checkbox" disabled>
+                        <label class="form-check-label text-muted">{{ h.label }}</label>
+                    </div>
                     {% endif %}
+                    {% empty %}
+                    <div class="text-muted small">No HODs available in active semesters.</div>
                     {% endfor %}
-                </select>
-                <div id="attrHodHelp" class="form-text">Hold Ctrl (Windows) or Cmd (Mac) to select multiple. Minus total is split equally as plus among selected HODs; faculty still shows the full minus with the same descriptions.</div>
+                </div>
+                <div id="attrHodHelp" class="form-text">Tick one or more HODs. Minus total is split equally as plus among checked HODs; faculty still shows the full minus with the same descriptions.</div>
             </div>
             <div class="col-md-4">
                 <label class="form-label ec">Other HOD note</label>
