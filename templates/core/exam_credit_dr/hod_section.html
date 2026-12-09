@@ -4,8 +4,135 @@
 {% block extra_head %}
 {{ block.super }}
 {% include 'core/exam_credit_dr/_styles.html' %}
+<style>
+.ec-hod-page {
+    --hod-amber: #d97706;
+    --hod-amber-deep: #92400e;
+    --hod-mint: #0f766e;
+    --hod-rose: #be123c;
+    --hod-sky: #0369a1;
+}
+.ec-hod-page .ec-hero {
+    background: linear-gradient(125deg, #78350f 0%, #b45309 42%, #0e7490 120%);
+}
+.ec-hod-page .ec-total-banner {
+    background: linear-gradient(135deg, #0f766e 0%, #0e7490 48%, #0369a1 100%);
+    box-shadow: 0 10px 28px rgba(14, 116, 148, .28);
+}
+.ec-hod-page .ec-hint {
+    border-radius: 14px;
+    border: 1px solid #fcd34d;
+    background: linear-gradient(120deg, #fffbeb, #fef3c7);
+    color: #78350f;
+    padding: .75rem 1rem;
+    font-size: .88rem;
+    font-weight: 600;
+    margin-bottom: 1rem;
+}
+.ec-hod-page .ec-hint.warn {
+    border-color: #fdba74;
+    background: linear-gradient(120deg, #fff7ed, #ffedd5);
+    color: #9a3412;
+}
+.ec-hod-page .ec-fac-summary {
+    border: 1px solid #99f6e4;
+    background: linear-gradient(135deg, #f0fdfa, #ccfbf1 60%, #e0f2fe);
+}
+.ec-hod-page .ec-fac-summary .ec-head {
+    background: linear-gradient(105deg, #115e59 0%, #0d9488 60%, #22d3ee 140%);
+}
+.ec-hod-page .hod-block {
+    border-radius: 14px;
+    border: 1px solid transparent;
+    padding: .9rem 1rem;
+    margin-bottom: .85rem;
+}
+.ec-hod-page .hod-block h3 {
+    font-size: .78rem;
+    font-weight: 800;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    margin: 0 0 .75rem;
+}
+.ec-hod-page .hod-block.leave {
+    background: linear-gradient(160deg, #fff7ed, #ffedd5);
+    border-color: #fdba74;
+}
+.ec-hod-page .hod-block.leave h3 { color: #c2410c; }
+.ec-hod-page .hod-block.minus {
+    background: linear-gradient(160deg, #fff1f2, #ffe4e6);
+    border-color: #fda4af;
+}
+.ec-hod-page .hod-block.minus h3 { color: #be123c; }
+.ec-hod-page .hod-block.plus {
+    background: linear-gradient(160deg, #ecfdf5, #d1fae5);
+    border-color: #6ee7b7;
+}
+.ec-hod-page .hod-block.plus h3 { color: #047857; }
+.ec-hod-page .hod-block.attr {
+    background: linear-gradient(160deg, #eff6ff, #dbeafe 55%, #e0f2fe);
+    border-color: #93c5fd;
+}
+.ec-hod-page .hod-block.attr h3 { color: #1d4ed8; }
+.ec-hod-page .hod-block.other {
+    background: linear-gradient(160deg, #f5f3ff, #ede9fe);
+    border-color: #c4b5fd;
+}
+.ec-hod-page .hod-block.other h3 { color: #6d28d9; }
+.ec-hod-page .hod-attr-box {
+    max-height: 18rem;
+    overflow-y: auto;
+    border-radius: 12px;
+    border: 1px dashed #60a5fa;
+    background: rgba(255,255,255,.72);
+    padding: .85rem;
+}
+.ec-hod-page .hod-attr-item {
+    border-radius: 10px;
+    padding: .45rem .55rem;
+    background: #fff;
+    border: 1px solid #bfdbfe;
+    height: 100%;
+    transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.ec-hod-page .hod-attr-item:hover {
+    border-color: #3b82f6;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, .12);
+}
+.ec-hod-page .hod-attr-item:has(input:checked) {
+    background: linear-gradient(135deg, #dbeafe, #bfdbfe);
+    border-color: #2563eb;
+}
+.ec-hod-page .hod-attr-item.disabled {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+}
+.ec-hod-page .hod-block .form-label.ec { color: #334155; }
+.ec-hod-page .hod-block input.form-control {
+    border-color: rgba(15, 23, 42, .12);
+    background: #fff;
+}
+.ec-hod-page .hod-block input.form-control:focus {
+    border-color: #f59e0b;
+    box-shadow: 0 0 0 .2rem rgba(245, 158, 11, .18);
+}
+.ec-hod-page .ec-save-bar {
+    margin-top: 1rem;
+    padding-top: .85rem;
+    border-top: 1px dashed #fcd34d;
+}
+.ec-hod-page .ec-save-bar .btn-primary {
+    background: linear-gradient(105deg, #b45309, #d97706 55%, #0d9488);
+    border: 0;
+    box-shadow: 0 8px 20px rgba(180, 83, 9, .28);
+}
+.ec-hod-page .ec-save-bar .btn-primary:hover {
+    filter: brightness(1.05);
+}
+</style>
 {% endblock %}
 {% block content %}
+<div class="ec-hod-page">
 <div class="ec-hero">
     <div>
         <h1>HOD section</h1>
@@ -15,9 +142,9 @@
 </div>
 
 {% if default_hod %}
-<div class="alert alert-info py-2 small">Department HOD: <strong>{{ default_hod.short_name }}</strong> — {{ default_hod.full_name }}. Faculty keeps the full minus; select one or more Attributed HODs to share that minus equally as plus (e.g. −4 with 4 HODs → +1 each).</div>
+<div class="ec-hint">Department HOD: <strong>{{ default_hod.short_name }}</strong> — {{ default_hod.full_name }}. Faculty keeps the full minus; select one or more Attributed HODs to share that minus equally as plus (e.g. −4 with 4 HODs → +1 each).</div>
 {% else %}
-<div class="alert alert-warning py-2 small">No department HOD set. Open Exam Credit DR management and assign one.</div>
+<div class="ec-hint warn">No department HOD set. Open Exam Credit DR management and assign one.</div>
 {% endif %}
 
 <div class="ec-total-banner">
@@ -28,9 +155,9 @@
     <div class="small">Faculty {{ bd.faculty_credit|creditformat }} · HOD net {{ bd.hod_credit|creditformat }}</div>
 </div>
 
-<div class="ec-card">
-    <div class="ec-head"><span>Faculty work already entered</span></div>
-    <div class="ec-body small">
+<div class="ec-card ec-fac-summary">
+    <div class="ec-head"><span><i class="fas fa-chalkboard-teacher me-2"></i>Faculty work already entered</span></div>
+    <div class="ec-body small fw-semibold" style="color:#0f766e;">
         Theory {{ bd.theory|creditformat }} · Practical {{ bd.practical|creditformat }}
     </div>
 </div>
@@ -42,108 +169,132 @@
         <span class="sub">Negative for minus (e.g. -10). Positive for plus.</span>
     </div>
     <div class="ec-body">
-        <div class="row g-3">
-            <div class="col-md-2">
-                <label class="form-label ec">No. of leave</label>
-                <input type="number" min="0" step="any" name="hod_leave_count" class="form-control" value="{{ entry.hod_leave_count|default:0 }}">
-            </div>
-            <div class="col-md-6">
-                <label class="form-label ec">Description of leave</label>
-                <input type="text" name="hod_leave_taken" class="form-control" value="{{ entry.hod_leave_taken|default:'' }}">
-            </div>
-            <div class="col-md-4">
-                <label class="form-label ec">Leave credit</label>
-                <input type="number" step="any" name="hod_leave_credit" class="form-control" value="{{ entry.hod_leave_credit|default:0 }}" placeholder="-1">
-            </div>
-            <div class="col-md-8">
-                <label class="form-label ec">Error in work — description</label>
-                <input type="text" name="hod_error_desc" class="form-control" value="{{ entry.hod_error_desc|default:'' }}">
-            </div>
-            <div class="col-md-4">
-                <label class="form-label ec">Error credit</label>
-                <input type="number" step="any" name="hod_error_credit" class="form-control" value="{{ entry.hod_error_credit|default:0 }}" placeholder="-10">
-            </div>
-            <div class="col-md-6">
-                <label class="form-label ec">Delay in work — description</label>
-                <input type="text" name="hod_delay_desc" class="form-control" value="{{ entry.hod_delay_desc|default:'' }}">
-            </div>
-            <div class="col-md-3">
-                <label class="form-label ec">Delay days</label>
-                <input type="number" min="0" name="hod_delay_days" class="form-control" value="{{ entry.hod_delay_days|default:0 }}">
-            </div>
-            <div class="col-md-3">
-                <label class="form-label ec">Delay credit</label>
-                <input type="number" step="any" name="hod_delay_credit" class="form-control" value="{{ entry.hod_delay_credit|default:0 }}" placeholder="-10">
-            </div>
-            <div class="col-md-8">
-                <label class="form-label ec">Any other HOD comment</label>
-                <input type="text" name="hod_comment_desc" class="form-control" value="{{ entry.hod_comment_desc|default:'' }}">
-            </div>
-            <div class="col-md-4">
-                <label class="form-label ec">Comment credit</label>
-                <input type="number" step="any" name="hod_comment_credit" class="form-control" value="{{ entry.hod_comment_credit|default:0 }}" placeholder="-5">
-            </div>
-            <div class="col-md-8">
-                <label class="form-label ec">Extra work assigned by HOD</label>
-                <input type="text" name="hod_extra_desc" class="form-control" value="{{ entry.hod_extra_desc|default:'' }}">
-            </div>
-            <div class="col-md-4">
-                <label class="form-label ec">Extra credit (plus)</label>
-                <input type="number" step="any" name="hod_extra_credit" class="form-control" value="{{ entry.hod_extra_credit|default:0 }}" placeholder="5">
-            </div>
-            <div class="col-md-8">
-                <label class="form-label ec">Refusal description</label>
-                <input type="text" name="hod_refusal_desc" class="form-control" value="{{ entry.hod_refusal_desc|default:'' }}">
-            </div>
-            <div class="col-md-4">
-                <label class="form-label ec">Refusal credit (minus)</label>
-                <input type="number" step="any" name="hod_refusal_credit" class="form-control" value="{{ entry.hod_refusal_credit|default:0 }}" placeholder="-5">
-            </div>
-            <div class="col-md-4">
-                <label class="form-label ec">Argument credit (minus)</label>
-                <input type="number" step="any" name="hod_argument_credit" class="form-control" value="{{ entry.hod_argument_credit|default:0 }}" placeholder="-2">
-            </div>
-            <div class="col-12">
-                <label class="form-label ec">Attributed HOD(s)</label>
-                <div class="border rounded-3 p-3 bg-white" style="max-height: 18rem; overflow-y: auto;" role="group" aria-describedby="attrHodHelp">
-                    <div class="row g-2">
-                        {% for h in hod_choices %}
-                        <div class="col-md-4 col-sm-6">
-                            {% if h.assigned %}
-                            <div class="form-check py-1">
-                                <input class="form-check-input" type="checkbox" name="attributed_hod_ids" value="{{ h.pk }}" id="attrHod{{ h.pk }}" {% if h.pk in selected_attributed_hod_ids %}checked{% endif %}>
-                                <label class="form-check-label small" for="attrHod{{ h.pk }}">{{ h.label }}</label>
-                            </div>
-                            {% else %}
-                            <div class="form-check py-1 opacity-50">
-                                <input class="form-check-input" type="checkbox" disabled>
-                                <label class="form-check-label small text-muted">{{ h.label }}</label>
-                            </div>
-                            {% endif %}
-                        </div>
-                        {% empty %}
-                        <div class="col-12 text-muted small">No HODs available in active semesters.</div>
-                        {% endfor %}
-                    </div>
+        <div class="hod-block leave">
+            <h3><i class="fas fa-calendar-minus me-1"></i> Leave</h3>
+            <div class="row g-3">
+                <div class="col-md-2">
+                    <label class="form-label ec">No. of leave</label>
+                    <input type="number" min="0" step="any" name="hod_leave_count" class="form-control" value="{{ entry.hod_leave_count|default:0 }}">
                 </div>
-                <div id="attrHodHelp" class="form-text">Tick one or more HODs. Minus total is split equally as plus among checked HODs; faculty still shows the full minus with the same descriptions.</div>
-            </div>
-            <div class="col-md-4">
-                <label class="form-label ec">Other HOD note</label>
-                <input type="text" name="hod_other_hod_initials" class="form-control" value="{{ entry.hod_other_hod_initials|default:'' }}">
-            </div>
-            <div class="col-md-4">
-                <label class="form-label ec">Other HOD minus</label>
-                <input type="number" step="any" name="hod_other_minus" class="form-control" value="{{ entry.hod_other_minus|default:0 }}" placeholder="-3">
-            </div>
-            <div class="col-md-4">
-                <label class="form-label ec">Other HOD plus</label>
-                <input type="number" step="any" min="0" name="hod_other_plus" class="form-control" value="{{ entry.hod_other_plus|default:0 }}" placeholder="2">
+                <div class="col-md-6">
+                    <label class="form-label ec">Description of leave</label>
+                    <input type="text" name="hod_leave_taken" class="form-control" value="{{ entry.hod_leave_taken|default:'' }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label ec">Leave credit</label>
+                    <input type="number" step="any" name="hod_leave_credit" class="form-control" value="{{ entry.hod_leave_credit|default:0 }}" placeholder="-1">
+                </div>
             </div>
         </div>
+
+        <div class="hod-block minus">
+            <h3><i class="fas fa-minus-circle me-1"></i> Minus adjustments</h3>
+            <div class="row g-3">
+                <div class="col-md-8">
+                    <label class="form-label ec">Error in work — description</label>
+                    <input type="text" name="hod_error_desc" class="form-control" value="{{ entry.hod_error_desc|default:'' }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label ec">Error credit</label>
+                    <input type="number" step="any" name="hod_error_credit" class="form-control" value="{{ entry.hod_error_credit|default:0 }}" placeholder="-10">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label ec">Delay in work — description</label>
+                    <input type="text" name="hod_delay_desc" class="form-control" value="{{ entry.hod_delay_desc|default:'' }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label ec">Delay days</label>
+                    <input type="number" min="0" name="hod_delay_days" class="form-control" value="{{ entry.hod_delay_days|default:0 }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label ec">Delay credit</label>
+                    <input type="number" step="any" name="hod_delay_credit" class="form-control" value="{{ entry.hod_delay_credit|default:0 }}" placeholder="-10">
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label ec">Any other HOD comment</label>
+                    <input type="text" name="hod_comment_desc" class="form-control" value="{{ entry.hod_comment_desc|default:'' }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label ec">Comment credit</label>
+                    <input type="number" step="any" name="hod_comment_credit" class="form-control" value="{{ entry.hod_comment_credit|default:0 }}" placeholder="-5">
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label ec">Refusal description</label>
+                    <input type="text" name="hod_refusal_desc" class="form-control" value="{{ entry.hod_refusal_desc|default:'' }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label ec">Refusal credit (minus)</label>
+                    <input type="number" step="any" name="hod_refusal_credit" class="form-control" value="{{ entry.hod_refusal_credit|default:0 }}" placeholder="-5">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label ec">Argument credit (minus)</label>
+                    <input type="number" step="any" name="hod_argument_credit" class="form-control" value="{{ entry.hod_argument_credit|default:0 }}" placeholder="-2">
+                </div>
+            </div>
+        </div>
+
+        <div class="hod-block plus">
+            <h3><i class="fas fa-plus-circle me-1"></i> Extra / plus</h3>
+            <div class="row g-3">
+                <div class="col-md-8">
+                    <label class="form-label ec">Extra work assigned by HOD</label>
+                    <input type="text" name="hod_extra_desc" class="form-control" value="{{ entry.hod_extra_desc|default:'' }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label ec">Extra credit (plus)</label>
+                    <input type="number" step="any" name="hod_extra_credit" class="form-control" value="{{ entry.hod_extra_credit|default:0 }}" placeholder="5">
+                </div>
+            </div>
+        </div>
+
+        <div class="hod-block attr">
+            <h3><i class="fas fa-users me-1"></i> Attributed HOD(s)</h3>
+            <div class="hod-attr-box" role="group" aria-describedby="attrHodHelp">
+                <div class="row g-2">
+                    {% for h in hod_choices %}
+                    <div class="col-md-4 col-sm-6">
+                        {% if h.assigned %}
+                        <div class="form-check hod-attr-item">
+                            <input class="form-check-input" type="checkbox" name="attributed_hod_ids" value="{{ h.pk }}" id="attrHod{{ h.pk }}" {% if h.pk in selected_attributed_hod_ids %}checked{% endif %}>
+                            <label class="form-check-label small" for="attrHod{{ h.pk }}">{{ h.label }}</label>
+                        </div>
+                        {% else %}
+                        <div class="form-check hod-attr-item disabled opacity-50">
+                            <input class="form-check-input" type="checkbox" disabled>
+                            <label class="form-check-label small text-muted">{{ h.label }}</label>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% empty %}
+                    <div class="col-12 text-muted small">No HODs available in active semesters.</div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div id="attrHodHelp" class="form-text mt-2 mb-0">Tick one or more HODs. Minus total is split equally as plus among checked HODs; faculty still shows the full minus with the same descriptions.</div>
+        </div>
+
+        <div class="hod-block other">
+            <h3><i class="fas fa-sticky-note me-1"></i> Other HOD</h3>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label ec">Other HOD note</label>
+                    <input type="text" name="hod_other_hod_initials" class="form-control" value="{{ entry.hod_other_hod_initials|default:'' }}">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label ec">Other HOD minus</label>
+                    <input type="number" step="any" name="hod_other_minus" class="form-control" value="{{ entry.hod_other_minus|default:0 }}" placeholder="-3">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label ec">Other HOD plus</label>
+                    <input type="number" step="any" min="0" name="hod_other_plus" class="form-control" value="{{ entry.hod_other_plus|default:0 }}" placeholder="2">
+                </div>
+            </div>
+        </div>
+
         <div class="ec-save-bar">
             <button type="submit" class="btn btn-primary fw-semibold"><i class="fas fa-save me-2"></i>Save HOD section</button>
         </div>
     </div>
 </form>
+</div>
 {% endblock %}
