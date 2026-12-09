@@ -173,7 +173,7 @@
     <input type="hidden" name="section" value="{{ section }}">
     {% if sub %}<input type="hidden" name="sub" value="{{ sub }}">{% endif %}
 
-    <div class="ec-card {% if section == 'practical' %}sec-practical{% elif sub == 'coordination' %}sec-parents{% elif sub == 'qp_setting' or sub == 'qp_solution' %}sec-parents{% elif sub == 'evaluation' %}sec-aoa{% elif sub == 'showing' %}sec-ewh{% elif sub == 'verified' %}sec-practical{% else %}sec-theory{% endif %}">
+    <div class="ec-card {% if section == 'practical' %}sec-practical{% else %}sec-theory{% endif %}">
         <div class="ec-head">
             <span>
                 {% if section == 'theory' and sub == 'supervision' %}<i class="fas fa-chalkboard-teacher me-2"></i>Supervision

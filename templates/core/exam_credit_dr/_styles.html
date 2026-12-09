@@ -208,80 +208,89 @@
     .ec-section-grid.ec-theory-grid { grid-template-columns: 1fr; }
 }
 .ec-section-kicker {
-    font-size: .9rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em;
+    font-size: .95rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em;
     color: #0f172a; margin: 0 0 .85rem;
     display: inline-flex; align-items: center; gap: .5rem;
-    background: linear-gradient(90deg, #ecfeff, #f0fdf4);
-    border: 1px solid #99f6e4;
+    background: linear-gradient(90deg, #eff6ff, #e0f2fe);
+    border: 1px solid #93c5fd;
     border-radius: 999px;
-    padding: .4rem .95rem;
+    padding: .45rem 1rem;
 }
-.ec-section-kicker i { color: #0d9488; }
+.ec-section-kicker i { color: #1d4ed8; }
 .ec-opt-card {
     display: flex; flex-direction: column; gap: .65rem;
     text-decoration: none; color: inherit;
-    border-radius: 20px; padding: 1.25rem 1.25rem 1.2rem;
+    border-radius: 18px; padding: 1.25rem 1.25rem 1.2rem;
     min-height: 188px;
-    border: 1px solid rgba(255,255,255,.22);
-    box-shadow: 0 14px 32px rgba(15,23,42,.16);
+    /* Same pattern for every card */
+    background: linear-gradient(145deg, #0f172a 0%, #1e3a5f 48%, #0e7490 120%);
+    border: 1px solid rgba(255,255,255,.18);
+    box-shadow: 0 12px 28px rgba(15,23,42,.16);
     transition: transform .15s, box-shadow .15s; position: relative; overflow: hidden;
 }
 .ec-opt-card::before {
     content: ''; position: absolute; inset: 0;
-    background: radial-gradient(circle at top right, rgba(255,255,255,.32), transparent 55%);
+    background: radial-gradient(circle at top right, rgba(56,189,248,.28), transparent 58%);
     pointer-events: none;
 }
-.ec-opt-card:hover { transform: translateY(-4px); box-shadow: 0 20px 40px rgba(15,23,42,.22); color: inherit; }
+.ec-opt-card:hover { transform: translateY(-3px); box-shadow: 0 18px 36px rgba(15,23,42,.22); color: inherit; }
 .ec-opt-card .ec-opt-pill {
     position: relative; z-index: 1; align-self: flex-start;
-    background: rgba(255,255,255,.97); border-radius: 999px;
-    padding: .3rem .85rem; font-size: .88rem; font-weight: 800;
+    background: #fff; color: #0f172a !important; border-radius: 999px;
+    padding: .32rem .9rem; font-size: .92rem; font-weight: 800;
     box-shadow: 0 4px 12px rgba(0,0,0,.14); font-variant-numeric: tabular-nums;
     margin: 0;
 }
 .ec-opt-card .ec-opt-icon {
     position: relative; z-index: 1;
-    width: 2.4rem; height: 2.4rem; border-radius: 12px;
+    width: 2.5rem; height: 2.5rem; border-radius: 12px;
     display: inline-flex; align-items: center; justify-content: center;
-    background: rgba(255,255,255,.22); color: #fff; font-size: 1.05rem;
-    margin-bottom: .1rem;
+    background: rgba(255,255,255,.2); color: #fff; font-size: 1.1rem;
+    margin-bottom: .05rem;
 }
 .ec-opt-card .ec-opt-title {
     position: relative; z-index: 1;
-    font-size: 1.28rem; font-weight: 800; color: #fff; margin: 0;
+    font-size: 1.35rem; font-weight: 800; color: #fff; margin: 0;
     letter-spacing: -.02em; line-height: 1.25;
     padding-right: 0; max-width: 100%;
 }
 .ec-opt-card .ec-opt-sub {
     position: relative; z-index: 1;
-    font-size: .88rem; color: rgba(255,255,255,.94); margin: 0; font-weight: 650;
+    font-size: .92rem; color: #e0f2fe; margin: 0; font-weight: 700;
     line-height: 1.5; max-width: 100%;
     flex: 1 1 auto;
 }
-.ec-opt-theory { background: linear-gradient(135deg, #14532d, #16a34a 60%, #4ade80); }
-.ec-opt-theory .ec-opt-pill { color: #14532d; }
-.ec-opt-practical { background: linear-gradient(135deg, #155e75, #0891b2 60%, #22d3ee); }
-.ec-opt-practical .ec-opt-pill { color: #155e75; }
-.ec-opt-parents { background: linear-gradient(135deg, #075985, #0284c7 60%, #38bdf8); }
-.ec-opt-parents .ec-opt-pill { color: #075985; }
-.ec-opt-ewh { background: linear-gradient(135deg, #9a3412, #ea580c 60%, #fb923c); }
-.ec-opt-ewh .ec-opt-pill { color: #9a3412; }
-.ec-opt-aoa { background: linear-gradient(135deg, #9d174d, #db2777 60%, #f472b6); }
-.ec-opt-aoa .ec-opt-pill { color: #9d174d; }
-.ec-opt-sub-card.ec-sub-sup { background: linear-gradient(135deg, #14532d, #16a34a 55%, #4ade80); }
-.ec-opt-sub-card.ec-sub-sup .ec-opt-pill { color: #14532d; }
-.ec-opt-sub-card.ec-sub-coord { background: linear-gradient(135deg, #0e7490, #06b6d4 60%, #67e8f9); }
-.ec-opt-sub-card.ec-sub-coord .ec-opt-pill { color: #0e7490; }
-.ec-opt-sub-card.ec-sub-qp { background: linear-gradient(135deg, #1e3a8a, #2563eb 55%, #60a5fa); }
-.ec-opt-sub-card.ec-sub-qp .ec-opt-pill { color: #1e40af; }
-.ec-opt-sub-card.ec-sub-sol { background: linear-gradient(135deg, #0369a1, #0ea5e9 55%, #7dd3fc); }
-.ec-opt-sub-card.ec-sub-sol .ec-opt-pill { color: #0369a1; }
-.ec-opt-sub-card.ec-sub-eval { background: linear-gradient(135deg, #5b21b6, #7c3aed 55%, #c4b5fd); }
-.ec-opt-sub-card.ec-sub-eval .ec-opt-pill { color: #5b21b6; }
-.ec-opt-sub-card.ec-sub-show { background: linear-gradient(135deg, #9a3412, #ea580c 55%, #fdba74); }
-.ec-opt-sub-card.ec-sub-show .ec-opt-pill { color: #9a3412; }
-.ec-opt-sub-card.ec-sub-ver { background: linear-gradient(135deg, #0f766e, #14b8a6 55%, #5eead4); }
-.ec-opt-sub-card.ec-sub-ver .ec-opt-pill { color: #0f766e; }
+/* Keep class hooks, but force same decent navy→teal pattern */
+.ec-opt-theory,
+.ec-opt-practical,
+.ec-opt-parents,
+.ec-opt-ewh,
+.ec-opt-aoa,
+.ec-opt-sub-card,
+.ec-opt-sub-card.ec-sub-sup,
+.ec-opt-sub-card.ec-sub-coord,
+.ec-opt-sub-card.ec-sub-qp,
+.ec-opt-sub-card.ec-sub-sol,
+.ec-opt-sub-card.ec-sub-eval,
+.ec-opt-sub-card.ec-sub-show,
+.ec-opt-sub-card.ec-sub-ver {
+    background: linear-gradient(145deg, #0f172a 0%, #1e3a5f 48%, #0e7490 120%) !important;
+}
+.ec-opt-theory .ec-opt-pill,
+.ec-opt-practical .ec-opt-pill,
+.ec-opt-parents .ec-opt-pill,
+.ec-opt-ewh .ec-opt-pill,
+.ec-opt-aoa .ec-opt-pill,
+.ec-opt-sub-card .ec-opt-pill,
+.ec-opt-sub-card.ec-sub-sup .ec-opt-pill,
+.ec-opt-sub-card.ec-sub-coord .ec-opt-pill,
+.ec-opt-sub-card.ec-sub-qp .ec-opt-pill,
+.ec-opt-sub-card.ec-sub-sol .ec-opt-pill,
+.ec-opt-sub-card.ec-sub-eval .ec-opt-pill,
+.ec-opt-sub-card.ec-sub-show .ec-opt-pill,
+.ec-opt-sub-card.ec-sub-ver .ec-opt-pill {
+    color: #0f172a !important;
+}
 
 /* Department table — NT DR parity */
 .ec-list-head { margin: 1.35rem 0 .9rem; }
