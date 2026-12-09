@@ -75,17 +75,19 @@
 </div>
 
 {% if view_mode == 'landing' %}
-<p class="ec-section-kicker">Choose a section to enter credits</p>
+<p class="ec-section-kicker"><i class="fas fa-layer-group"></i> Choose a section to enter credits</p>
 <div class="ec-section-grid">
     <a class="ec-opt-card ec-opt-theory" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory">
         <span class="ec-opt-pill">{{ bd.theory|creditformat }} cr</span>
-        <p class="ec-opt-title"><i class="fas fa-book-open me-2"></i>Theory Exam</p>
-        <p class="ec-opt-sub">College exam duties: supervision, exam coordination, question paper setting &amp; solution, answerbook evaluation, showing and verification.</p>
+        <span class="ec-opt-icon"><i class="fas fa-book-open"></i></span>
+        <p class="ec-opt-title">Theory Exam</p>
+        <p class="ec-opt-sub">Supervision, coordination, QP setting &amp; solution, evaluation, paper showing and verification.</p>
     </a>
     <a class="ec-opt-card ec-opt-practical" href="?date={{ selected_date|date:'Y-m-d' }}&section=practical">
         <span class="ec-opt-pill">{{ bd.practical|creditformat }} cr</span>
-        <p class="ec-opt-title"><i class="fas fa-flask me-2"></i>Practical Exam</p>
-        <p class="ec-opt-sub">IPE / GP / DEMO / Project / Viva — enter evaluation credit and coordination credit (internal or external).</p>
+        <span class="ec-opt-icon"><i class="fas fa-flask"></i></span>
+        <p class="ec-opt-title">Practical Exam</p>
+        <p class="ec-opt-sub">IPE / GP / DEMO / Project / Viva — evaluation credit and coordination credit.</p>
     </a>
 </div>
 
@@ -112,42 +114,49 @@
 
 {% elif view_mode == 'theory_subs' %}
 <p class="mb-3"><a class="ec-back" href="?date={{ selected_date|date:'Y-m-d' }}"><i class="fas fa-arrow-left"></i> Back to sections</a></p>
-<p class="ec-section-kicker">Theory Exam · choose a subsection</p>
-<div class="ec-section-grid">
-    <a class="ec-opt-card ec-opt-sub-card" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=supervision">
-        <span class="ec-opt-pill">{{ bd.supervision|creditformat }}</span>
+<p class="ec-section-kicker"><i class="fas fa-book-open"></i> Theory Exam · choose a subsection</p>
+<div class="ec-section-grid ec-theory-grid">
+    <a class="ec-opt-card ec-opt-sub-card ec-sub-sup" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=supervision">
+        <span class="ec-opt-pill">{{ bd.supervision|creditformat }} cr</span>
+        <span class="ec-opt-icon"><i class="fas fa-chalkboard-teacher"></i></span>
         <p class="ec-opt-title">Supervision</p>
-        <p class="ec-opt-sub">Duty during college exam (session, block, room, proxy/swap). Credit: T1–T3 × 1 · T4 SEE × 1.5 · Remedial × 2 per supervision taken.</p>
+        <p class="ec-opt-sub">Session, block, room, proxy/swap. Credit: T1–T3 × 1 · T4 × 1.5 · Remedial × 2.</p>
     </a>
     <a class="ec-opt-card ec-opt-sub-card ec-sub-coord" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=coordination">
-        <span class="ec-opt-pill">{{ bd.coordination|creditformat }}</span>
+        <span class="ec-opt-pill">{{ bd.coordination|creditformat }} cr</span>
+        <span class="ec-opt-icon"><i class="fas fa-sitemap"></i></span>
         <p class="ec-opt-title">Coordination</p>
-        <p class="ec-opt-sub">Exam coordinator blocks: T1–T3/Rem × 0.25 · T4 × 0.40. Also enter Paper Showing and Paper Verification coordination credits.</p>
+        <p class="ec-opt-sub">Blocks T1–T3/Rem × 0.25 · T4 × 0.40, plus paper showing / verification coordination.</p>
     </a>
     <a class="ec-opt-card ec-opt-sub-card ec-sub-qp" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=qp_setting">
-        <span class="ec-opt-pill">{{ bd.qp_setting|creditformat }}</span>
+        <span class="ec-opt-pill">{{ bd.qp_setting|creditformat }} cr</span>
+        <span class="ec-opt-icon"><i class="fas fa-file-alt"></i></span>
         <p class="ec-opt-title">QP Setting</p>
-        <p class="ec-opt-sub">Question paper setting credit for T1–T3, T4 SEE and Remedial (enter calculated credit as per LJU paper-setting table).</p>
+        <p class="ec-opt-sub">Question paper setting credit for T1–T3, T4 SEE and Remedial.</p>
     </a>
-    <a class="ec-opt-card ec-opt-sub-card ec-sub-qp" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=qp_solution">
-        <span class="ec-opt-pill">{{ bd.qp_solution|creditformat }}</span>
+    <a class="ec-opt-card ec-opt-sub-card ec-sub-sol" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=qp_solution">
+        <span class="ec-opt-pill">{{ bd.qp_solution|creditformat }} cr</span>
+        <span class="ec-opt-icon"><i class="fas fa-lightbulb"></i></span>
         <p class="ec-opt-title">QP Solution</p>
-        <p class="ec-opt-sub">Question paper solution credit: typically 1 per solution (T1–T3), 1.5 (T4 SEE), 3 (Remedial) — enter the final credit.</p>
+        <p class="ec-opt-sub">Solution credit (e.g. 1 / 1.5 / 3 by phase) — enter the final credit.</p>
     </a>
     <a class="ec-opt-card ec-opt-sub-card ec-sub-eval" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=evaluation">
-        <span class="ec-opt-pill">{{ bd.evaluation|creditformat }}</span>
+        <span class="ec-opt-pill">{{ bd.evaluation|creditformat }} cr</span>
+        <span class="ec-opt-icon"><i class="fas fa-check-double"></i></span>
         <p class="ec-opt-title">Evaluation</p>
-        <p class="ec-opt-sub">Answerbook evaluation credit for T1–T3, T4 SEE and Remedial (use Test Eval Credit sheet / marks-band rates, then enter credit).</p>
+        <p class="ec-opt-sub">Answerbook evaluation credit for T1–T3, T4 SEE and Remedial.</p>
     </a>
     <a class="ec-opt-card ec-opt-sub-card ec-sub-show" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=showing">
-        <span class="ec-opt-pill">{{ bd.showing|creditformat }}</span>
+        <span class="ec-opt-pill">{{ bd.showing|creditformat }} cr</span>
+        <span class="ec-opt-icon"><i class="fas fa-eye"></i></span>
         <p class="ec-opt-title">Paper showing</p>
-        <p class="ec-opt-sub">Showing answerbooks to students. Typical rule: 0.75 credit per subject per batch (or 0.375 per test per division A+B).</p>
+        <p class="ec-opt-sub">Showing answerbooks — typically 0.75 credit per subject per batch.</p>
     </a>
     <a class="ec-opt-card ec-opt-sub-card ec-sub-ver" href="?date={{ selected_date|date:'Y-m-d' }}&section=theory&sub=verified">
-        <span class="ec-opt-pill">{{ bd.verified|creditformat }}</span>
+        <span class="ec-opt-pill">{{ bd.verified|creditformat }} cr</span>
+        <span class="ec-opt-icon"><i class="fas fa-clipboard-check"></i></span>
         <p class="ec-opt-title">Verified paper</p>
-        <p class="ec-opt-sub">No. of papers verified. Credit = T1–T3 count ÷ 100 · T4 count × 1.5 ÷ 100.</p>
+        <p class="ec-opt-sub">Credit = T1–T3 count ÷ 100 · T4 count × 1.5 ÷ 100.</p>
     </a>
 </div>
 
@@ -164,7 +173,7 @@
     <input type="hidden" name="section" value="{{ section }}">
     {% if sub %}<input type="hidden" name="sub" value="{{ sub }}">{% endif %}
 
-    <div class="ec-card {% if section == 'theory' %}sec-theory{% else %}sec-practical{% endif %}">
+    <div class="ec-card {% if section == 'practical' %}sec-practical{% elif sub == 'coordination' %}sec-parents{% elif sub == 'qp_setting' or sub == 'qp_solution' %}sec-parents{% elif sub == 'evaluation' %}sec-aoa{% elif sub == 'showing' %}sec-ewh{% elif sub == 'verified' %}sec-practical{% else %}sec-theory{% endif %}">
         <div class="ec-head">
             <span>
                 {% if section == 'theory' and sub == 'supervision' %}<i class="fas fa-chalkboard-teacher me-2"></i>Supervision
