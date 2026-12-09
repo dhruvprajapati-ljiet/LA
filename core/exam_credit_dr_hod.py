@@ -1,10 +1,49 @@
 """Resolve departmental HOD faculty for Exam Credit DR attribution."""
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_HALF_UP
 from types import SimpleNamespace
 
+from core.credit_display import CREDIT_QUANT as Q
 from core.exam_credit_dr_faculty import dedupe_faculties_by_short_name, faculty_merge_key
 from core.models import ExamCreditDrPeriod, Faculty
+
+
+def entry_attributed_hod_ids(entry, default_hod_id: int | None = None) -> list[int]:
+    """Ordered unique HOD faculty PKs for this entry (multi-select, then FK, then default)."""
+    raw = getattr(entry, 'attributed_hod_ids', None) or []
+    ids: list[int] = []
+    seen: set[int] = set()
+    if isinstance(raw, (list, tuple)):
+        for x in raw:
+            try:
+                i = int(x)
+            except (TypeError, ValueError):
+                continue
+            if i and i not in seen:
+                seen.add(i)
+                ids.append(i)
+    if not ids:
+        fk = getattr(entry, 'attributed_hod_id', None)
+        if fk:
+            ids = [int(fk)]
+            seen.add(int(fk))
+    if not ids and default_hod_id:
+        ids = [int(default_hod_id)]
+    return ids
+
+
+def split_credit_among(total: Decimal, n: int) -> list[Decimal]:
+    """Split ``total`` into ``n`` equal shares (last share absorbs rounding remainder)."""
+    zero = Decimal('0')
+    if n <= 0 or total <= zero:
+        return []
+    if n == 1:
+        return [total.quantize(Q, rounding=ROUND_HALF_UP)]
+    share = (total / Decimal(n)).quantize(Q, rounding=ROUND_HALF_UP)
+    parts = [share] * n
+    parts[-1] = (total - sum(parts[:-1])).quantize(Q, rounding=ROUND_HALF_UP)
+    return parts
 
 
 def exam_credit_dr_assigned_hod(dept, period: ExamCreditDrPeriod | None = None) -> Faculty | None:
@@ -134,59 +173,69 @@ def build_hod_attribution_for_date(
     default_hod_id = default_hod_faculty_id(dept, period)
     active_ids = _active_semester_department_ids()
 
+    def _credit_sources_for_entry(e, *, fallback_default: int | None, dept_name: str, dept_id):
+        minus = hod_attributed_minus(values_from_entry(e))
+        if minus <= zero:
+            return
+        hod_ids = entry_attributed_hod_ids(e, default_hod_id=fallback_default)
+        if not hod_ids:
+            return
+        shares = split_credit_among(minus, len(hod_ids))
+        fac = e.faculty
+        reason = _attribution_reason_text(e)
+        n = len(hod_ids)
+        for hod_id, share in zip(hod_ids, shares):
+            if share <= zero:
+                continue
+            totals[hod_id] = totals.get(hod_id, zero) + share
+            share_reason = reason
+            if n > 1:
+                minus_txt = str(minus.quantize(Q, rounding=ROUND_HALF_UP))
+                share_reason = (
+                    f'{reason} · shared {minus_txt} ÷ {n} HODs'
+                    if reason
+                    else f'Shared faculty minus {minus_txt} ÷ {n} HODs'
+                )
+            sources.setdefault(hod_id, []).append(
+                {
+                    'minus': share,
+                    'total_minus': minus,
+                    'hod_share_count': n,
+                    'reason': share_reason,
+                    'faculty_short': (fac.short_name if fac else '') or '',
+                    'faculty_name': (fac.full_name if fac else '') or '',
+                    'department_name': dept_name,
+                    'department_id': dept_id,
+                }
+            )
+
     same_qs = (
         ExamCreditDrEntry.objects.filter(department=dept, report_date=report_date)
         .select_related('faculty', 'department', 'attributed_hod')
     )
     for e in same_qs:
-        minus = hod_attributed_minus(values_from_entry(e))
-        if minus <= zero:
-            continue
-        hod_id = e.attributed_hod_id or default_hod_id
-        if not hod_id:
-            continue
-        totals[hod_id] = totals.get(hod_id, zero) + minus
-        fac = e.faculty
-        sources.setdefault(hod_id, []).append(
-            {
-                'minus': minus,
-                'reason': _attribution_reason_text(e),
-                'faculty_short': (fac.short_name if fac else '') or '',
-                'faculty_name': (fac.full_name if fac else '') or '',
-                'department_name': dept.name,
-                'department_id': dept.pk,
-            }
+        _credit_sources_for_entry(
+            e, fallback_default=default_hod_id, dept_name=dept.name, dept_id=dept.pk
         )
 
+    # Cross-dept: rows that explicitly attribute to HODs (FK or multi-ids JSON).
     cross_qs = (
-        ExamCreditDrEntry.objects.filter(
-            report_date=report_date,
-            attributed_hod_id__isnull=False,
-        )
+        ExamCreditDrEntry.objects.filter(report_date=report_date)
         .exclude(department=dept)
         .select_related('faculty', 'department', 'attributed_hod')
     )
     if active_ids:
         cross_qs = cross_qs.filter(department_id__in=active_ids)
     for e in cross_qs:
-        minus = hod_attributed_minus(values_from_entry(e))
-        if minus <= zero:
+        # Only rows that named at least one HOD (do not invent default of other depts).
+        if not entry_attributed_hod_ids(e, default_hod_id=None):
             continue
-        hod_id = e.attributed_hod_id
-        if not hod_id:
-            continue
-        totals[hod_id] = totals.get(hod_id, zero) + minus
-        fac = e.faculty
         src_dept = e.department
-        sources.setdefault(hod_id, []).append(
-            {
-                'minus': minus,
-                'reason': _attribution_reason_text(e),
-                'faculty_short': (fac.short_name if fac else '') or '',
-                'faculty_name': (fac.full_name if fac else '') or '',
-                'department_name': src_dept.name if src_dept else '',
-                'department_id': src_dept.pk if src_dept else None,
-            }
+        _credit_sources_for_entry(
+            e,
+            fallback_default=None,
+            dept_name=src_dept.name if src_dept else '',
+            dept_id=src_dept.pk if src_dept else None,
         )
 
     return totals, sources
@@ -220,29 +269,32 @@ def build_hod_attribution_for_faculty_range(
     qs = ExamCreditDrEntry.objects.filter(
         report_date__gte=start,
         report_date__lte=end,
-        attributed_hod_id__in=twin_ids,
     )
     if active_ids:
         qs = qs.filter(department_id__in=active_ids)
 
+    home_default_id = None
     if home_dept is not None:
         period = ExamCreditDrPeriod.objects.filter(department=home_dept).first()
-        default_id = default_hod_faculty_id(home_dept, period)
-        if default_id and default_id in twin_ids:
-            for e in ExamCreditDrEntry.objects.filter(
-                department=home_dept,
-                report_date__gte=start,
-                report_date__lte=end,
-                attributed_hod_id__isnull=True,
-            ):
-                minus = hod_attributed_minus(values_from_entry(e))
-                if minus <= zero:
-                    continue
-                result[e.report_date] = result.get(e.report_date, zero) + minus
+        home_default_id = default_hod_faculty_id(home_dept, period)
 
     for e in qs:
         minus = hod_attributed_minus(values_from_entry(e))
         if minus <= zero:
             continue
-        result[e.report_date] = result.get(e.report_date, zero) + minus
+        default_for_row = home_default_id if (
+            home_dept is not None and e.department_id == getattr(home_dept, 'pk', None)
+        ) else None
+        hod_ids = entry_attributed_hod_ids(e, default_hod_id=default_for_row)
+        if not hod_ids:
+            continue
+        matched = [hid for hid in hod_ids if hid in twin_ids]
+        if not matched:
+            continue
+        shares = split_credit_among(minus, len(hod_ids))
+        share_by_id = dict(zip(hod_ids, shares))
+        for hid in matched:
+            share = share_by_id.get(hid, zero) or zero
+            if share > zero:
+                result[e.report_date] = result.get(e.report_date, zero) + share
     return result

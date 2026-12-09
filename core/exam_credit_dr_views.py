@@ -678,17 +678,33 @@ def _apply_hod_post(entry, post, user, period: ExamCreditDrPeriod | None = None,
         or (entry.hod_leave_taken or '').strip()
         or entry.hod_leave_credit
     )
-    raw_hod = (post.get('attributed_hod_id') or '').strip()
     allowed_ids = attributed_hod_allowed_ids(scope or {})
-    attributed = None
-    if raw_hod.isdigit():
-        fid = int(raw_hod)
-        if fid in allowed_ids:
-            attributed = Faculty.objects.filter(pk=fid).first()
-    if attributed:
-        entry.attributed_hod = attributed
+    # Multi-select: attributed_hod_ids[]; keep single attributed_hod_id as fallback.
+    raw_list = []
+    if hasattr(post, 'getlist'):
+        raw_list = list(post.getlist('attributed_hod_ids') or [])
+    if not raw_list:
+        single = (post.get('attributed_hod_id') or '').strip()
+        if single:
+            raw_list = [single]
+    selected_ids: list[int] = []
+    seen: set[int] = set()
+    for raw in raw_list:
+        raw = (raw or '').strip()
+        if not raw.isdigit():
+            continue
+        fid = int(raw)
+        if fid in allowed_ids and fid not in seen:
+            seen.add(fid)
+            selected_ids.append(fid)
+    default = default_hod_faculty(entry.department, period)
+    if not selected_ids and default:
+        selected_ids = [default.pk]
+    entry.attributed_hod_ids = selected_ids
+    if selected_ids:
+        entry.attributed_hod = Faculty.objects.filter(pk=selected_ids[0]).first()
     else:
-        entry.attributed_hod = default_hod_faculty(entry.department, period)
+        entry.attributed_hod = default
     entry.hod_updated_by = user
     entry.hod_updated_at = timezone.now()
 
@@ -997,8 +1013,30 @@ def _detail_sections_for_row(
                 hod_rows.append(
                     ('Other HOD plus', note, hod_field_credit('hod_other_plus', get('hod_other_plus', 0)))
                 )
-        if e.attributed_hod_id:
-            hod_rows.append(('Attributed to HOD', e.attributed_hod.short_name, ''))
+        from core.exam_credit_dr_hod import entry_attributed_hod_ids
+
+        attr_ids = entry_attributed_hod_ids(e)
+        if attr_ids:
+            from core.models import Faculty as _Fac
+
+            labels = []
+            by_id = {
+                f.pk: f
+                for f in _Fac.objects.filter(pk__in=attr_ids).only('pk', 'short_name', 'full_name')
+            }
+            for hid in attr_ids:
+                f = by_id.get(hid)
+                if f:
+                    labels.append((f.short_name or f.full_name or str(hid)).strip())
+                else:
+                    labels.append(str(hid))
+            hod_rows.append(
+                (
+                    'Attributed to HOD' + ('s' if len(labels) > 1 else ''),
+                    ', '.join(labels),
+                    '',
+                )
+            )
         add_section('HOD section', bd.get('hod_credit'), hod_rows, 'hod')
 
     if hod_attributed_plus and hod_attributed_plus > 0:
@@ -1468,6 +1506,13 @@ def hod_exam_credit_dr_hod_section(request):
 
         normalize_hod_credits_on_entry(entry)
     bd = breakdown_from_values(values_from_entry(entry) if entry else {})
+    from core.exam_credit_dr_hod import entry_attributed_hod_ids
+
+    display_entry = entry or ExamCreditDrEntry()
+    selected_attr_ids = entry_attributed_hod_ids(
+        display_entry,
+        default_hod_id=default_hod.pk if default_hod else None,
+    )
     return render(
         request,
         'core/exam_credit_dr/hod_section.html',
@@ -1476,10 +1521,11 @@ def hod_exam_credit_dr_hod_section(request):
             'period': period,
             'faculty': fac,
             'selected_date': selected,
-            'entry': entry or ExamCreditDrEntry(),
+            'entry': display_entry,
             'bd': bd,
             'hod_choices': hod_choices,
             'default_hod': default_hod,
+            'selected_attributed_hod_ids': selected_attr_ids,
             'scope': scope,
             'scope_qs': _scope_query_suffix(scope),
         },

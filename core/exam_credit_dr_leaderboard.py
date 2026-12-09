@@ -206,26 +206,33 @@ def build_exam_credit_dr_leaderboard(*, departments: list, faculties_raw: list) 
         .order_by('report_date')
     )
 
-    # Attribution: minus on a row → plus on attributed HOD (by short_name merge key)
+    # Attribution: faculty minus → equal plus shares on selected HOD(s)
+    from core.exam_credit_dr_hod import entry_attributed_hod_ids, split_credit_among
+
     attr_by_key: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for e in entries:
         vals = values_from_entry(e)
         minus = hod_attributed_minus(vals)
         if minus <= ZERO:
             continue
-        hid = e.attributed_hod_id or hod_by_dept.get(e.department_id)
-        if not hid:
+        hod_ids = entry_attributed_hod_ids(
+            e, default_hod_id=hod_by_dept.get(e.department_id)
+        )
+        if not hod_ids:
             continue
-        key = pk_to_key.get(hid)
-        if key is None:
-            # HOD may be outside listing — resolve by short_name
-            hod = e.attributed_hod
-            if hod is None and hid:
-                hod = Faculty.objects.filter(pk=hid).only('pk', 'short_name').first()
-            if hod:
-                key = faculty_merge_key(hod)
-        if key and key in buckets:
-            attr_by_key[key] += minus
+        shares = split_credit_among(minus, len(hod_ids))
+        for hid, share in zip(hod_ids, shares):
+            if share <= ZERO:
+                continue
+            key = pk_to_key.get(hid)
+            if key is None:
+                hod = e.attributed_hod if e.attributed_hod_id == hid else None
+                if hod is None:
+                    hod = Faculty.objects.filter(pk=hid).only('pk', 'short_name').first()
+                if hod:
+                    key = faculty_merge_key(hod)
+            if key and key in buckets:
+                attr_by_key[key] += share
 
     entry_count = 0
     seen_day: set[tuple[str, object]] = set()

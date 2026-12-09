@@ -3034,7 +3034,15 @@ class ExamCreditDrEntry(models.Model):
         null=True,
         blank=True,
         related_name='exam_credit_dr_attributed_entries',
-        help_text='HOD name credited with minus adjustments for this faculty row.',
+        help_text='Primary attributed HOD (first of multi-select). Kept for compatibility.',
+    )
+    attributed_hod_ids = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=(
+            'Faculty PKs of HODs who share the faculty HOD-section minus equally as plus. '
+            'Empty → fall back to attributed_hod / department default HOD.'
+        ),
     )
     hod_updated_at = models.DateTimeField(null=True, blank=True)
     hod_updated_by = models.ForeignKey(

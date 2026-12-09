@@ -15,7 +15,7 @@
 </div>
 
 {% if default_hod %}
-<div class="alert alert-info py-2 small">Department HOD: <strong>{{ default_hod.short_name }}</strong> — {{ default_hod.full_name }} — minus credits become plus on the attributed HOD.</div>
+<div class="alert alert-info py-2 small">Department HOD: <strong>{{ default_hod.short_name }}</strong> — {{ default_hod.full_name }}. Faculty keeps the full minus; select one or more Attributed HODs to share that minus equally as plus (e.g. −4 with 4 HODs → +1 each).</div>
 {% else %}
 <div class="alert alert-warning py-2 small">No department HOD set. Open Exam Credit DR management and assign one.</div>
 {% endif %}
@@ -103,18 +103,18 @@
                 <label class="form-label ec">Argument credit (minus)</label>
                 <input type="number" step="any" name="hod_argument_credit" class="form-control" value="{{ entry.hod_argument_credit|default:0 }}" placeholder="-2">
             </div>
-            <div class="col-md-4">
-                <label class="form-label ec">Attributed HOD</label>
-                <select name="attributed_hod_id" class="form-select">
-                    <option value="" {% if not entry.attributed_hod_id %}selected{% endif %}>— Default: {{ department.name }}{% if default_hod %} — {{ default_hod.short_name }}{% else %} — HOD not assigned{% endif %} —</option>
+            <div class="col-md-8">
+                <label class="form-label ec">Attributed HOD(s)</label>
+                <select name="attributed_hod_ids" class="form-select" multiple size="6" aria-describedby="attrHodHelp">
                     {% for h in hod_choices %}
                     {% if h.assigned %}
-                    <option value="{{ h.pk }}" {% if entry.attributed_hod_id == h.pk %}selected{% endif %}>{{ h.label }}</option>
+                    <option value="{{ h.pk }}" {% if h.pk in selected_attributed_hod_ids %}selected{% endif %}>{{ h.label }}</option>
                     {% else %}
                     <option value="" disabled>{{ h.label }}</option>
                     {% endif %}
                     {% endfor %}
                 </select>
+                <div id="attrHodHelp" class="form-text">Hold Ctrl (Windows) or Cmd (Mac) to select multiple. Minus total is split equally as plus among selected HODs; faculty still shows the full minus with the same descriptions.</div>
             </div>
             <div class="col-md-4">
                 <label class="form-label ec">Other HOD note</label>

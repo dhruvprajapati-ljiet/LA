@@ -339,14 +339,33 @@ def _txt(e, name):
 def _attributed_hod_label(entry) -> str:
     if entry is None:
         return ''
-    hod = getattr(entry, 'attributed_hod', None)
-    if hod is None:
-        return ''
-    sn = (getattr(hod, 'short_name', None) or '').strip()
-    nm = (getattr(hod, 'full_name', None) or '').strip()
-    if sn and nm:
-        return f'{sn} — {nm}'
-    return sn or nm
+    from core.exam_credit_dr_hod import entry_attributed_hod_ids
+    from core.models import Faculty
+
+    ids = entry_attributed_hod_ids(entry)
+    if not ids:
+        hod = getattr(entry, 'attributed_hod', None)
+        if hod is None:
+            return ''
+        sn = (getattr(hod, 'short_name', None) or '').strip()
+        nm = (getattr(hod, 'full_name', None) or '').strip()
+        if sn and nm:
+            return f'{sn} — {nm}'
+        return sn or nm
+    by_id = {
+        f.pk: f
+        for f in Faculty.objects.filter(pk__in=ids).only('pk', 'short_name', 'full_name')
+    }
+    parts = []
+    for hid in ids:
+        hod = by_id.get(hid)
+        if not hod:
+            parts.append(str(hid))
+            continue
+        sn = (hod.short_name or '').strip()
+        nm = (hod.full_name or '').strip()
+        parts.append(f'{sn} — {nm}' if sn and nm else (sn or nm or str(hid)))
+    return '; '.join(parts)
 
 
 def _row_values(sr: int, fac, entry, bd, attr_plus: Decimal = Decimal('0')):
