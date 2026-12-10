@@ -45,12 +45,15 @@ from core.nt_dr_faculty import (
 )
 from core.nt_dr_hod import (
     active_semester_attributed_hod_choices,
+    assigned_hod_merge_keys_for_departments,
     attributed_hod_allowed_ids,
     build_hod_attribution_for_date,
     build_hod_attribution_for_faculty_range,
     default_hod_faculty,
     default_hod_faculty_id,
     department_hod_faculty_choices,
+    faculty_is_assigned_hod,
+    sort_faculties_hods_first,
 )
 
 IST = zoneinfo.ZoneInfo('Asia/Kolkata')
@@ -401,8 +404,10 @@ def _dept_faculties(dept):
 
 
 def _dept_faculty_list(dept) -> list:
-    """Department faculty for NT DR UI/exports — one row per short_name."""
-    return dedupe_faculties_by_short_name(list(_dept_faculties(dept)))
+    """Department faculty for NT DR UI/exports — one row per short_name (HODs first)."""
+    faculties = dedupe_faculties_by_short_name(list(_dept_faculties(dept)))
+    hod_keys = assigned_hod_merge_keys_for_departments([getattr(dept, 'pk', None)])
+    return sort_faculties_hods_first(faculties, hod_keys)
 
 
 def _nt_dr_combined_faculty_groups(departments) -> list[dict]:
@@ -451,9 +456,13 @@ def _nt_dr_combined_faculty_groups(departments) -> list[dict]:
         g.pop('_sem_seen', None)
         g['rep'] = pick_faculty_rep(g['faculties'])
         out.append(g)
+    hod_keys = assigned_hod_merge_keys_for_departments(
+        [getattr(d, 'pk', None) for d in (departments or [])]
+    )
     return sorted(
         out,
         key=lambda g: (
+            0 if faculty_is_assigned_hod(g['rep'], hod_keys) else 1,
             (g['rep'].short_name or '').upper(),
             (g['rep'].full_name or '').lower(),
             g['key'],
@@ -1235,6 +1244,8 @@ def _details_page(request, dept, *, template: str, is_hod: bool, scope: dict | N
     faculties_raw = list(_dept_faculties(dept))
     faculties = dedupe_faculties_by_short_name(faculties_raw)
     ids_by_sn = faculty_ids_by_short_name(faculties_raw)
+    hod_keys = assigned_hod_merge_keys_for_departments([getattr(dept, 'pk', None)])
+    faculties = sort_faculties_hods_first(faculties, hod_keys)
     entries = {}
     if selected:
         entries = {
@@ -1262,6 +1273,7 @@ def _details_page(request, dept, *, template: str, is_hod: bool, scope: dict | N
                 'faculty': f,
                 'entry': e,
                 'bd': bd,
+                'is_assigned_hod': faculty_is_assigned_hod(f, hod_keys),
                 'detail_sections': _detail_sections_for_row(
                     e,
                     bd,

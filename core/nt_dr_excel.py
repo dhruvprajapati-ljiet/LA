@@ -553,6 +553,7 @@ def _write_daily_sheet(
     attr_map: dict | None = None,
     faculty_display_names: dict | None = None,
     faculty_scope_meta: dict | None = None,
+    hod_keys: set[str] | None = None,
 ):
     with_scope = bool(faculty_scope_meta)
     ncols, headers, subs, widths, sub_fill, left_cols, credit_cols, sum_cols, id_end = _sheet_layout(
@@ -625,7 +626,10 @@ def _write_daily_sheet(
         final_total = own_total + attributed_plus
         fill = FILLS['alt'] if i % 2 == 0 else FILLS['white']
         doj = fac.date_of_joining.strftime('%d-%m-%Y') if fac.date_of_joining else ''
-        display_name = (faculty_display_names or {}).get(fac.pk) or fac.full_name
+        from core.nt_dr_hod import tag_display_name_if_hod
+
+        raw_name = (faculty_display_names or {}).get(fac.pk) or getattr(fac, 'full_name', '') or ''
+        display_name = tag_display_name_if_hod(raw_name, fac, hod_keys)
         vals = {
             1: i,
             2: display_name,
@@ -781,6 +785,7 @@ def _write_compile_sheet(
     sheet_title: str | None = None,
     banner_title: str | None = None,
     banner_subtitle: str | None = None,
+    hod_keys: set[str] | None = None,
 ):
     """
     Compile sheet: same column structure as daily sheets,
@@ -914,7 +919,10 @@ def _write_compile_sheet(
         own_total = bd['total']
         final_week = own_total + week_attr
 
-        display_name = (faculty_display_names or {}).get(fac.pk) or fac.full_name
+        from core.nt_dr_hod import tag_display_name_if_hod
+
+        raw_name = (faculty_display_names or {}).get(fac.pk) or getattr(fac, 'full_name', '') or ''
+        display_name = tag_display_name_if_hod(raw_name, fac, hod_keys)
         vals = {
             1: i,
             2: display_name,
@@ -1152,6 +1160,13 @@ def build_nt_dr_combined_workbook(
             if merged:
                 entries_map[(rep.pk, d)] = merged
 
+    from core.nt_dr_hod import assigned_hod_merge_keys_for_departments, sort_faculties_hods_first
+
+    hod_keys = assigned_hod_merge_keys_for_departments(
+        [getattr(d, 'pk', None) for d in (departments or [])]
+    )
+    rep_faculties = sort_faculties_hods_first(rep_faculties, hod_keys)
+
     wb = Workbook()
     _write_rules_sheet(wb)
     for d in days:
@@ -1174,6 +1189,7 @@ def build_nt_dr_combined_workbook(
             attr_map=day_attr,
             faculty_display_names=display_names,
             faculty_scope_meta=scope_meta,
+            hod_keys=hod_keys,
         )
     if week is not None:
         _write_compile_sheet(
@@ -1186,6 +1202,7 @@ def build_nt_dr_combined_workbook(
             attr_map_by_date=attr_map_by_date,
             faculty_display_names=display_names,
             faculty_scope_meta=scope_meta,
+            hod_keys=hod_keys,
         )
     return wb
 
@@ -1261,10 +1278,16 @@ def build_nt_dr_compiled_range_workbook(
                 }
             )
 
+    from core.nt_dr_hod import assigned_hod_merge_keys_for_departments, faculty_is_assigned_hod
+
+    hod_keys = assigned_hod_merge_keys_for_departments(
+        [getattr(d, 'pk', None) for d in (departments or [])]
+    )
     hier_rows.sort(
         key=lambda r: (
             (r.get('semester_label') or '').upper(),
             (r.get('dept_name') or '').upper(),
+            0 if faculty_is_assigned_hod(r['rep'], hod_keys) else 1,
             (r['rep'].short_name or '').upper(),
             (r['rep'].full_name or '').lower(),
             r['row_pk'],
@@ -1361,6 +1384,7 @@ def build_nt_dr_compiled_range_workbook(
             attr_map=day_attr,
             faculty_display_names=display_names,
             faculty_scope_meta=faculty_scope_meta,
+            hod_keys=hod_keys,
         )
     _write_compile_sheet(
         wb,
@@ -1372,6 +1396,7 @@ def build_nt_dr_compiled_range_workbook(
         attr_map_by_date=attr_map_by_date,
         faculty_display_names=display_names,
         faculty_scope_meta=faculty_scope_meta,
+        hod_keys=hod_keys,
     )
     return wb
 
@@ -1430,11 +1455,25 @@ def build_nt_dr_workbook(
                 for fac_id, plus in day_map.items():
                     attr_map_by_date[(fac_id, d)] = plus
 
+    from core.nt_dr_hod import assigned_hod_merge_keys_for_departments, sort_faculties_hods_first
+
+    hod_keys = assigned_hod_merge_keys_for_departments([getattr(dept, 'pk', None)])
+    faculties = sort_faculties_hods_first(list(faculties or []), hod_keys)
+
     wb = Workbook()
     _write_rules_sheet(wb)
     for d in days:
         day_attr = {fac_id: plus for (fac_id, day), plus in attr_map_by_date.items() if day == d}
-        _write_daily_sheet(wb, dept, d, faculties, entries_by_date_fid.get(d, {}), inst, attr_map=day_attr)
+        _write_daily_sheet(
+            wb,
+            dept,
+            d,
+            faculties,
+            entries_by_date_fid.get(d, {}),
+            inst,
+            attr_map=day_attr,
+            hod_keys=hod_keys,
+        )
     if week is not None:
         _write_compile_sheet(
             wb,
@@ -1447,6 +1486,7 @@ def build_nt_dr_workbook(
             sheet_title=compile_sheet_title,
             banner_title=compile_banner_title,
             banner_subtitle=compile_banner_subtitle,
+            hod_keys=hod_keys,
         )
     return wb
 
@@ -1561,6 +1601,12 @@ def build_nt_dr_multi_week_combined_workbook(
         dept_name = e.department.name if getattr(e, 'department', None) else ''
         entries_by_key_date.setdefault((key, e.report_date), []).append((e, dept_name))
 
+    from core.nt_dr_hod import assigned_hod_merge_keys_for_departments, sort_faculties_hods_first
+
+    hod_keys = assigned_hod_merge_keys_for_departments(
+        [getattr(d, 'pk', None) for d in (departments or [])]
+    )
+
     display_names: dict[int, str] = {}
     faculty_scope_meta: dict[int, tuple[str, str]] = {}
     rep_faculties = []
@@ -1575,6 +1621,7 @@ def build_nt_dr_multi_week_combined_workbook(
             ', '.join(g.get('semester_labels') or []),
             ', '.join(g.get('dept_names') or []),
         )
+    rep_faculties = sort_faculties_hods_first(rep_faculties, hod_keys)
 
     attr_map_by_date: dict[tuple[int, date], Decimal] = {}
     try:
@@ -1649,6 +1696,7 @@ def build_nt_dr_multi_week_combined_workbook(
                 attr_map=day_attr,
                 faculty_display_names=display_names,
                 faculty_scope_meta=faculty_scope_meta,
+                hod_keys=hod_keys,
             )
 
         wk_sheet = f'WK{week_no} {mon}-{sat}'[:31]
@@ -1677,6 +1725,7 @@ def build_nt_dr_multi_week_combined_workbook(
                 f'{", ".join(d.strftime("%d %b %a") for d in w["days"])}  ·  '
                 f'Faculty in multiple departments appear once (credits combined)'
             ),
+            hod_keys=hod_keys,
         )
 
     grand = {
@@ -1707,6 +1756,7 @@ def build_nt_dr_multi_week_combined_workbook(
             f'{all_days[0].strftime("%d %b %Y")} – {all_days[-1].strftime("%d %b %Y")}  ·  '
             f'Same faculty once across departments'
         ),
+        hod_keys=hod_keys,
     )
     return wb
 
@@ -1776,6 +1826,11 @@ def build_nt_dr_multi_week_workbook(dept, faculties, entries, weeks: list[dict])
             for fac_id, plus in day_map.items():
                 attr_map_by_date[(fac_id, d)] = plus
 
+    from core.nt_dr_hod import assigned_hod_merge_keys_for_departments, sort_faculties_hods_first
+
+    hod_keys = assigned_hod_merge_keys_for_departments([getattr(dept, 'pk', None)])
+    faculties = sort_faculties_hods_first(list(faculties or []), hod_keys)
+
     wb = Workbook()
     _write_rules_sheet(wb)
 
@@ -1787,7 +1842,14 @@ def build_nt_dr_multi_week_workbook(dept, faculties, entries, weeks: list[dict])
         for d in w['days']:
             day_attr = {fac_id: plus for (fac_id, day), plus in attr_map_by_date.items() if day == d}
             _write_daily_sheet(
-                wb, dept, d, faculties, entries_by_date_fid.get(d, {}), inst, attr_map=day_attr
+                wb,
+                dept,
+                d,
+                faculties,
+                entries_by_date_fid.get(d, {}),
+                inst,
+                attr_map=day_attr,
+                hod_keys=hod_keys,
             )
 
         wk_sheet = f'WK{week_no} {mon}-{sat}'[:31]
@@ -1813,6 +1875,7 @@ def build_nt_dr_multi_week_workbook(dept, faculties, entries, weeks: list[dict])
                 f'All dates in Week {week_no}: '
                 f'{", ".join(d.strftime("%d %b %a") for d in w["days"])}'
             ),
+            hod_keys=hod_keys,
         )
 
     grand = {
@@ -1840,6 +1903,7 @@ def build_nt_dr_multi_week_workbook(dept, faculties, entries, weeks: list[dict])
             f'Combined totals for all selected weeks  ·  {len(all_days)} day(s)  ·  '
             f'{all_days[0].strftime("%d %b %Y")} – {all_days[-1].strftime("%d %b %Y")}'
         ),
+        hod_keys=hod_keys,
     )
     return wb
 

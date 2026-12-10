@@ -18,7 +18,13 @@
                     {% endfor %}
                 </select>
             </div>
-            {% if assigned_hod %}
+            {% if semester_wide and scope_label %}
+            <div class="col-md-8">
+                <div class="alert alert-info mb-0 py-2">
+                    <i class="fas fa-layer-group me-1"></i>Showing faculty from <strong>all departments</strong> under <strong>{{ scope_label }}</strong>.
+                </div>
+            </div>
+            {% elif assigned_hod %}
             <div class="col-md-8">
                 <div class="alert alert-info mb-0 py-2">
                     <i class="fas fa-user-tie me-1"></i>Department HOD: <strong>{{ assigned_hod.short_name }}</strong> — {{ assigned_hod.full_name }} — minus credits are attributed to this name.
@@ -41,7 +47,7 @@
     <button type="button" class="ec-fac-summary ec-toggle-btn" data-detail-id="ec-detail-{{ forloop.counter }}" aria-expanded="false">
         <span class="ec-fac-sr">{{ forloop.counter }}</span>
         <span class="ec-fac-who">
-            <span class="ec-fac-name"><span class="ec-ini">{{ row.faculty.short_name }}</span> — {{ row.faculty.full_name }}</span>
+            <span class="ec-fac-name"><span class="ec-ini">{{ row.faculty.short_name }}</span> — {{ row.faculty.full_name }}{% if row.is_assigned_hod %} <span class="ec-hod-tag">(HOD)</span>{% endif %}</span>
             <span class="ec-fac-meta">
                 {% if row.hod_attributed_plus and row.hod_attributed_plus > 0 %}
                 <span class="ec-chip ec-chip-plus">HOD +{{ row.hod_attributed_plus|creditformat }}</span>

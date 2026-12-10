@@ -32,11 +32,14 @@ from core.exam_credit_dr_faculty import (
 )
 from core.exam_credit_dr_hod import (
     active_semester_attributed_hod_choices,
+    assigned_hod_merge_keys_for_departments,
     attributed_hod_allowed_ids,
     build_hod_attribution_for_date,
     build_hod_attribution_for_faculty_range,
     default_hod_faculty,
     department_hod_faculty_choices,
+    faculty_is_assigned_hod,
+    sort_faculties_hods_first,
 )
 from core.models import Department, ExamCreditDrEntry, ExamCreditDrPeriod, InstituteSemester
 
@@ -1232,6 +1235,31 @@ def faculty_exam_credit_dr_entry(request):
     )
 
 
+def _faculty_semester_scope(dept) -> dict:
+    """Faculty Department table: all departments under the working division's semester."""
+    from core.semester_scope import departments_for_institute_semester
+
+    sem = getattr(dept, 'institute_semester', None)
+    departments = list(departments_for_institute_semester(sem)) if sem else [dept]
+    if not departments:
+        departments = [dept]
+    return {
+        'kind': 'faculty_semester',
+        'departments': departments,
+        'semester_choices': [],
+        'managed_semester': sem,
+        'selected_semester_id': str(sem.pk) if sem else str(getattr(dept, 'institute_semester_id', '') or ''),
+        'selected_department_id': 'all',
+        'effective_department': dept,
+        'home_department': dept,
+        'all_departments': True,
+        'hod_semester_wide': True,
+        'show_semester_dropdown': False,
+        'show_department_dropdown': False,
+        'show_all_departments_option': False,
+    }
+
+
 @login_required
 def faculty_exam_credit_dr_department(request):
     from core.views import _faculty_portal_guard_redirect, user_can_faculty
@@ -1249,8 +1277,14 @@ def faculty_exam_credit_dr_department(request):
     if not dept:
         messages.error(request, 'No working division selected.')
         return redirect('core:faculty_dashboard')
+    # Same idea as HOD Exam Credit DR: one list for every department in this semester
+    scope = _faculty_semester_scope(dept)
     return _details_page(
-        request, dept, template='core/exam_credit_dr/faculty_department.html', is_hod=False
+        request,
+        dept,
+        template='core/exam_credit_dr/faculty_department.html',
+        is_hod=False,
+        scope=scope,
     )
 
 
@@ -1419,6 +1453,8 @@ def _details_page(request, dept, *, template: str, is_hod: bool, scope: dict | N
     faculties = dedupe_faculties_by_short_name(faculties_raw)
     ids_by_sn = faculty_ids_by_short_name(faculties_raw)
     dept_ids = _entry_department_ids(scope, dept)
+    hod_keys = assigned_hod_merge_keys_for_departments(dept_ids)
+    faculties = sort_faculties_hods_first(faculties, hod_keys)
     entries = {}
     if selected and dept_ids:
         # First pk wins when same person has rows in multiple depts that day
@@ -1456,6 +1492,7 @@ def _details_page(request, dept, *, template: str, is_hod: bool, scope: dict | N
                 'faculty': f,
                 'entry': e,
                 'bd': bd,
+                'is_assigned_hod': faculty_is_assigned_hod(f, hod_keys),
                 'detail_sections': _detail_sections_for_row(
                     e,
                     bd,
@@ -1752,6 +1789,8 @@ def hod_exam_credit_dr_excel(request):
     faculties_raw = _faculties_raw_for_scope(scope, dept)
     faculties = dedupe_faculties_by_short_name(faculties_raw)
     dept_ids = _entry_department_ids(scope, dept)
+    hod_keys = assigned_hod_merge_keys_for_departments(dept_ids)
+    faculties = sort_faculties_hods_first(faculties, hod_keys)
     entries = list(
         ExamCreditDrEntry.objects.filter(
             department_id__in=dept_ids, report_date__in=days
@@ -1762,7 +1801,13 @@ def hod_exam_credit_dr_excel(request):
     entries = _align_entries_to_faculty_reps(faculties, faculties_raw, entries)
     banner = _export_scope_label(scope, dept) if _scope_is_semester_wide(scope) else None
     wb = build_exam_credit_dr_workbook(
-        dept, faculties, entries, days, week=week_meta, scope_label=banner
+        dept,
+        faculties,
+        entries,
+        days,
+        week=week_meta,
+        scope_label=banner,
+        hod_keys=hod_keys,
     )
     return workbook_response(wb, fname)
 
@@ -1848,6 +1893,8 @@ def hod_exam_credit_dr_multi_week_excel(request):
     faculties_raw = _faculties_raw_for_scope(scope, dept)
     faculties = dedupe_faculties_by_short_name(faculties_raw)
     dept_ids = _entry_department_ids(scope, dept)
+    hod_keys = assigned_hod_merge_keys_for_departments(dept_ids)
+    faculties = sort_faculties_hods_first(faculties, hod_keys)
     entries = list(
         ExamCreditDrEntry.objects.filter(
             department_id__in=dept_ids, report_date__in=days
@@ -1858,7 +1905,7 @@ def hod_exam_credit_dr_multi_week_excel(request):
     entries = _align_entries_to_faculty_reps(faculties, faculties_raw, entries)
     banner = _export_scope_label(scope, dept) if _scope_is_semester_wide(scope) else None
     wb = build_exam_credit_dr_multi_week_workbook(
-        dept, faculties, entries, sel, scope_label=banner
+        dept, faculties, entries, sel, scope_label=banner, hod_keys=hod_keys
     )
     wks = '_'.join(f'W{w["week"]}' for w in sel[:8])
     label = _export_scope_label(scope, dept).replace(' ', '_')

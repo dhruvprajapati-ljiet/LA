@@ -41,7 +41,7 @@
     <button type="button" class="nt-fac-summary nt-toggle-btn" data-detail-id="nt-detail-{{ forloop.counter }}" aria-expanded="false">
         <span class="nt-fac-sr">{{ forloop.counter }}</span>
         <span class="nt-fac-who">
-            <span class="nt-fac-name"><span class="nt-ini">{{ row.faculty.short_name }}</span> — {{ row.faculty.full_name }}</span>
+            <span class="nt-fac-name"><span class="nt-ini">{{ row.faculty.short_name }}</span> — {{ row.faculty.full_name }}{% if row.is_assigned_hod %} <span class="nt-hod-tag">(HOD)</span>{% endif %}</span>
             <span class="nt-fac-meta">
                 {% if row.hod_attributed_plus and row.hod_attributed_plus > 0 %}
                 <span class="nt-chip nt-chip-plus">HOD +{{ row.hod_attributed_plus|creditformat }}</span>

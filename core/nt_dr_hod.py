@@ -20,6 +20,63 @@ def nt_dr_assigned_hod(dept, period: NonTeachingDrPeriod | None = None) -> Facul
     return None
 
 
+def assigned_hod_merge_keys_for_departments(dept_ids) -> set[str]:
+    """Merge keys (same as faculty_merge_key) of NT DR assigned HODs."""
+    ids = [int(x) for x in (dept_ids or []) if x]
+    if not ids:
+        return set()
+    keys: set[str] = set()
+    for sn, pk in (
+        NonTeachingDrPeriod.objects.filter(department_id__in=ids, assigned_hod_id__isnull=False)
+        .values_list('assigned_hod__short_name', 'assigned_hod_id')
+    ):
+        key = (sn or '').strip().upper()
+        keys.add(key if key else f'#{pk or 0}')
+    return keys
+
+
+def faculty_is_assigned_hod(fac, hod_keys: set[str]) -> bool:
+    if not fac or not hod_keys:
+        return False
+    key = faculty_merge_key(fac)
+    return bool(key and key in hod_keys)
+
+
+def sort_faculties_hods_first(faculties: list, hod_keys: set[str]) -> list:
+    """Assigned HODs first (stable among each group), then remaining faculty."""
+    if not faculties:
+        return []
+    if not hod_keys:
+        return list(faculties)
+    hods = [f for f in faculties if faculty_is_assigned_hod(f, hod_keys)]
+    others = [f for f in faculties if not faculty_is_assigned_hod(f, hod_keys)]
+    return hods + others
+
+
+def faculty_name_with_hod_tag(fac, hod_keys: set[str] | None = None) -> str:
+    name = (getattr(fac, 'full_name', None) or '').strip()
+    if hod_keys and faculty_is_assigned_hod(fac, hod_keys):
+        if name:
+            return f'{name} (HOD)' if '(HOD)' not in name.upper() else name
+        return '(HOD)'
+    return name
+
+
+def tag_display_name_if_hod(display_name: str, fac, hod_keys: set[str] | None = None) -> str:
+    """Append (HOD) to a display name (keeps multi-line dept suffix after the tag)."""
+    name = (display_name or '').strip()
+    if not hod_keys or not faculty_is_assigned_hod(fac, hod_keys):
+        return name or faculty_name_with_hod_tag(fac, None)
+    if '(HOD)' in name.upper():
+        return name
+    if '\n' in name:
+        first, rest = name.split('\n', 1)
+        first = first.rstrip() or (getattr(fac, 'full_name', None) or '').strip()
+        return f'{first} (HOD)\n{rest}' if first else f'(HOD)\n{rest}'
+    base = name or (getattr(fac, 'full_name', None) or '').strip()
+    return f'{base} (HOD)' if base else '(HOD)'
+
+
 def default_hod_faculty(dept, period: NonTeachingDrPeriod | None = None) -> Faculty | None:
     """Default attributed HOD = the faculty assigned in NT DR management."""
     return nt_dr_assigned_hod(dept, period)

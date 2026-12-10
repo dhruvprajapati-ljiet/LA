@@ -9,7 +9,7 @@
 <div class="ec-hero">
     <div>
         <h1>Department Exam Credit DR</h1>
-        <p>{{ department.name }} · all faculty · table view</p>
+        <p>{% if semester_wide and scope_label %}{{ scope_label }} · all departments · all faculty{% else %}{{ department.name }} · all faculty · table view{% endif %}</p>
     </div>
     <div class="d-flex flex-wrap gap-2">
         <a href="{% url 'core:faculty_exam_credit_dr_entry' %}" class="btn btn-outline-light btn-sm rounded-pill">My entry</a>

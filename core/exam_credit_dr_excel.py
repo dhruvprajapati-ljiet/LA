@@ -368,18 +368,28 @@ def _attributed_hod_label(entry) -> str:
     return '; '.join(parts)
 
 
-def _row_values(sr: int, fac, entry, bd, attr_plus: Decimal = Decimal('0')):
+def _row_values(
+    sr: int,
+    fac,
+    entry,
+    bd,
+    attr_plus: Decimal = Decimal('0'),
+    *,
+    hod_keys: set[str] | None = None,
+):
     # Same Summary logic as NT DR:
     # - as a faculty = own row total (faculty sections + own HOD net)
     # - HOD positive = credit attributed to this person as HOD from others' minus
     # - final = as a faculty + HOD positive
+    from core.exam_credit_dr_hod import faculty_name_with_hod_tag
+
     own_total = bd.get('total') or Decimal('0')
     hod_positive = attr_plus or Decimal('0')
     final_total = own_total + hod_positive
     hod_net = bd.get('hod_credit') or Decimal('0')
     return [
         sr,
-        getattr(fac, 'full_name', '') or '',
+        faculty_name_with_hod_tag(fac, hod_keys),
         getattr(fac, 'short_name', '') or '',
         _txt(entry, 'supervision_description'),
         _txt(entry, 'session'),
@@ -601,6 +611,7 @@ def _write_daily_sheet(
     attr_map: dict | None = None,
     *,
     scope_label: str | None = None,
+    hod_keys: set[str] | None = None,
 ):
     attr_map = attr_map or {}
     name = _sheet_name_for_date(d)
@@ -617,7 +628,7 @@ def _write_daily_sheet(
         entry = entries_by_fid.get(fac.pk)
         bd = breakdown_from_values(values_from_entry(entry) if entry else {})
         plus = attr_map.get(fac.pk, Decimal('0')) or Decimal('0')
-        vals = _row_values(i, fac, entry, bd, plus)
+        vals = _row_values(i, fac, entry, bd, plus, hod_keys=hod_keys)
         _write_data_row(ws, hdr + i, vals, alt=(i % 2 == 0))
     _write_total_row(ws, hdr, len(faculties))
 
@@ -635,6 +646,7 @@ def _write_compile_sheet(
     banner_title: str | None = None,
     banner_subtitle: str | None = None,
     scope_label: str | None = None,
+    hod_keys: set[str] | None = None,
 ):
     attr_map_by_date = attr_map_by_date or {}
     days = week.get('days') or []
@@ -661,7 +673,7 @@ def _write_compile_sheet(
         plus = Decimal('0')
         for d in days:
             plus += attr_map_by_date.get((fac.pk, d), Decimal('0')) or Decimal('0')
-        row_vals = _row_values(i, fac, fake, bd, plus)
+        row_vals = _row_values(i, fac, fake, bd, plus, hod_keys=hod_keys)
         _write_data_row(ws, hdr + i, row_vals, alt=(i % 2 == 0))
     week_no = week.get('week') or 0
     tot_label = 'RANGE TOTAL' if week_no == 0 else 'WEEKLY TOTAL'
@@ -676,6 +688,7 @@ def build_exam_credit_dr_workbook(
     week: dict | None = None,
     *,
     scope_label: str | None = None,
+    hod_keys: set[str] | None = None,
 ) -> Workbook:
     inst = ''
     if getattr(dept, 'institute_semester', None):
@@ -704,6 +717,11 @@ def build_exam_credit_dr_workbook(
             for fac_id, plus in day_map.items():
                 attr_map_by_date[(fac_id, d)] = plus
 
+    if hod_keys is None:
+        from core.exam_credit_dr_hod import assigned_hod_merge_keys_for_departments
+
+        hod_keys = assigned_hod_merge_keys_for_departments([getattr(dept, 'pk', None)])
+
     wb = Workbook()
     _write_rules_sheet(wb)
     for d in days:
@@ -717,6 +735,7 @@ def build_exam_credit_dr_workbook(
             inst,
             attr_map=day_attr,
             scope_label=label,
+            hod_keys=hod_keys,
         )
     if week is not None:
         _write_compile_sheet(
@@ -728,6 +747,7 @@ def build_exam_credit_dr_workbook(
             inst,
             attr_map_by_date=attr_map_by_date,
             scope_label=label,
+            hod_keys=hod_keys,
         )
     return wb
 
@@ -739,6 +759,7 @@ def build_exam_credit_dr_multi_week_workbook(
     weeks: list[dict],
     *,
     scope_label: str | None = None,
+    hod_keys: set[str] | None = None,
 ) -> Workbook:
     weeks = [w for w in (weeks or []) if w.get('days')]
     if not weeks:
@@ -784,6 +805,11 @@ def build_exam_credit_dr_multi_week_workbook(
             for fac_id, plus in day_map.items():
                 attr_map_by_date[(fac_id, d)] = plus
 
+    if hod_keys is None:
+        from core.exam_credit_dr_hod import assigned_hod_merge_keys_for_departments
+
+        hod_keys = assigned_hod_merge_keys_for_departments([getattr(dept, 'pk', None)])
+
     wb = Workbook()
     _write_rules_sheet(wb)
     used = {'IMP RULES', 'COMPILE'}
@@ -802,6 +828,7 @@ def build_exam_credit_dr_multi_week_workbook(
                 inst,
                 attr_map=day_attr,
                 scope_label=label,
+                hod_keys=hod_keys,
             )
         wk_sheet = f'WK{week_no} {mon}-{sat}'[:31]
         n = 2
@@ -820,6 +847,7 @@ def build_exam_credit_dr_multi_week_workbook(
             sheet_title=wk_sheet,
             banner_title=(f'EXAM CREDIT DR  ·  WEEK {week_no}  ·  {label}  ·  {inst}'),
             scope_label=label,
+            hod_keys=hod_keys,
         )
 
     grand = {
@@ -845,6 +873,7 @@ def build_exam_credit_dr_multi_week_workbook(
             'Descriptions + full HOD section  ·  TOTAL row at bottom'
         ),
         scope_label=label,
+        hod_keys=hod_keys,
     )
     return wb
 

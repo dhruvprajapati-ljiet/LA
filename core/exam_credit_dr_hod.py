@@ -59,6 +59,48 @@ def exam_credit_dr_assigned_hod(dept, period: ExamCreditDrPeriod | None = None) 
     return None
 
 
+def assigned_hod_merge_keys_for_departments(dept_ids) -> set[str]:
+    """Merge keys (same as faculty_merge_key) of Exam Credit DR assigned HODs."""
+    ids = [int(x) for x in (dept_ids or []) if x]
+    if not ids:
+        return set()
+    keys: set[str] = set()
+    for sn, pk in (
+        ExamCreditDrPeriod.objects.filter(department_id__in=ids, assigned_hod_id__isnull=False)
+        .values_list('assigned_hod__short_name', 'assigned_hod_id')
+    ):
+        key = (sn or '').strip().upper()
+        keys.add(key if key else f'#{pk or 0}')
+    return keys
+
+
+def faculty_is_assigned_hod(fac, hod_keys: set[str]) -> bool:
+    if not fac or not hod_keys:
+        return False
+    key = faculty_merge_key(fac)
+    return bool(key and key in hod_keys)
+
+
+def sort_faculties_hods_first(faculties: list, hod_keys: set[str]) -> list:
+    """Assigned HODs first (stable among each group), then remaining faculty."""
+    if not faculties:
+        return []
+    if not hod_keys:
+        return list(faculties)
+    hods = [f for f in faculties if faculty_is_assigned_hod(f, hod_keys)]
+    others = [f for f in faculties if not faculty_is_assigned_hod(f, hod_keys)]
+    return hods + others
+
+
+def faculty_name_with_hod_tag(fac, hod_keys: set[str] | None = None) -> str:
+    name = (getattr(fac, 'full_name', None) or '').strip()
+    if hod_keys and faculty_is_assigned_hod(fac, hod_keys):
+        if name:
+            return f'{name} (HOD)' if '(HOD)' not in name.upper() else name
+        return '(HOD)'
+    return name
+
+
 def default_hod_faculty(dept, period: ExamCreditDrPeriod | None = None) -> Faculty | None:
     return exam_credit_dr_assigned_hod(dept, period)
 
