@@ -548,8 +548,9 @@ def _find_entry_in_scope(scope, home_dept, fac, report_date):
         return None
     raw = _faculties_raw_for_scope(scope, home_dept)
     ids_by_sn = faculty_ids_by_short_name(raw)
-    twin_ids = ids_by_sn.get(faculty_merge_key(fac), {fac.pk})
-    return (
+    twin_ids = ids_by_sn.get(faculty_merge_key(fac), {fac.pk}) or {fac.pk}
+    twin_ids = set(twin_ids) | {fac.pk}
+    hit = (
         ExamCreditDrEntry.objects.filter(
             faculty_id__in=twin_ids,
             department_id__in=dept_ids,
@@ -559,6 +560,48 @@ def _find_entry_in_scope(scope, home_dept, fac, report_date):
         .order_by('pk')
         .first()
     )
+    if hit:
+        return hit
+    # Exact unique-key fallback (scope listing can miss a twin / dept edge case).
+    home_id = getattr(home_dept, 'pk', None) or getattr(getattr(fac, 'department', None), 'pk', None)
+    if home_id:
+        hit = (
+            ExamCreditDrEntry.objects.filter(
+                faculty_id=fac.pk,
+                department_id=home_id,
+                report_date=report_date,
+            )
+            .select_related('faculty', 'department', 'attributed_hod')
+            .first()
+        )
+        if hit:
+            return hit
+    return (
+        ExamCreditDrEntry.objects.filter(
+            faculty_id=fac.pk,
+            report_date=report_date,
+        )
+        .select_related('faculty', 'department', 'attributed_hod')
+        .order_by('pk')
+        .first()
+    )
+
+
+def _ensure_exam_credit_entry(fac, entry_dept, report_date):
+    """Load or create the unique (faculty, department, date) row — never double-insert."""
+    entry = ExamCreditDrEntry.objects.filter(
+        faculty=fac,
+        department=entry_dept,
+        report_date=report_date,
+    ).select_related('faculty', 'department', 'attributed_hod').first()
+    if entry:
+        return entry
+    entry, _created = ExamCreditDrEntry.objects.get_or_create(
+        faculty=fac,
+        department=entry_dept,
+        report_date=report_date,
+    )
+    return entry
 
 
 class _EntryFacultyKeyProxy:
@@ -1130,7 +1173,7 @@ def faculty_exam_credit_dr_entry(request):
             )
             return redirect(request.path + _entry_redirect_qs(selected, section, sub))
         if entry is None:
-            entry = ExamCreditDrEntry(faculty=fac, department=dept, report_date=selected)
+            entry = _ensure_exam_credit_entry(fac, dept, selected)
         _apply_faculty_post(entry, request.POST, section=section, sub=sub)
         apply_credits(entry)
         entry.save()
@@ -1487,7 +1530,10 @@ def hod_exam_credit_dr_hod_section(request):
     default_hod = default_hod_faculty(entry_dept, entry_period)
     if request.method == 'POST':
         if entry is None:
-            entry = ExamCreditDrEntry(faculty=fac, department=entry_dept, report_date=selected)
+            entry = _ensure_exam_credit_entry(fac, entry_dept, selected)
+            fac = entry.faculty
+            entry_dept = entry.department
+            entry_period = get_or_create_period(entry_dept)
         _apply_hod_post(entry, request.POST, request.user, entry_period, scope=scope)
         apply_credits(entry)
         entry.save()
@@ -1558,7 +1604,9 @@ def hod_exam_credit_dr_edit_faculty(request):
         entry_dept = entry.department
     if request.method == 'POST':
         if entry is None:
-            entry = ExamCreditDrEntry(faculty=fac, department=entry_dept, report_date=selected)
+            entry = _ensure_exam_credit_entry(fac, entry_dept, selected)
+            fac = entry.faculty
+            entry_dept = entry.department
         _apply_faculty_post(entry, request.POST)
         apply_credits(entry)
         entry.save()
