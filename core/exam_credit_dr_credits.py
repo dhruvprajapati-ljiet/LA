@@ -15,7 +15,7 @@ RULES = [
     },
     {
         'n': 2,
-        'name': 'Theory — Coordination',
+        'name': 'Theory — Exam Coordination',
         'logic': (
             'Blocks T1–T3/Rem × 0.25 · Blocks T4 × 0.4 · '
             'Paper showing / verification coordination (enter credit).'
@@ -32,11 +32,21 @@ RULES = [
     },
     {
         'n': 8,
-        'name': 'Practical (IPE)',
-        'logic': 'IPE evaluation credit + IPE coordination credit (enter credit).',
+        'name': 'Practical (EPE)',
+        'logic': 'EPE evaluation credit + EPE coordination credit (enter credit).',
     },
     {
         'n': 9,
+        'name': 'Stay back hours',
+        'logic': '1 credit = 5 hours.',
+    },
+    {
+        'n': 10,
+        'name': 'Defined Stay back',
+        'logic': '1 credit = 3 hours.',
+    },
+    {
+        'n': 11,
         'name': 'HOD section',
         'logic': (
             'Leave / error / delay / comment / refusal / argument / other minus (−); '
@@ -122,6 +132,8 @@ VALUE_FIELDS = (
     'verified_t4_count',
     'ipe_eval_credit',
     'ipe_coord_credit',
+    'ewh_hours',
+    'defined_stayback_hours',
     'hod_leave_credit',
     'hod_error_credit',
     'hod_delay_credit',
@@ -172,11 +184,12 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
 
     practical = _q(_d(data.get('ipe_eval_credit')) + _d(data.get('ipe_coord_credit')))
 
-    # Extra Working Hours / Any Other Activities removed from Exam Credit DR.
-    ewh = D('0')
+    # Stay back: 1 credit = 5 hours. Defined Stay back: 1 credit = 3 hours.
+    ewh = _q(_d(data.get('ewh_hours')) / D('5'))
+    defined_stayback = _q(_d(data.get('defined_stayback_hours')) / D('3'))
     aoa = D('0')
 
-    faculty_credit = _q(theory + practical)
+    faculty_credit = _q(theory + practical + ewh + defined_stayback)
 
     hod_credit = _q(
         hod_field_credit('hod_leave_credit', data.get('hod_leave_credit'))
@@ -202,6 +215,8 @@ def breakdown_from_values(data: dict[str, Any]) -> dict[str, Decimal]:
         'theory': theory,
         'practical': practical,
         'ewh': ewh,
+        'defined_stayback': defined_stayback,
+        'stayback_total': _q(ewh + defined_stayback),
         'aoa': aoa,
         'faculty_credit': faculty_credit,
         'hod_credit': hod_credit,

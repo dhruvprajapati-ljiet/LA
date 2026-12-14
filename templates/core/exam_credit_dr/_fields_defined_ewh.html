@@ -1,0 +1,13 @@
+<p class="ec-rule">1 credit = 3 hours.</p>
+<div class="row g-3">
+    <div class="col-md-8">
+        <label class="form-label ec">Description / remarks</label>
+        <textarea name="defined_stayback_description" class="form-control" rows="3" placeholder="Write anything — defined stay back details…">{{ entry.defined_stayback_description|default:'' }}</textarea>
+        <div class="small text-muted mt-1">Optional free text — saved with this section.</div>
+    </div>
+    <div class="col-md-4">
+        <label class="form-label ec">Hours</label>
+        <input type="number" step="any" min="0" name="defined_stayback_hours" class="form-control" value="{{ entry.defined_stayback_hours|default:0 }}">
+        <div class="small text-muted mt-1">Credit = hours ÷ 3</div>
+    </div>
+</div>

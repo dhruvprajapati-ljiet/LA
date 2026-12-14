@@ -127,6 +127,10 @@ def _departments_in_active_faculty_portal_semesters():
 
 
 def active_semester_attributed_hod_choices(scope: dict | None = None) -> list:
+    """
+    Selectable attributed HODs only — departments with Exam Credit DR ``assigned_hod`` set.
+    Unassigned departments are omitted (no «HOD not assigned» placeholders).
+    """
     departments = list(_departments_in_active_faculty_portal_semesters())
     dept_ids = [d.pk for d in departments]
     periods = {
@@ -140,30 +144,27 @@ def active_semester_attributed_hod_choices(scope: dict | None = None) -> list:
     for dept in departments:
         period = periods.get(dept.pk)
         fac = period.assigned_hod if period and period.assigned_hod_id else None
-        sn_key = faculty_merge_key(fac) if fac else ''
-        dedupe_key = (dept.pk, sn_key)
-        if fac and dedupe_key in seen_dept_sn:
+        if not fac:
             continue
-        if fac:
-            seen_dept_sn.add(dedupe_key)
-        sn = (fac.short_name or '').strip() if fac else ''
+        sn_key = faculty_merge_key(fac)
+        dedupe_key = (dept.pk, sn_key)
+        if dedupe_key in seen_dept_sn:
+            continue
+        seen_dept_sn.add(dedupe_key)
+        sn = (fac.short_name or '').strip()
         choices.append(
             SimpleNamespace(
-                pk=fac.pk if fac else None,
-                assigned=bool(fac),
+                pk=fac.pk,
+                assigned=True,
                 department=dept,
                 department_name=dept.name,
                 semester_label=getattr(getattr(dept, 'institute_semester', None), 'label', '') or '',
-                hod_name=fac.full_name if fac else '',
+                hod_name=fac.full_name or '',
                 short_name=sn,
                 label=(
                     f'{dept.name} — {sn} — {fac.full_name}'
-                    if fac and sn
-                    else (
-                        f'{dept.name} — {fac.full_name}'
-                        if fac
-                        else f'{dept.name} — HOD not assigned'
-                    )
+                    if sn
+                    else f'{dept.name} — {fac.full_name}'
                 ),
             )
         )
@@ -213,7 +214,6 @@ def build_hod_attribution_for_date(
 
     zero = Decimal('0')
     default_hod_id = default_hod_faculty_id(dept, period)
-    active_ids = _active_semester_department_ids()
 
     def _credit_sources_for_entry(e, *, fallback_default: int | None, dept_name: str, dept_id):
         minus = hod_attributed_minus(values_from_entry(e))
@@ -261,13 +261,13 @@ def build_hod_attribution_for_date(
         )
 
     # Cross-dept: rows that explicitly attribute to HODs (FK or multi-ids JSON).
+    # Do not require the source department to be portal-active — faculty rows can live on
+    # a twin/legacy division while attributed HODs are in the open semester.
     cross_qs = (
         ExamCreditDrEntry.objects.filter(report_date=report_date)
         .exclude(department=dept)
         .select_related('faculty', 'department', 'attributed_hod')
     )
-    if active_ids:
-        cross_qs = cross_qs.filter(department_id__in=active_ids)
     for e in cross_qs:
         # Only rows that named at least one HOD (do not invent default of other depts).
         if not entry_attributed_hod_ids(e, default_hod_id=None):
@@ -307,13 +307,11 @@ def build_hod_attribution_for_faculty_range(
             Faculty.objects.filter(short_name__iexact=sn).values_list('pk', flat=True)
         )
 
-    active_ids = _active_semester_department_ids()
+    active_ids = set(_active_semester_department_ids())
     qs = ExamCreditDrEntry.objects.filter(
         report_date__gte=start,
         report_date__lte=end,
-    )
-    if active_ids:
-        qs = qs.filter(department_id__in=active_ids)
+    ).select_related('faculty', 'department', 'attributed_hod')
 
     home_default_id = None
     if home_dept is not None:
@@ -323,6 +321,11 @@ def build_hod_attribution_for_faculty_range(
     for e in qs:
         minus = hod_attributed_minus(values_from_entry(e))
         if minus <= zero:
+            continue
+        explicit_ids = entry_attributed_hod_ids(e, default_hod_id=None)
+        # Portal-active depts: allow department default HOD. Legacy twin depts: only
+        # when attributed HODs were explicitly selected (same rule as daily map).
+        if e.department_id not in active_ids and not explicit_ids:
             continue
         default_for_row = home_default_id if (
             home_dept is not None and e.department_id == getattr(home_dept, 'pk', None)

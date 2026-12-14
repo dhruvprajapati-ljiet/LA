@@ -45,8 +45,8 @@ def _dummy_day_defaults() -> dict:
         ],
         'session': 'Morning',
         'duty_type': 'Assigned',
-        # Theory — Coordination (4 blocks × 0.25 = 1)
-        'coordination_description': 'Dummy data — coordination',
+        # Theory — Exam Coordination (4 blocks × 0.25 = 1)
+        'coordination_description': 'Dummy data — exam coordination',
         'coord_blocks_t1_t3_rem': D('4'),
         'coord_blocks_t4': D('0'),
         'paper_showing_coord_credit': D('0'),
@@ -69,12 +69,17 @@ def _dummy_day_defaults() -> dict:
         'verified_description': 'Dummy data — verified paper',
         'verified_t1_t3_count': 100,  # ÷100 = 1 credit
         'verified_t4_count': 0,
-        # Practical (~1)
+        # Practical EPE (~1)
         'practical_description': 'Dummy data — practical',
-        'ipe_eval_description': 'Dummy IPE eval',
+        'ipe_eval_description': 'Dummy EPE eval',
         'ipe_eval_credit': D('1'),
-        'ipe_coord_description': 'Dummy IPE coord',
+        'ipe_coord_description': 'Dummy EPE coord',
         'ipe_coord_credit': D('0'),
+        # Stay back (~1 credit = 5 hours) + Defined Stay back (~1 credit = 3 hours)
+        'ewh_description': 'Dummy data — stay back',
+        'ewh_hours': D('5'),
+        'defined_stayback_description': 'Dummy data — defined stay back',
+        'defined_stayback_hours': D('3'),
         # HOD section — small plus only (no minus penalties in dummy)
         'hod_extra_desc': 'Dummy data — HOD plus',
         'hod_extra_credit': D('1'),

@@ -57,6 +57,7 @@
         <span class="ec-credit-grid">
             <span class="ec-chip ec-chip-theory{% if row.bd.theory %} is-on{% endif %}">Theory <b>{{ row.bd.theory|default:0|creditformat }}</b></span>
             <span class="ec-chip ec-chip-practical{% if row.bd.practical %} is-on{% endif %}">Practical <b>{{ row.bd.practical|default:0|creditformat }}</b></span>
+            <span class="ec-chip ec-chip-ewh{% if row.bd.stayback_total %} is-on{% endif %}">Stay back <b>{{ row.bd.stayback_total|default:0|creditformat }}</b></span>
             <span class="ec-chip ec-chip-hod{% if row.bd.hod_credit %} is-on{% endif %}">HOD <b>{{ row.bd.hod_credit|default:0|creditformat }}</b></span>
         </span>
         <span class="ec-fac-total">

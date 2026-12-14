@@ -1,24 +1,24 @@
-<p class="ec-rule">IPE evaluation + IPE coordination — enter credit.</p>
+<p class="ec-rule">EPE evaluation + EPE coordination — enter credit.</p>
 <div class="row g-3">
     <div class="col-12">
         <label class="form-label ec">Description / remarks</label>
-        <textarea name="practical_description" class="form-control" rows="3" placeholder="Write anything — IPE/GP/DEMO/Project details, batch, remarks…">{{ entry.practical_description|default:'' }}</textarea>
+        <textarea name="practical_description" class="form-control" rows="3" placeholder="Write anything — EPE/GP/DEMO/Project details, batch, remarks…">{{ entry.practical_description|default:'' }}</textarea>
         <div class="small text-muted mt-1">Optional free text — saved with this section.</div>
     </div>
     <div class="col-md-8">
-        <label class="form-label ec">IPE evaluation description</label>
+        <label class="form-label ec">EPE evaluation description</label>
         <textarea name="ipe_eval_description" class="form-control" rows="2">{{ entry.ipe_eval_description|default:'' }}</textarea>
     </div>
     <div class="col-md-4">
-        <label class="form-label ec">IPE evaluation credit</label>
+        <label class="form-label ec">EPE evaluation credit</label>
         <input type="number" step="any" min="0" name="ipe_eval_credit" class="form-control" value="{{ entry.ipe_eval_credit|default:0 }}">
     </div>
     <div class="col-md-8">
-        <label class="form-label ec">IPE coordination description</label>
+        <label class="form-label ec">EPE coordination description</label>
         <textarea name="ipe_coord_description" class="form-control" rows="2">{{ entry.ipe_coord_description|default:'' }}</textarea>
     </div>
     <div class="col-md-4">
-        <label class="form-label ec">IPE coordination credit</label>
+        <label class="form-label ec">EPE coordination credit</label>
         <input type="number" step="any" min="0" name="ipe_coord_credit" class="form-control" value="{{ entry.ipe_coord_credit|default:0 }}">
     </div>
 </div>

@@ -2,8 +2,8 @@
 <div class="row g-3">
     <div class="col-12">
         <label class="form-label ec">Description / remarks</label>
-        <textarea name="qp_setting_description" class="form-control" rows="3" placeholder="Write anything — subject, sets, exam type, remarks…">{{ entry.qp_setting_description|default:'' }}</textarea>
-        <div class="small text-muted mt-1">Optional free text — saved with this section.</div>
+        <textarea name="qp_setting_description" class="form-control" rows="3" placeholder="Example: T1_SY_python">{{ entry.qp_setting_description|default:'' }}</textarea>
+        <div class="small text-muted mt-1">Example format: <strong>T1_SY_python</strong></div>
     </div>
     <div class="col-md-4">
         <label class="form-label ec">QP setting T1–T3 credit</label>

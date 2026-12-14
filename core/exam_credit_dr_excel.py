@@ -85,29 +85,33 @@ BODY_BOLD = Font(bold=True, size=10, name='Calibri', color='FF0F172A')
 CREDIT_FONT = Font(bold=True, size=10, name='Calibri', color='FF1E3A8A')
 TOTAL_FONT = Font(bold=True, size=11, name='Calibri', color='FFFFFFFF')
 
-NCOLS = 68
+NCOLS = 74
 
 HEADERS_MAIN = [
     (1, 3, 'Faculty', 'fac'),
     (4, 38, 'Theory Exam Credit', 'theory'),
-    (39, 44, 'Practical (IPE)', 'practical'),
-    (45, 64, 'HOD Section', 'hod'),
-    (65, 68, 'Summary', 'total'),
+    (39, 44, 'Practical (EPE)', 'practical'),
+    (45, 47, 'Stay back', 'ewh'),
+    (48, 50, 'Defined Stay back', 'ewh'),
+    (51, 70, 'HOD Section', 'hod'),
+    (71, 74, 'Summary', 'total'),
 ]
 
 HEADERS_SUB = [
     (1, 3, 'Faculty details', 'fac'),
     (4, 14, 'Supervision', 'sup'),
-    (15, 20, 'Coordination', 'coord'),
+    (15, 20, 'Exam Coordination', 'coord'),
     (21, 24, 'QP Setting', 'qp_set'),
     (25, 28, 'QP Solution', 'qp_sol'),
     (29, 32, 'Evaluation', 'eval'),
     (33, 34, 'Paper Showing', 'showing'),
     (35, 37, 'Verified Paper', 'verified'),
     (38, 38, 'Theory Total', 'theory_tot'),
-    (39, 44, 'IPE Practical', 'practical'),
-    (45, 64, 'HOD full section', 'hod'),
-    (65, 68, 'Totals', 'total'),
+    (39, 44, 'EPE Practical', 'practical'),
+    (45, 47, 'Stay back (÷5)', 'ewh'),
+    (48, 50, 'Defined Stay back (÷3)', 'ewh'),
+    (51, 70, 'HOD full section', 'hod'),
+    (71, 74, 'Totals', 'total'),
 ]
 
 COL_LABELS = [
@@ -125,12 +129,12 @@ COL_LABELS = [
     (12, 'T4\ncount', 'sup'),
     (13, 'Remedial\ncount', 'sup'),
     (14, 'Supervision\ncredit', 'sup'),
-    (15, 'Coordination\ndescription', 'coord'),
+    (15, 'Exam Coordination\ndescription', 'coord'),
     (16, 'Blocks\nT1–T3/Rem', 'coord'),
     (17, 'Blocks\nT4', 'coord'),
     (18, 'Paper show\ncoord credit', 'coord'),
     (19, 'Paper verify\ncoord credit', 'coord'),
-    (20, 'Coordination\ncredit', 'coord'),
+    (20, 'Exam Coordination\ncredit', 'coord'),
     (21, 'QP setting\ndescription', 'qp_set'),
     (22, 'QP set\nT1–T3', 'qp_set'),
     (23, 'QP set\nT4', 'qp_set'),
@@ -150,49 +154,55 @@ COL_LABELS = [
     (37, 'Verified paper\nT4', 'verified'),
     (38, 'Theory\ncredit', 'theory_tot'),
     (39, 'Practical\ndescription', 'practical'),
-    (40, 'IPE eval\ndescription', 'practical'),
-    (41, 'IPE eval\ncredit', 'practical'),
-    (42, 'IPE coord\ndescription', 'practical'),
-    (43, 'IPE coord\ncredit', 'practical'),
+    (40, 'EPE eval\ndescription', 'practical'),
+    (41, 'EPE eval\ncredit', 'practical'),
+    (42, 'EPE coord\ndescription', 'practical'),
+    (43, 'EPE coord\ncredit', 'practical'),
     (44, 'Practical\ncredit', 'practical'),
-    (45, 'Leave\ncount', 'hod'),
-    (46, 'Leave taken\ndescription', 'hod'),
-    (47, 'Leave\ncredit', 'hod'),
-    (48, 'Error\ndescription', 'hod'),
-    (49, 'Error\ncredit', 'hod'),
-    (50, 'Delay\ndescription', 'hod'),
-    (51, 'Delay\ndays', 'hod'),
-    (52, 'Delay\ncredit', 'hod'),
-    (53, 'Comment\ndescription', 'hod'),
-    (54, 'Comment\ncredit', 'hod'),
-    (55, 'Extra work\ndescription', 'hod'),
-    (56, 'Extra\ncredit', 'hod'),
-    (57, 'Refusal\ndescription', 'hod'),
-    (58, 'Refusal\ncredit', 'hod'),
-    (59, 'Argument\ncredit', 'hod'),
-    (60, 'Other HOD\ninitials', 'hod'),
-    (61, 'Other\nminus', 'hod'),
-    (62, 'Other\nplus', 'hod'),
-    (63, 'Attributed\nHOD', 'hod'),
-    (64, 'HOD net\ncredit', 'hod'),
+    (45, 'Stay back\ndescription', 'ewh'),
+    (46, 'Stay back\nhours', 'ewh'),
+    (47, 'Stay back\ncredit', 'ewh'),
+    (48, 'Defined Stay back\ndescription', 'ewh'),
+    (49, 'Defined Stay back\nhours', 'ewh'),
+    (50, 'Defined Stay back\ncredit', 'ewh'),
+    (51, 'Leave\ncount', 'hod'),
+    (52, 'Leave taken\ndescription', 'hod'),
+    (53, 'Leave\ncredit', 'hod'),
+    (54, 'Error\ndescription', 'hod'),
+    (55, 'Error\ncredit', 'hod'),
+    (56, 'Delay\ndescription', 'hod'),
+    (57, 'Delay\ndays', 'hod'),
+    (58, 'Delay\ncredit', 'hod'),
+    (59, 'Comment\ndescription', 'hod'),
+    (60, 'Comment\ncredit', 'hod'),
+    (61, 'Extra work\ndescription', 'hod'),
+    (62, 'Extra\ncredit', 'hod'),
+    (63, 'Refusal\ndescription', 'hod'),
+    (64, 'Refusal\ncredit', 'hod'),
+    (65, 'Argument\ncredit', 'hod'),
+    (66, 'Other HOD\ninitials', 'hod'),
+    (67, 'Other\nminus', 'hod'),
+    (68, 'Other\nplus', 'hod'),
+    (69, 'Attributed\nHOD', 'hod'),
+    (70, 'HOD net\ncredit', 'hod'),
     # Summary — same pattern as NT DR
-    (65, 'Total Exam credit\nas a faculty', 'total'),
-    (66, 'HOD positive\ncredit', 'total'),
-    (67, 'Total Exam credit as a Faculty\n+ HOD positive', 'total'),
-    (68, 'Faculty\ninitials', 'total'),
+    (71, 'Total Exam credit\nas a faculty', 'total'),
+    (72, 'HOD positive\ncredit', 'total'),
+    (73, 'Total Exam credit as a Faculty\n+ HOD positive', 'total'),
+    (74, 'Faculty\ninitials', 'total'),
 ]
 
 COL_WIDTHS = {1: 6, 2: 26, 3: 10}
 for c in range(4, NCOLS + 1):
     COL_WIDTHS[c] = 12
-for c in (4, 15, 21, 25, 29, 33, 35, 39, 40, 42, 46, 48, 50, 53, 55, 57):
+for c in (4, 15, 21, 25, 29, 33, 35, 39, 40, 42, 45, 48, 52, 54, 56, 59, 61, 63):
     COL_WIDTHS[c] = 18
 COL_WIDTHS[9] = 14
-COL_WIDTHS[63] = 12
-COL_WIDTHS[65] = 14
-COL_WIDTHS[66] = 12
-COL_WIDTHS[67] = 16
-COL_WIDTHS[68] = 11
+COL_WIDTHS[69] = 12
+COL_WIDTHS[71] = 14
+COL_WIDTHS[72] = 12
+COL_WIDTHS[73] = 16
+COL_WIDTHS[74] = 11
 
 # Numeric columns summed on TOTAL row
 SUM_COLS = {
@@ -204,12 +214,14 @@ SUM_COLS = {
     34,
     36, 37, 38,
     41, 43, 44,
-    45, 47, 49, 51, 52, 54, 56, 58, 59, 61, 62, 64,
-    65, 66, 67,
+    46, 47,
+    49, 50,
+    51, 53, 55, 57, 58, 60, 62, 64, 65, 67, 68, 70,
+    71, 72, 73,
 }
-CREDIT_COLS = {14, 20, 34, 38, 41, 43, 44, 47, 49, 52, 54, 56, 58, 59, 64, 65, 66, 67}
-TOTAL_COL = 67
-LEFT_COLS = {2, 4, 5, 6, 7, 8, 9, 15, 21, 25, 29, 33, 35, 39, 40, 42, 46, 48, 50, 53, 55, 57, 60, 63, 68}
+CREDIT_COLS = {14, 20, 34, 38, 41, 43, 44, 47, 50, 53, 55, 58, 60, 62, 64, 65, 70, 71, 72, 73}
+TOTAL_COL = 73
+LEFT_COLS = {2, 4, 5, 6, 7, 8, 9, 15, 21, 25, 29, 33, 35, 39, 40, 42, 45, 48, 52, 54, 56, 59, 61, 63, 66, 69, 74}
 TEXT_AGG_FIELDS = (
     'supervision_description',
     'session',
@@ -226,6 +238,8 @@ TEXT_AGG_FIELDS = (
     'practical_description',
     'ipe_eval_description',
     'ipe_coord_description',
+    'ewh_description',
+    'defined_stayback_description',
     'hod_leave_taken',
     'hod_error_desc',
     'hod_delay_desc',
@@ -257,6 +271,8 @@ NUM_AGG_FIELDS = (
     'verified_t4_count',
     'ipe_eval_credit',
     'ipe_coord_credit',
+    'ewh_hours',
+    'defined_stayback_hours',
     'hod_leave_count',
     'hod_leave_credit',
     'hod_error_credit',
@@ -432,6 +448,12 @@ def _row_values(
         _txt(entry, 'ipe_coord_description'),
         _num(entry, 'ipe_coord_credit'),
         float(bd.get('practical') or 0),
+        _txt(entry, 'ewh_description'),
+        _num(entry, 'ewh_hours'),
+        float(bd.get('ewh') or 0),
+        _txt(entry, 'defined_stayback_description'),
+        _num(entry, 'defined_stayback_hours'),
+        float(bd.get('defined_stayback') or 0),
         _num(entry, 'hod_leave_count'),
         _txt(entry, 'hod_leave_taken'),
         _num(entry, 'hod_leave_credit'),

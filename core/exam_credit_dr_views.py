@@ -45,7 +45,7 @@ from core.models import Department, ExamCreditDrEntry, ExamCreditDrPeriod, Insti
 
 IST = zoneinfo.ZoneInfo('Asia/Kolkata')
 
-SECTIONS = frozenset({'theory', 'practical'})
+SECTIONS = frozenset({'theory', 'practical', 'ewh'})
 THEORY_SUBS = frozenset(
     {'supervision', 'coordination', 'qp_setting', 'qp_solution', 'evaluation', 'showing', 'verified'}
 )
@@ -75,6 +75,8 @@ FACULTY_DEC_FIELDS = (
     'answerbook_showing_credit',
     'ipe_eval_credit',
     'ipe_coord_credit',
+    'ewh_hours',
+    'defined_stayback_hours',
 )
 FACULTY_TEXT_FIELDS = (
     'supervision_description',
@@ -92,6 +94,8 @@ FACULTY_TEXT_FIELDS = (
     'practical_description',
     'ipe_eval_description',
     'ipe_coord_description',
+    'ewh_description',
+    'defined_stayback_description',
 )
 # Fields to update only when posting a given section/sub (partial save)
 SECTION_FIELDS: dict[str, tuple[str, ...]] = {
@@ -136,6 +140,12 @@ SECTION_FIELDS: dict[str, tuple[str, ...]] = {
         'ipe_eval_credit',
         'ipe_coord_description',
         'ipe_coord_credit',
+    ),
+    'ewh': (
+        'ewh_description',
+        'ewh_hours',
+        'defined_stayback_description',
+        'defined_stayback_hours',
     ),
 }
 
@@ -505,7 +515,8 @@ def _faculty_in_dept(dept, faculty_id):
 def _resolve_faculty_in_scope(scope: dict | None, home_dept, faculty_id):
     """
     Find faculty in scope departments (semester-wide for HOD Exam DR).
-    Returns (faculty, entry_department) — entry_department is the faculty's own dept.
+    Returns (faculty, entry_department) — entry_department is always a department in scope
+    (never a legacy twin division outside the open semester).
     """
     from core.models import Faculty
 
@@ -521,10 +532,15 @@ def _resolve_faculty_in_scope(scope: dict | None, home_dept, faculty_id):
     )
     dept_ids = {d.pk for d in depts if d}
 
+    def _entry_dept_for(fac, preferred_dept):
+        if fac and getattr(fac, 'department_id', None) in dept_ids:
+            return fac.department
+        return preferred_dept
+
     for d in depts:
         fac = _faculty_in_dept(d, fid)
         if fac:
-            return fac, fac.department or d
+            return fac, _entry_dept_for(fac, d)
 
     fac = Faculty.objects.filter(pk=fid).select_related('department', 'department__institute_semester').first()
     if not fac:
@@ -538,7 +554,7 @@ def _resolve_faculty_in_scope(scope: dict | None, home_dept, faculty_id):
         for d in depts:
             for twin in _dept_faculties(d):
                 if faculty_merge_key(twin) == key:
-                    return twin, twin.department or d
+                    return twin, _entry_dept_for(twin, d)
     return None, None
 
 
@@ -605,6 +621,27 @@ def _ensure_exam_credit_entry(fac, entry_dept, report_date):
         report_date=report_date,
     )
     return entry
+
+
+def _copy_exam_credit_hod_fields(src, dest) -> None:
+    """Copy HOD-section fields (+ attribution) from a legacy twin entry onto the in-scope row."""
+    if not src or not dest or src.pk == dest.pk:
+        return
+    for f in HOD_DEC_FIELDS + HOD_TEXT_FIELDS:
+        setattr(dest, f, getattr(src, f, None))
+    dest.hod_leave_count = getattr(src, 'hod_leave_count', None)
+    dest.hod_delay_days = getattr(src, 'hod_delay_days', None)
+    dest.hod_on_leave = getattr(src, 'hod_on_leave', False)
+    dest.attributed_hod_id = getattr(src, 'attributed_hod_id', None)
+    dest.attributed_hod_ids = list(getattr(src, 'attributed_hod_ids', None) or [])
+    dest.hod_updated_by = getattr(src, 'hod_updated_by', None)
+    dest.hod_updated_at = getattr(src, 'hod_updated_at', None)
+    for f in FACULTY_INT_FIELDS + FACULTY_DEC_FIELDS + FACULTY_TEXT_FIELDS:
+        if hasattr(dest, f) and hasattr(src, f):
+            cur = getattr(dest, f, None)
+            empty = cur in (None, '', 0, Decimal('0'))
+            if empty:
+                setattr(dest, f, getattr(src, f, None))
 
 
 class _EntryFacultyKeyProxy:
@@ -935,7 +972,7 @@ def _detail_sections_for_row(
                 'theory',
             )
     add_section(
-        'Theory — Coordination',
+        'Theory — Exam Coordination',
         bd.get('coordination'),
         [
             ('Description', get('coordination_description'), ''),
@@ -947,7 +984,7 @@ def _detail_sections_for_row(
                 get('paper_verification_coord_credit', 0),
                 get('paper_verification_coord_credit', 0),
             ),
-            ('Coordination credit', '', bd.get('coordination')),
+            ('Exam Coordination credit', '', bd.get('coordination')),
         ],
         'theory',
     )
@@ -1015,16 +1052,29 @@ def _detail_sections_for_row(
         add_section('Theory', theory_cr, [('Theory credit', '', theory_cr)], 'theory')
 
     add_section(
-        'Practical (IPE)',
+        'Practical (EPE)',
         bd.get('practical'),
         [
             ('Practical description', get('practical_description'), ''),
-            ('IPE evaluation description', get('ipe_eval_description'), ''),
-            ('IPE evaluation credit', get('ipe_eval_credit', 0), get('ipe_eval_credit', 0)),
-            ('IPE coordination description', get('ipe_coord_description'), ''),
-            ('IPE coordination credit', get('ipe_coord_credit', 0), get('ipe_coord_credit', 0)),
+            ('EPE evaluation description', get('ipe_eval_description'), ''),
+            ('EPE evaluation credit', get('ipe_eval_credit', 0), get('ipe_eval_credit', 0)),
+            ('EPE coordination description', get('ipe_coord_description'), ''),
+            ('EPE coordination credit', get('ipe_coord_credit', 0), get('ipe_coord_credit', 0)),
         ],
         'practical',
+    )
+    add_section(
+        'Stay back',
+        bd.get('stayback_total'),
+        [
+            ('Stay back description', get('ewh_description'), ''),
+            ('Stay back hours', get('ewh_hours', 0), ''),
+            ('Stay back credit (hours ÷ 5)', '', bd.get('ewh')),
+            ('Defined Stay back description', get('defined_stayback_description'), ''),
+            ('Defined Stay back hours', get('defined_stayback_hours', 0), ''),
+            ('Defined Stay back credit (hours ÷ 3)', '', bd.get('defined_stayback')),
+        ],
+        'ewh',
     )
 
     if e:
@@ -1143,6 +1193,8 @@ def faculty_exam_credit_dr_entry(request):
     selected = _parse_date(request.GET.get('date') or request.POST.get('report_date'))
     section = (request.GET.get('section') or request.POST.get('section') or '').strip().lower()
     sub = (request.GET.get('sub') or request.POST.get('sub') or '').strip().lower()
+    if section == 'defined_ewh':
+        section = 'ewh'
     if section and section not in SECTIONS:
         section = ''
     if section != 'theory' or sub not in THEORY_SUBS:
@@ -1205,7 +1257,7 @@ def faculty_exam_credit_dr_entry(request):
         view_mode = 'theory_subs'
     elif section == 'theory' and sub:
         view_mode = 'form'
-    elif section == 'practical':
+    elif section in ('practical', 'ewh'):
         view_mode = 'form'
 
     return render(
@@ -1454,7 +1506,6 @@ def _details_page(request, dept, *, template: str, is_hod: bool, scope: dict | N
     ids_by_sn = faculty_ids_by_short_name(faculties_raw)
     dept_ids = _entry_department_ids(scope, dept)
     hod_keys = assigned_hod_merge_keys_for_departments(dept_ids)
-    faculties = sort_faculties_hods_first(faculties, hod_keys)
     entries = {}
     if selected and dept_ids:
         # First pk wins when same person has rows in multiple depts that day
@@ -1503,6 +1554,16 @@ def _details_page(request, dept, *, template: str, is_hod: bool, scope: dict | N
                 'total_with_hod': bd['total'] + attributed_plus,
             }
         )
+    # HODs first → highest total credit → short name → full name
+    rows.sort(
+        key=lambda r: (
+            0 if r.get('is_assigned_hod') else 1,
+            -(r.get('total_with_hod') or Decimal('0')),
+            (getattr(r.get('faculty'), 'short_name', None) or '').upper(),
+            (getattr(r.get('faculty'), 'full_name', None) or '').lower(),
+            getattr(r.get('faculty'), 'pk', 0) or 0,
+        )
+    )
     scope_label = _export_scope_label(scope, dept) if _scope_is_semester_wide(scope) else dept.name
     return render(
         request,
@@ -1558,15 +1619,31 @@ def hod_exam_credit_dr_hod_section(request):
     if not selected or not period.start_date or not (period.start_date <= selected <= period.end_date):
         messages.error(request, 'Pick a date inside the Exam Credit DR period.')
         return _redirect_ec('core:hod_exam_credit_dr_details', scope)
+    scope_dept_ids = {d.pk for d in _scope_departments(scope, dept)}
     entry = _find_entry_in_scope(scope, dept, fac, selected)
-    if entry:
-        fac = entry.faculty
+    # Prefer writing under the in-scope division (e.g. SY_3 ODD), not a legacy twin.
+    if entry and entry.department_id not in scope_dept_ids and entry_dept:
+        scoped = _ensure_exam_credit_entry(fac, entry_dept, selected)
+        if scoped.pk != entry.pk:
+            _copy_exam_credit_hod_fields(entry, scoped)
+            apply_credits(scoped)
+            scoped.save()
+            entry = scoped
         entry_dept = entry.department
+    elif entry:
+        fac = entry.faculty
+        if entry.department_id in scope_dept_ids:
+            entry_dept = entry.department
     entry_period = get_or_create_period(entry_dept)
     hod_choices = active_semester_attributed_hod_choices(scope)
     default_hod = default_hod_faculty(entry_dept, entry_period)
     if request.method == 'POST':
         if entry is None:
+            entry = _ensure_exam_credit_entry(fac, entry_dept, selected)
+            fac = entry.faculty
+            entry_dept = entry.department
+            entry_period = get_or_create_period(entry_dept)
+        elif entry.department_id not in scope_dept_ids:
             entry = _ensure_exam_credit_entry(fac, entry_dept, selected)
             fac = entry.faculty
             entry_dept = entry.department

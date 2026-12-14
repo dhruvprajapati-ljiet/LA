@@ -5,7 +5,7 @@
     <div class="ec-body">{% include 'core/exam_credit_dr/_fields_theory_supervision.html' %}</div>
 </div>
 <div class="ec-card sec-theory mb-3">
-    <div class="ec-head"><span>Theory — Coordination</span><span class="ec-credit-pill">{{ bd.coordination|creditformat }}</span></div>
+    <div class="ec-head"><span>Theory — Exam Coordination</span><span class="ec-credit-pill">{{ bd.coordination|creditformat }}</span></div>
     <div class="ec-body">{% include 'core/exam_credit_dr/_fields_theory_coordination.html' %}</div>
 </div>
 <div class="ec-card sec-theory mb-3">
@@ -29,6 +29,10 @@
     <div class="ec-body">{% include 'core/exam_credit_dr/_fields_theory_verified.html' %}</div>
 </div>
 <div class="ec-card sec-practical mb-3">
-    <div class="ec-head"><span>Practical Exam</span><span class="ec-credit-pill">{{ bd.practical|creditformat }}</span></div>
+    <div class="ec-head"><span>Practical Exam (EPE)</span><span class="ec-credit-pill">{{ bd.practical|creditformat }}</span></div>
     <div class="ec-body">{% include 'core/exam_credit_dr/_fields_practical.html' %}</div>
+</div>
+<div class="ec-card sec-ewh mb-3">
+    <div class="ec-head"><span>Stay back</span><span class="ec-credit-pill">{{ bd.stayback_total|creditformat }}</span></div>
+    <div class="ec-body">{% include 'core/exam_credit_dr/_fields_ewh.html' %}</div>
 </div>

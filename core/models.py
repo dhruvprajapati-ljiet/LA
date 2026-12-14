@@ -2993,9 +2993,13 @@ class ExamCreditDrEntry(models.Model):
     sms_count = models.PositiveIntegerField(default=0)
     scanned_answerbooks_count = models.PositiveIntegerField(default=0)
 
-    # Extra Working Hours
+    # Extra Working Hours / Stay back (1 credit = 5 hours)
     ewh_description = models.TextField(blank=True, default='')
     ewh_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+
+    # Defined Stay back (1 credit = 3 hours)
+    defined_stayback_description = models.TextField(blank=True, default='')
+    defined_stayback_hours = models.DecimalField(max_digits=8, decimal_places=2, default=0)
 
     # Any Other Activity
     aoa_defined_desc = models.TextField(blank=True, default='')

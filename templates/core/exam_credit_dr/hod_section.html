@@ -180,10 +180,17 @@
     <a href="{% url 'core:hod_exam_credit_dr_details' %}?date={{ selected_date|date:'Y-m-d' }}{% if scope_qs %}&{{ scope_qs|cut:'?' }}{% endif %}" class="btn btn-outline-light btn-sm rounded-pill">Back to details</a>
 </div>
 
-{% if default_hod %}
-<div class="ec-hint">Department HOD: <strong>{{ default_hod.short_name }}</strong> — {{ default_hod.full_name }}. Faculty keeps the full minus; select one or more Attributed HODs to share that minus equally as plus (e.g. −4 with 4 HODs → +1 each).</div>
+{% if selected_attributed_hod_ids %}
+<div class="ec-hint">
+    {% if default_hod %}Department HOD: <strong>{{ default_hod.short_name }}</strong> — {{ default_hod.full_name }}. {% endif %}
+    Faculty keeps the full minus on this row (correct). That minus is already split equally as <strong>plus</strong> among the <strong>{{ selected_attributed_hod_ids|length }}</strong> attributed HOD(s) checked below.
+</div>
+{% elif default_hod %}
+<div class="ec-hint">Department HOD: <strong>{{ default_hod.short_name }}</strong> — {{ default_hod.full_name }}. Faculty keeps the full minus; tick one or more Attributed HODs below to share that minus equally as plus (e.g. −4 with 4 HODs → +1 each).</div>
+{% elif hod_choices %}
+<div class="ec-hint">No default HOD for this faculty’s department — tick one or more Attributed HODs below so minus credit goes to them.</div>
 {% else %}
-<div class="ec-hint warn">No department HOD set. Open Exam Credit DR management and assign one.</div>
+<div class="ec-hint warn">No department HOD set. Open Exam Credit DR management and assign HODs for the departments you need.</div>
 {% endif %}
 
 <div class="ec-total-banner">
@@ -197,7 +204,7 @@
 <div class="ec-card ec-fac-summary">
     <div class="ec-head"><span><i class="fas fa-chalkboard-teacher me-2"></i>Faculty work already entered</span></div>
     <div class="ec-body fw-semibold" style="color:#0f766e;font-size:1rem;">
-        Theory {{ bd.theory|creditformat }} · Practical {{ bd.practical|creditformat }}
+        Theory {{ bd.theory|creditformat }} · Practical {{ bd.practical|creditformat }} · Stay back {{ bd.stayback_total|creditformat }}
     </div>
 </div>
 
@@ -291,19 +298,12 @@
             <div class="hod-attr-box" role="group" aria-describedby="attrHodHelp">
                 <div class="hod-attr-grid">
                     {% for h in hod_choices %}
-                        {% if h.assigned %}
                         <label class="hod-attr-item" for="attrHod{{ h.pk }}">
                             <input class="form-check-input" type="checkbox" name="attributed_hod_ids" value="{{ h.pk }}" id="attrHod{{ h.pk }}" {% if h.pk in selected_attributed_hod_ids %}checked{% endif %}>
                             <span class="form-check-label">{{ h.label }}</span>
                         </label>
-                        {% else %}
-                        <div class="hod-attr-item disabled">
-                            <input class="form-check-input" type="checkbox" disabled>
-                            <span class="form-check-label">{{ h.label }}</span>
-                        </div>
-                        {% endif %}
                     {% empty %}
-                    <div style="grid-column:1/-1;color:#64748b;font-weight:600;">No HODs available in active semesters.</div>
+                    <div style="grid-column:1/-1;color:#64748b;font-weight:600;">No assigned HODs yet. Open Exam Credit DR management and assign a HOD per department.</div>
                     {% endfor %}
                 </div>
             </div>
