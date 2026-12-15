@@ -19555,17 +19555,21 @@ def _sif_build_poor_result_preview(grouped, by_enrollment, poor_sec_map, sem_rom
 def _faculty_sif_students_queryset(faculty, dept, get_params):
     """
     Mentorship students with SIF aggregates; supports q, batch, sort (roll|name|batch|updated).
+
+    Avoid joining sif_records for every sort — SQLite pays heavily for Count/Max joins.
+    Attach per-student SIF stats in one grouped query after the student list is fetched,
+    except when sorting by last activity (needs SQL order).
     """
     m_ids = list(faculty_ids_equivalent_for_portal(faculty))
-    qs = (
-        Student.objects.filter(mentor_id__in=m_ids, department=dept)
-        .select_related('batch')
-        .annotate(
-            roll_no_int=Cast('roll_no', IntegerField()),
+    sort = (get_params.get('sort') or 'roll').strip().lower()
+    need_sif_join = sort == 'updated'
+    qs = Student.objects.filter(mentor_id__in=m_ids, department=dept).select_related('batch')
+    qs = qs.annotate(roll_no_int=Cast('roll_no', IntegerField()))
+    if need_sif_join:
+        qs = qs.annotate(
             sif_last=Max('sif_records__updated_at'),
             sif_sections_n=Count('sif_records', distinct=True),
         )
-    )
     q = (get_params.get('q') or '').strip()
     if q:
         qs = qs.filter(Q(name__icontains=q) | Q(roll_no__icontains=q) | Q(enrollment_no__icontains=q))
@@ -19575,7 +19579,6 @@ def _faculty_sif_students_queryset(faculty, dept, get_params):
             qs = qs.filter(batch_id=int(bid))
         except (ValueError, TypeError):
             pass
-    sort = (get_params.get('sort') or 'roll').strip().lower()
     if sort == 'name':
         qs = qs.order_by('name', 'roll_no_int', 'roll_no')
     elif sort == 'batch':
@@ -19585,6 +19588,26 @@ def _faculty_sif_students_queryset(faculty, dept, get_params):
     else:
         qs = qs.order_by('batch__name', 'roll_no_int', 'roll_no')
     return qs
+
+
+def _attach_sif_list_stats(students):
+    """Set sif_last / sif_sections_n on student instances without a JOIN annotate."""
+    if not students:
+        return students
+    if all(hasattr(s, 'sif_sections_n') for s in students):
+        return students
+    ids = [s.pk for s in students]
+    agg = {
+        row['student_id']: row
+        for row in StudentSifRecord.objects.filter(student_id__in=ids)
+        .values('student_id')
+        .annotate(sif_last=Max('updated_at'), sif_sections_n=Count('id'))
+    }
+    for s in students:
+        row = agg.get(s.pk)
+        s.sif_last = row['sif_last'] if row else None
+        s.sif_sections_n = row['sif_sections_n'] if row else 0
+    return students
 
 
 def _faculty_sif_batch_filter_choices(faculty, dept):
@@ -20020,13 +20043,12 @@ def faculty_sif_students(request):
     if not faculty_sif_enabled_for_department(dept):
         messages.error(request, 'SIF is not available for this period.')
         return redirect('core:faculty_dashboard')
-    students = list(_faculty_sif_students_queryset(faculty, dept, request.GET))
+    students = _attach_sif_list_stats(list(_faculty_sif_students_queryset(faculty, dept, request.GET)))
     batch_choices = _faculty_sif_batch_filter_choices(faculty, dept)
-    sections = sif_template.filter_sif_sections_for_portal(sif_template.load_sif_sections())
     ctx = {
         'faculty': faculty,
         'students': students,
-        'sif_section_count': len(sections),
+        'sif_section_count': sif_template.portal_sif_section_count(),
         'batch_choices': batch_choices,
         'filter_q': (request.GET.get('q') or '').strip(),
         'filter_batch': (request.GET.get('batch') or '').strip(),

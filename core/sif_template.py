@@ -1378,6 +1378,45 @@ def load_sif_sections(_cache_revision: int = SIF_SECTIONS_CACHE_REVISION):
     return _load_sif_sections_cached(_cache_revision, _workbook_cache_stamp())
 
 
+def portal_sif_section_count() -> int:
+    """
+    Portal section count for list badges.
+
+    Uses a cheap read_only sheet-name pass (not full grid parse). Shared across
+    workers via Django FileBasedCache so mentee list pages stay fast on PA.
+    """
+    from django.core.cache import cache
+
+    stamp = _workbook_cache_stamp()
+    key = f'sif_portal_sec_count:v2:r{SIF_SECTIONS_CACHE_REVISION}:{stamp}'
+    cached = cache.get(key)
+    if cached is not None:
+        try:
+            return int(cached)
+        except (TypeError, ValueError):
+            pass
+
+    path = _workbook_path()
+    if not path.exists():
+        cache.set(key, 0, timeout=60 * 60)
+        return 0
+    wb = load_workbook(path, read_only=True, keep_links=False)
+    try:
+        names = list(wb.sheetnames)
+    finally:
+        wb.close()
+    n = 0
+    for name in names:
+        lab = re.sub(r'\s+', ' ', (name or '').strip())
+        if lab not in _SIF_PORTAL_EXCLUDED_NORMALIZED:
+            n += 1
+    # Synthetic fees section is appended when workbook has any sheets (see loader).
+    if n:
+        n += 1
+    cache.set(key, n, timeout=60 * 60 * 24)
+    return n
+
+
 # First five SIF workbook sheets: wide label + full-width inputs (not marksheet / phone / poor-result grids).
 SIF_WIDE_FIELD_LAYOUT_KEYS_PERSONAL = frozenset(
     {
