@@ -1,9 +1,6 @@
 {% extends 'core/admission/base.html' %}
 {% block title %}Admission analytics · LJIET{% endblock %}
 {% block admission_extra_css %}
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
 .adm-an {
     --an-ink: #0b1220;
@@ -18,8 +15,8 @@
     --an-amber-soft: #fff4eb;
     --an-green: #047857;
     --an-green-soft: #ecfdf5;
-    --an-display: "Sora", "Plus Jakarta Sans", system-ui, sans-serif;
-    --an-body: "Plus Jakarta Sans", system-ui, sans-serif;
+    --an-display: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --an-body: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     font-family: var(--an-body);
     color: var(--an-ink);
 }

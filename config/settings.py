@@ -151,6 +151,8 @@ STATIC_URL = '/static/'
 STATICFILES_DIRS = [BASE_DIR / 'static'] if (BASE_DIR / 'static').exists() else []
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
+# Browser-cache CSS/JS/fonts so repeat page opens do not re-hit the server for assets.
+WHITENOISE_MAX_AGE = int(os.environ.get('WHITENOISE_MAX_AGE', str(60 * 60 * 24 * 7)))  # 7 days
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'

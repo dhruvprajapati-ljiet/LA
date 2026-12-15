@@ -3,7 +3,7 @@
 {% block title %}Analytics Dashboard - LJIET_Attendance{% endblock %}
 {% block extra_head %}
 {{ block.super }}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="{% static 'vendor/chartjs/chart.umd.min.js' %}"></script>
 <style>
 .analytics-hero { background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%); border-radius: 16px; padding: 1.25rem 1.5rem; margin-bottom: 1.5rem; color: #fff; }
 .analytics-hero .page-title { color: #fff !important; }

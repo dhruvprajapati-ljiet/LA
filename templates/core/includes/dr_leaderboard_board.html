@@ -1,8 +1,7 @@
 {% load credit_tags %}
 {# Shared colorful DR leaderboard board. Expects: ranking, faculty_count, entry_count, grand_*, scope_label, semesters, filter_departments, selected_*, hub_url, leaderboard_url, product_title, total_label #}
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&display=swap');
-.drlb { font-family: Outfit, system-ui, sans-serif; --drlb-ink:#0f172a; --drlb-muted:#64748b; }
+.drlb { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; --drlb-ink:#0f172a; --drlb-muted:#64748b; }
 .drlb-hero {
   position: relative; overflow: hidden; border-radius: 22px; padding: 1.5rem 1.6rem; margin-bottom: 1.15rem; color: #fff;
   background: {{ hero_gradient|default:"linear-gradient(125deg,#0b1220 0%,#312e81 45%,#7c3aed 100%)" }};

@@ -13,13 +13,18 @@ def get_managed_institute_semester(request):
 
     if not getattr(request, 'user', None) or not request.user.is_authenticated:
         return None
+    if hasattr(request, '_managed_institute_semester'):
+        return request._managed_institute_semester
     try:
         rp = request.user.role_profile
         sid = rp.managed_institute_semester_id
         if not sid:
+            request._managed_institute_semester = None
             return None
-        return InstituteSemester.objects.filter(pk=sid).first()
+        request._managed_institute_semester = InstituteSemester.objects.filter(pk=sid).first()
+        return request._managed_institute_semester
     except Exception:
+        request._managed_institute_semester = None
         return None
 
 
@@ -89,14 +94,24 @@ def get_active_institute_semester(request):
 
     if not request.user.is_authenticated:
         return None
+    if hasattr(request, '_active_institute_semester'):
+        return request._active_institute_semester
+
+    def _store_session_sem(pk):
+        # Avoid dirtying the session (and a DB write) when value is unchanged.
+        if request.session.get(SESSION_KEY_ACTIVE_INSTITUTE_SEMESTER) != pk:
+            request.session[SESSION_KEY_ACTIVE_INSTITUTE_SEMESTER] = pk
+
     managed = get_managed_institute_semester(request)
     if managed:
-        request.session[SESSION_KEY_ACTIVE_INSTITUTE_SEMESTER] = managed.pk
+        _store_session_sem(managed.pk)
+        request._active_institute_semester = managed
         return managed
     sid = request.session.get(SESSION_KEY_ACTIVE_INSTITUTE_SEMESTER)
     if sid:
         sem = InstituteSemester.objects.filter(pk=sid).first()
         if sem:
+            request._active_institute_semester = sem
             return sem
     # Prefer a semester with faculty portal open (active), then highest sort_order.
     sem = (
@@ -107,7 +122,8 @@ def get_active_institute_semester(request):
     if not sem:
         sem = InstituteSemester.objects.order_by('-sort_order', '-pk').first()
     if sem:
-        request.session[SESSION_KEY_ACTIVE_INSTITUTE_SEMESTER] = sem.pk
+        _store_session_sem(sem.pk)
+    request._active_institute_semester = sem
     return sem
 
 

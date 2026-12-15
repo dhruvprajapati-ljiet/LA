@@ -56,6 +56,17 @@ def _make_external_link(label, url, icon, *, active_name=''):
 
 
 def sidebar_links(request):
+    # Context processors can be invoked more than once in a request (error pages,
+    # nested renders). Memoize so faculty/admin nav does not re-hit the DB.
+    cached = getattr(request, '_sidebar_links_ctx', None)
+    if cached is not None:
+        return cached
+    ctx = _build_sidebar_links(request)
+    request._sidebar_links_ctx = ctx
+    return ctx
+
+
+def _build_sidebar_links(request):
     links = []
     empty = {
         'sidebar_links': links,
