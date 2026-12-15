@@ -161,7 +161,10 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
 SESSION_COOKIE_AGE = int(os.environ.get('SESSION_COOKIE_AGE', str(8 * 60 * 60)))  # 8 hours
-SESSION_SAVE_EVERY_REQUEST = os.environ.get('SESSION_SAVE_EVERY_REQUEST', 'true').lower() in (
+# Default off: writing the session on every GET doubles DB load when many faculty
+# open pages at once (SQLite lock contention on PythonAnywhere). Session still
+# saves when modified (dept switch, login, messages, etc.).
+SESSION_SAVE_EVERY_REQUEST = os.environ.get('SESSION_SAVE_EVERY_REQUEST', 'false').lower() in (
     'true',
     '1',
     'yes',

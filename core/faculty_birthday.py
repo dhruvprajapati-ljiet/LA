@@ -208,7 +208,15 @@ def build_wish_cards_for_department(
 def unread_wish_count_for_faculty(faculty: Faculty | None) -> int:
     if not faculty:
         return 0
-    return FacultyBirthdayWish.objects.filter(recipient=faculty, is_read=False).count()
+    from django.core.cache import cache
+
+    cache_key = f'fac_wish_unread:v1:{faculty.pk}'
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return int(cached)
+    n = FacultyBirthdayWish.objects.filter(recipient=faculty, is_read=False).count()
+    cache.set(cache_key, n, timeout=60)
+    return n
 
 
 def wishes_for_faculty(faculty: Faculty) -> QuerySet:
@@ -243,17 +251,26 @@ def create_birthday_wish(
             or getattr(sender_user, 'username', '')
             or 'Colleague'
         )
-    return FacultyBirthdayWish.objects.create(
+    wish = FacultyBirthdayWish.objects.create(
         recipient=recipient,
         sender_user=sender_user if getattr(sender_user, 'is_authenticated', False) else None,
         sender_name=name[:200],
         message=text,
         wish_kind=kind,
     )
+    from django.core.cache import cache
+
+    cache.delete(f'fac_wish_unread:v1:{recipient.pk}')
+    return wish
 
 
 def mark_wishes_read(faculty: Faculty, wish_ids: list[int] | None = None) -> int:
     qs = FacultyBirthdayWish.objects.filter(recipient=faculty, is_read=False)
     if wish_ids:
         qs = qs.filter(pk__in=wish_ids)
-    return qs.update(is_read=True)
+    n = qs.update(is_read=True)
+    if n:
+        from django.core.cache import cache
+
+        cache.delete(f'fac_wish_unread:v1:{faculty.pk}')
+    return n

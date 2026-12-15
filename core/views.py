@@ -2405,7 +2405,8 @@ def faculty_dashboard(request):
     if not faculty:
         messages.error(request, 'No faculty profile linked.')
         return redirect('accounts:logout')
-    dept = get_faculty_working_department(request)
+    # Prefer middleware-resolved dept (already memoized) to avoid repeat scope queries.
+    dept = getattr(request, 'faculty_working_department', None) or get_faculty_working_department(request)
     fac_ids = list(faculty_ids_equivalent_for_portal(faculty)) if dept else []
     from datetime import date
     today = date.today()

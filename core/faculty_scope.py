@@ -202,11 +202,20 @@ def faculties_are_portal_equivalent(fac_a, fac_b) -> bool:
     return bool(faculty_equivalent_id_set(fac_a) & faculty_equivalent_id_set(fac_b))
 
 
-def _faculty_portal_department_ids(faculty) -> set[int]:
+def _faculty_portal_department_ids(faculty, request=None) -> set[int]:
     from core.models import Faculty, FacultyDepartmentMembership
 
     if not faculty:
         return set()
+    # One faculty page can resolve working/sidebar/exam dept separately — memoize per request.
+    if request is not None:
+        cache_map = getattr(request, '_fac_portal_dept_ids', None)
+        if cache_map is None:
+            cache_map = {}
+            request._fac_portal_dept_ids = cache_map
+        hit = cache_map.get(faculty.pk)
+        if hit is not None:
+            return set(hit)
     root = portal_faculty_root(faculty)
     ids = set(
         FacultyDepartmentMembership.objects.filter(faculty=root).values_list(
@@ -222,14 +231,16 @@ def _faculty_portal_department_ids(faculty) -> set[int]:
     )
     equiv = faculty_ids_equivalent_for_portal(faculty)
     ids.update(Faculty.objects.filter(pk__in=equiv).values_list('department_id', flat=True))
+    if request is not None:
+        request._fac_portal_dept_ids[faculty.pk] = list(ids)
     return ids
 
 
-def faculty_portal_member_departments_qs(faculty):
+def faculty_portal_member_departments_qs(faculty, request=None):
     """Departments with master portal switch on — any academic semester (attendance may still be unavailable if semester portal is off)."""
     from core.models import Department
 
-    ids = _faculty_portal_department_ids(faculty)
+    ids = _faculty_portal_department_ids(faculty, request=request)
     if not ids:
         return Department.objects.none()
     return (
@@ -239,18 +250,18 @@ def faculty_portal_member_departments_qs(faculty):
     )
 
 
-def faculty_accessible_departments_qs(faculty):
+def faculty_accessible_departments_qs(faculty, request=None):
     """Departments for attendance / marks / DR — only when academic semester Faculty portal is open."""
-    return faculty_portal_member_departments_qs(faculty).filter(
+    return faculty_portal_member_departments_qs(faculty, request=request).filter(
         institute_semester__faculty_portal_active=True
     )
 
 
-def faculty_exam_eligible_departments_qs(faculty):
+def faculty_exam_eligible_departments_qs(faculty, request=None):
     """Departments where exam menus may appear (ignores semester Faculty portal flag)."""
     from django.db.models import Q
 
-    return faculty_portal_member_departments_qs(faculty).filter(
+    return faculty_portal_member_departments_qs(faculty, request=request).filter(
         Q(faculty_show_exam_duties=True) | Q(faculty_show_exam_credits_analytics=True)
     )
 
@@ -328,33 +339,45 @@ def get_faculty_sidebar_department(request):
     """
     if not getattr(request, 'user', None) or not request.user.is_authenticated:
         return None
+    if hasattr(request, '_fac_sidebar_dept'):
+        return request._fac_sidebar_dept
     faculty = getattr(request.user, 'faculty_profile', None)
     if not faculty:
+        request._fac_sidebar_dept = None
         return None
-    qs = faculty_portal_member_departments_qs(faculty)
-    return _resolve_faculty_department_choice(request, qs)
+    qs = faculty_portal_member_departments_qs(faculty, request=request)
+    request._fac_sidebar_dept = _resolve_faculty_department_choice(request, qs)
+    return request._fac_sidebar_dept
 
 
 def get_faculty_working_department(request):
     """Department context for attendance & closed-semester features: open academic semester only."""
     if not getattr(request, 'user', None) or not request.user.is_authenticated:
         return None
+    if hasattr(request, '_fac_working_dept'):
+        return request._fac_working_dept
     faculty = getattr(request.user, 'faculty_profile', None)
     if not faculty:
+        request._fac_working_dept = None
         return None
-    qs = faculty_accessible_departments_qs(faculty)
-    return _resolve_faculty_department_choice(request, qs)
+    qs = faculty_accessible_departments_qs(faculty, request=request)
+    request._fac_working_dept = _resolve_faculty_department_choice(request, qs)
+    return request._fac_working_dept
 
 
 def get_faculty_exam_context_department(request):
     """Department used for exam duties / credits toggles and credit rules (includes closed-semester divisions)."""
     if not getattr(request, 'user', None) or not request.user.is_authenticated:
         return None
+    if hasattr(request, '_fac_exam_dept'):
+        return request._fac_exam_dept
     faculty = getattr(request.user, 'faculty_profile', None)
     if not faculty:
+        request._fac_exam_dept = None
         return None
-    qs = faculty_exam_eligible_departments_qs(faculty)
-    return _resolve_faculty_department_choice(request, qs)
+    qs = faculty_exam_eligible_departments_qs(faculty, request=request)
+    request._fac_exam_dept = _resolve_faculty_department_choice(request, qs)
+    return request._fac_exam_dept
 
 
 def faculty_has_department_access(faculty, dept) -> bool:
